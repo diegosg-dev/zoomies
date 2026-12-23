@@ -85,3 +85,17 @@ Repo: this folder. Local only — commits go to `main`, no remote, no push.
 - Known problems: live Windows capture unimplemented (by design, see
   TRY-ON-WINDOWS.md); recovery marks a partial complete without verifying media
   files exist; renderer UI not yet visually reviewed.
+
+## Run 1 (continued) — milestone 4
+
+- Windows portable zip built ON THIS LINUX MACHINE with electron-builder 26
+  (`npm run dist:win`): `dist/PunchIn-0.1.0-win.zip` (153 MB, gitignored).
+  Verified structurally: `PunchIn.exe` is a PE32+ x86-64 Windows GUI binary and
+  `resources/app.asar` contains exactly the built app (out/main, out/preload,
+  out/renderer). No wine was needed (electron-builder 26 edits exe resources in
+  pure JS); the Windows Electron binary downloaded fine from GitHub.
+- Caveats: the exe is UNSIGNED (no certificate — SmartScreen will warn on
+  Windows), default Electron icon, and the app was not run on Windows (impossible
+  here); the capture backend inside it is still the loud stub, so recording on
+  Windows currently fails with the TRY-ON-WINDOWS.md message. Runtime check on a
+  real Windows machine is the next thing to try.

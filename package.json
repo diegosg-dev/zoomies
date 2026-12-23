@@ -12,12 +12,21 @@
     "pretest": "node scripts/ensure-ffmpeg.mjs",
     "test": "vitest run",
     "plan": "vite-node scripts/plan.ts",
-    "ffmpeg:setup": "node scripts/ensure-ffmpeg.mjs"
+    "ffmpeg:setup": "node scripts/ensure-ffmpeg.mjs",
+    "dist:win": "electron-vite build && electron-builder --win zip --x64"
+  },
+  "build": {
+    "appId": "app.punchin.desktop",
+    "productName": "PunchIn",
+    "files": ["out/**/*", "package.json"],
+    "directories": { "output": "dist" },
+    "win": { "target": ["zip"] }
   },
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^26.6.12",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
