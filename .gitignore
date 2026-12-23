@@ -8,3 +8,4 @@ recordings/
 .env.*
 !.env.example
 .DS_Store
+.*.tmp

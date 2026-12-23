@@ -124,3 +124,26 @@ Repo: this folder. Local only — commits go to `main`, no remote, no push.
 - Checked: 57/57 tests pass (new: blur backdrop, click glow falloff,
   styleFromProject/hexToRgb), typecheck and build clean; UI preview rendered and
   reviewed (switch sibling-selector bug found and fixed).
+
+## Run 1 (continued) — milestone 6: automatic silence cutting (+ overnight setup)
+
+- User directive: keep iterating for hours while he sleeps; subagents allowed
+  (max 2 at a time), "Neon" for advice. Setup: added a second scheduled task
+  "PunchIn overnight iteration (Mistral)" every 2 h (bound to this thread, fresh
+  session) alongside the daily 23:00 run; spawned 2 children (M9 vertical
+  planner implementation on mistral-large-4-0; Neon = Antigravity gemini-4-neon
+  design/reliability review for M5/M6 — Neon exists as an Antigravity model).
+- Silence cutting ([src/shared/audio/silence.ts](src/shared/audio/silence.ts)):
+  pure detector (adaptive threshold = noise floor + 12 dB capped at -32 dBFS,
+  30 ms frames / 10 ms hop), merges pauses < 0.3 s apart, ignores pauses < 0.4 s,
+  pads cuts (0.12 s in / 0.2 s out) so words are not clipped, edge guards
+  (0.25 s), and a safety that refuses to cut > 50% of the recording.
+  `makeTimelineMap` maps old<->new time; export remaps frames/camera/cursor to
+  the new timeline and cuts every audio track with identical atrim+concat
+  ranges, so A/V stay in sync. Enabled by default via project.json
+  `cutSilences` (override per export); result reports `timeSavedSec`.
+- Checked: 68/68 tests pass (new: detector rules incl. continuous-tone and
+  over-cut safety, timeline round-trips, end-to-end export test with a real
+  gapped mic track), typecheck and build clean. Demo on recordings/sample-03
+  (10 s with 4 s of pauses): full export 10.00 s -> cut export 6.71 s, 3.31 s
+  (33%) saved, audio present.
