@@ -27,16 +27,8 @@
     },
     "win": {
       "target": [
-        "zip",
-        "nsis"
+        "zip"
       ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "shortcutName": "PunchIn"
     }
   },
   "license": "MIT",
