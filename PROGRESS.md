@@ -163,3 +163,27 @@ Repo: this folder. Local only — commits go to `main`, no remote, no push.
 - Checked: 76/76 tests pass, typecheck and build clean. Demo:
   recordings/sample-02/export-vertical.mp4 (406x720, 192 frames) — frames
   inspected: portrait card with blurred backdrop, cursor, zoom follows action.
+
+## Run 1 (continued) — Neon review (gemini-4-neon via Antigravity) + reliability fixes
+
+- Neon (read-only child) reviewed the codebase for M5/M6. Applied now:
+  1. Cursor outline bug (real): outline polygon scaled around screen origin
+     instead of the cursor tip — fixed in drawPolygon; verified visually
+     (zoomed frame: outline hugs the arrow, shadow + click glow correct).
+  2. Mask + shadow blur were recomputed every frame — now cached per style
+     (maskCache), a real export-speed win.
+  3. amix gain halving — added normalize=0 and duration=longest on both mixes.
+  4. Odd output dimensions could break libx264/yuv420p — all outputs now forced
+     even (landscape and vertical).
+  5. Cut points quantized to the output frame grid so audio trims and video
+     frames share boundaries (no half-frame drift per cut).
+  6. encoder.stdin EPIPE guard added.
+- Deferred to overnight runs (logged for M5/M10): stream decoder stdout instead
+  of the raw-RGBA temp file (~15 GB/min at 1080p30 — disk risk on long
+  recordings; toOld is monotonic so sequential streaming works with cuts);
+  10-15 ms crossfades at audio splices; SNR/no-mic guards for silence cutting;
+  M5 UX guidance (keep player mounted, targeted DOM updates, blur+solid
+  combined background control, zoom pills with clamped drag, zoom-strength
+  slider scaling only non-overridden zooms, 1-click reset); followEma
+  dt-normalization; concurrent-export guard; ffmpeg discovery inside packaged
+  asar. 76/76 tests still green after all fixes; typecheck/build clean.

@@ -219,6 +219,9 @@ function drawPolygon(
   const y0 = Math.max(0, Math.floor(minY))
   const x1 = Math.min(W - 1, Math.ceil(maxX))
   const y1 = Math.min(H - 1, Math.ceil(maxY))
+  // outline scales around the polygon's first point (the cursor tip), not the origin
+  const tipX = poly[0]![0]
+  const tipY = poly[0]![1]
   const blend = (p: number, c: Rgb): void => {
     data[p] = data[p]! * (1 - alpha) + c.r * alpha
     data[p + 1] = data[p + 1]! * (1 - alpha) + c.g * alpha
@@ -227,7 +230,10 @@ function drawPolygon(
   for (let oy = y0; oy <= y1; oy++) {
     for (let ox = x0; ox <= x1; ox++) {
       const p = (oy * W + ox) * 4
-      if (outline && pointInPolygon(ox, oy, poly.map(([x, y]) => [x * outlineScale, y * outlineScale]) as never)) {
+      if (
+        outline &&
+        pointInPolygon(ox, oy, poly.map(([x, y]) => [tipX + (x - tipX) * outlineScale, tipY + (y - tipY) * outlineScale]) as never)
+      ) {
         blend(p, outline)
       }
       if (pointInPolygon(ox, oy, poly)) {
@@ -236,6 +242,9 @@ function drawPolygon(
     }
   }
 }
+
+/** Rounded-rect mask + blurred shadow are static per style — cache them across frames. */
+const maskCache = new Map<string, { mask: Float32Array; blurred: Float32Array }>()
 
 /**
  * Render one output frame: background, soft shadow under a rounded-corner
@@ -320,14 +329,23 @@ export function renderFrame(
     }
   }
 
-  // rounded-corner mask of the content area, blurred for the shadow
-  const mask = new Float32Array(cw * ch)
-  for (let y = 0; y < ch; y++) {
-    for (let x = 0; x < cw; x++) {
-      mask[y * cw + x] = roundedRectAlpha(x + 0.5, y + 0.5, 0, 0, cw, ch, radius)
+  // rounded-corner mask of the content area, blurred for the shadow (cached per style)
+  const blurR = Math.round(style.shadowBlurPx * scale)
+  const cacheKey = `${cw}x${ch}:${radius.toFixed(2)}:${blurR}`
+  let cached = maskCache.get(cacheKey)
+  if (!cached) {
+    const mask = new Float32Array(cw * ch)
+    for (let y = 0; y < ch; y++) {
+      for (let x = 0; x < cw; x++) {
+        mask[y * cw + x] = roundedRectAlpha(x + 0.5, y + 0.5, 0, 0, cw, ch, radius)
+      }
     }
+    const blurred = boxBlur(boxBlur(mask, cw, ch, blurR), cw, ch, blurR)
+    if (maskCache.size > 8) maskCache.clear()
+    cached = { mask, blurred }
+    maskCache.set(cacheKey, cached)
   }
-  const blurred = boxBlur(boxBlur(mask, cw, ch, Math.round(style.shadowBlurPx * scale)), cw, ch, Math.round(style.shadowBlurPx * scale))
+  const { mask, blurred } = cached
   const sc = style.shadowColor
   const offY = Math.round(style.shadowOffsetYPx * scale)
   for (let oy = 0; oy < H; oy++) {

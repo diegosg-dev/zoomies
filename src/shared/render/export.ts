@@ -66,9 +66,9 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
   const outFps = opts.outFps ?? 30
   const outScale = opts.outScale ?? 1
   const vertical = opts.aspect === '9:16'
-  const outH = Math.round(screen.height * outScale)
   // h264/yuv420p needs even dimensions; vertical width derives from height
-  const outW = vertical ? 2 * Math.round((outH * 9) / 32) : Math.round(screen.width * outScale)
+  const outH = 2 * Math.round((screen.height * outScale) / 2)
+  const outW = vertical ? 2 * Math.round((outH * 9) / 32) : 2 * Math.round((screen.width * outScale) / 2)
   const path = vertical ? planVerticalCamera(basePath) : basePath
   const style: RenderStyle = { ...defaultRenderStyle(), ...styleFromProject(meta.project), ...(opts.style ?? {}) }
 
@@ -84,7 +84,15 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
     const detectPath = join(opts.recordingDir, detectFile)
     if (existsSync(detectPath)) {
       const pcm = await decodeAudioPcm(ffmpeg, detectPath)
-      const cuts = detectSilences(pcm.samples, pcm.sampleRate, durationSec)
+      const rawCuts = detectSilences(pcm.samples, pcm.sampleRate, durationSec)
+      // quantize cut points to the output frame grid so audio trims and video
+      // frames land on the same boundaries (no half-frame drift per cut)
+      const cuts = rawCuts
+        .map((c) => ({
+          start: Math.round(c.start * outFps) / outFps,
+          end: Math.round(c.end * outFps) / outFps
+        }))
+        .filter((c) => c.end - c.start >= 1 / outFps)
       if (cuts.length > 0) timeline = makeTimelineMap(cuts, durationSec)
     }
   }
@@ -128,11 +136,11 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
         )
         outLabels.push(`[ct${i}]`)
       })
-      if (outLabels.length === 2) parts.push(`${outLabels.join('')}amix=inputs=2:duration=longest[amix]`)
+      if (outLabels.length === 2) parts.push(`${outLabels.join('')}amix=inputs=2:duration=longest:normalize=0[amix]`)
       const outLabel = outLabels.length === 2 ? '[amix]' : outLabels[0]!
       mapArgs = ['-filter_complex', parts.join(';'), '-map', '0:v', '-map', outLabel, '-c:a', 'aac']
     } else if (audioInputs.length === 2) {
-      mapArgs = ['-filter_complex', '[1:a][2:a]amix=inputs=2:duration=first[a]', '-map', '0:v', '-map', '[a]', '-c:a', 'aac']
+      mapArgs = ['-filter_complex', '[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[a]', '-map', '0:v', '-map', '[a]', '-c:a', 'aac']
     } else {
       mapArgs = ['-map', '0:v', '-map', '1:a', '-c:a', 'aac']
     }
@@ -167,6 +175,9 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
     let encErr = ''
     encoder.stderr?.on('data', (d: Buffer) => {
       encErr += d.toString()
+    })
+    encoder.stdin?.on('error', (err: Error) => {
+      encErr += `encoder stdin: ${err.message}\n`
     })
 
     const renderOpts: RenderOptions = {
