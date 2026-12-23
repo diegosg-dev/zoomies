@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createFakeBackend } from '../capture/capture'
-import { createWindowsBackend } from '../../main/windowsBackend'
 import { RECORDING_FILES } from '../recording/io'
 
 let dir = ''
@@ -34,24 +33,5 @@ describe('fake capture backend', () => {
     expect(existsSync(join(dir, RECORDING_FILES.video))).toBe(true)
     expect(existsSync(join(dir, RECORDING_FILES.micAudio))).toBe(true)
     expect(existsSync(join(dir, RECORDING_FILES.systemAudio))).toBe(false) // systemAudio was off
-  }, 60000)
-})
-
-describe('windows backend (labeled demo mode until real capture lands)', () => {
-  it('lists unmistakably-labeled demo sources and records a generated demo recording', async () => {
-    const backend = createWindowsBackend()
-    const sources = await backend.listSources()
-    expect(sources.length).toBeGreaterThan(0)
-    for (const s of sources) {
-      expect(s.id.startsWith('demo:')).toBe(true)
-      expect(s.name).toMatch(/DEMO/)
-      expect(s.name).toMatch(/not your actual screen/)
-    }
-    dir = await mkdtemp(join(tmpdir(), 'punchin-win-demo-'))
-    const recorder = backend.createRecorder()
-    await recorder.start({ source: sources[1]!, mic: true, systemAudio: false, webcam: false, outDir: dir, durationSec: 2, seed: 5 })
-    const meta = await recorder.stop()
-    expect(meta.manifest.status).toBe('complete')
-    expect(existsSync(join(dir, RECORDING_FILES.video))).toBe(true)
   }, 60000)
 })

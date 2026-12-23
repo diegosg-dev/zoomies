@@ -66,7 +66,7 @@ describe('effectiveCameraPath', () => {
     expect(maxZoomIn(path, first.startSec, first.endSec)).toBe(1)
     // ...but the second zoom still happens
     const second = zooms[1]!
-    expect(maxZoomIn(path, second.startSec, second.endSec)).toBeGreaterThan(2)
+    expect(maxZoomIn(path, second.startSec, second.endSec)).toBeCloseTo(second.scale, 5)
   })
 
   it('a per-zoom scale override wins over zoom strength', () => {
@@ -79,8 +79,8 @@ describe('effectiveCameraPath', () => {
     })
     const path = effectiveCameraPath(m)
     expect(maxZoomIn(path, zooms[0]!.startSec, zooms[0]!.endSec)).toBeCloseTo(1.5, 5)
-    // the non-overridden zoom is scaled by strength: 2.5 * 2 = 5
-    expect(maxZoomIn(path, zooms[1]!.startSec, zooms[1]!.endSec)).toBeCloseTo(5, 5)
+    // the non-overridden zoom is scaled by strength
+    expect(maxZoomIn(path, zooms[1]!.startSec, zooms[1]!.endSec)).toBeCloseTo(zooms[1]!.scale * 2, 5)
   })
 
   it('zoom strength below 1 never zooms out past full screen', () => {

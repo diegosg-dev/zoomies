@@ -4,7 +4,7 @@ import type { PunchinApi, RecordingInfo, RecordingLoad } from '../shared/ipc'
 import { autoZoomSegments, type AutoZoom } from '../shared/planner/projectEdits'
 import { sanitizeProject } from '../shared/recording/project'
 import { defaultProjectFile } from '../shared/recording/types'
-import type { ProjectFile, ZoomEdit } from '../shared/recording/types'
+import type { Backdrop, ProjectFile, ZoomEdit } from '../shared/recording/types'
 import { initialUiState, reduceUi, type RecordUiState, type UiAction } from '../shared/recorder/uiState'
 import { icon } from './icons'
 import { createPreviewPlayer, type PreviewPlayer } from './player'
@@ -31,6 +31,8 @@ let sources: CaptureSource[] = []
 let recordings: RecordingInfo[] = []
 let recoverable: RecordingInfo[] = []
 const exportStates = new Map<string, ExportState>()
+let mics: MediaDeviceInfo[] = []
+let webcams: MediaDeviceInfo[] = []
 let captureStarted = false
 let stopInFlight = false
 let startedAt = 0
@@ -57,7 +59,13 @@ let seekDragging = false
 const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-const base = (dir: string): string => dir.split(/[\\/]/).pop() ?? dir
+/** Electron wraps errors from the main process in its own text; show only ours. */
+const msg = (err: unknown): string =>
+  (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, '')
+
+/** "Wed 23 Dec, 16:11" says more than a folder name */
+const titleOf = (createdAt: string): string =>
+  new Date(createdAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 const fmtDate = (iso: string): string => {
   const d = new Date(iso)
@@ -76,9 +84,27 @@ const dispatch = (action: UiAction): void => {
 
 const refreshLists = async (): Promise<void> => {
   if (!api) return
-  recordings = await api.listRecordings()
+  recordings = (await api.listRecordings()).reverse() // newest first
   recoverable = await api.listRecoverable()
   render()
+}
+
+const refreshSources = async (): Promise<void> => {
+  if (!api) return
+  const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
+  // "default" and "communications" are aliases of devices that are listed anyway
+  const real = devices.filter((d) => d.deviceId && !['default', 'communications'].includes(d.deviceId))
+  mics = real.filter((d) => d.kind === 'audioinput')
+  webcams = real.filter((d) => d.kind === 'videoinput')
+  try {
+    sources = await api.listSources()
+  } catch (err) {
+    dispatch({ type: 'fail', message: `Could not list screens: ${msg(err)}` })
+    return
+  }
+  // one press on record should be enough, so something is always chosen
+  if (!selectedSource() && sources[0]) dispatch({ type: 'selectSource', id: sources[0].id })
+  else render()
 }
 
 const selectedSource = (): CaptureSource | undefined => sources.find((s) => s.id === state.sourceId)
@@ -88,41 +114,46 @@ const startCapture = async (): Promise<void> => {
   const source = selectedSource()
   if (!source) return
   captureStarted = true
-  startedAt = Date.now()
   try {
     const dir = await api.startRecording({
       source,
       mic: state.mic,
       systemAudio: state.systemAudio,
-      webcam: state.webcam
+      webcam: state.webcam,
+      ...(state.micId ? { micId: state.micId } : {}),
+      ...(state.webcamId ? { webcamId: state.webcamId } : {})
     })
+    startedAt = Date.now()
     dispatch({ type: 'started', dir })
   } catch (err) {
     captureStarted = false
-    dispatch({ type: 'fail', message: err instanceof Error ? err.message : String(err) })
+    dispatch({ type: 'fail', message: msg(err) })
   }
 }
 
-const stopCapture = async (): Promise<void> => {
-  if (!api || stopInFlight) return
+const stopCapture = async (viaButton: boolean): Promise<void> => {
+  // nothing to stop until the recorder has confirmed that it runs
+  if (!api || stopInFlight || !state.activeDir) return
   stopInFlight = true
   dispatch({ type: 'stopRequested' })
   try {
-    const info = await api.stopRecording()
+    const info = await api.stopRecording(viaButton)
     dispatch({ type: 'stopped', dir: info.dir })
     await refreshLists()
+    // straight to the finished result: that is the point of the app
+    await openReview(info.dir)
   } catch (err) {
-    dispatch({ type: 'fail', message: err instanceof Error ? err.message : String(err) })
+    dispatch({ type: 'fail', message: msg(err) })
   } finally {
     stopInFlight = false
     captureStarted = false
   }
 }
 
-const msg = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 const startExport = async (dir: string): Promise<void> => {
   if (!api) return
+  review?.player?.pause() // leave the computer's power to the export
   // make sure pending review edits are on disk before exporting
   if (review && review.dir === dir) await flushSave()
   exportStates.set(dir, { status: 'working', done: 0, total: 0 })
@@ -131,7 +162,8 @@ const startExport = async (dir: string): Promise<void> => {
     const { outPath } = await api.exportVideo(dir)
     exportStates.set(dir, { status: 'done', done: 1, total: 1, outPath })
   } catch (err) {
-    exportStates.set(dir, { status: 'error', done: 0, total: 0, error: msg(err) })
+    if (/cancel/i.test(msg(err))) exportStates.delete(dir)
+    else exportStates.set(dir, { status: 'error', done: 0, total: 0, error: msg(err) })
   }
   refreshExportDom(dir)
 }
@@ -149,6 +181,9 @@ const refreshExportDom = (dir: string): void => {
 const bindExportSlot = (scope: ParentNode): void => {
   scope.querySelectorAll<HTMLElement>('[data-export]').forEach((el) => {
     el.addEventListener('click', () => void startExport(el.dataset.export!))
+  })
+  scope.querySelectorAll<HTMLElement>('[data-cancel-export]').forEach((el) => {
+    el.addEventListener('click', () => void api?.cancelExport())
   })
   scope.querySelectorAll<HTMLElement>('[data-reveal]').forEach((el) => {
     el.addEventListener('click', () => void api?.revealInFolder(el.dataset.reveal!))
@@ -199,12 +234,24 @@ const toggleRow = (field: 'mic' | 'systemAudio' | 'webcam', label: string, iconN
     <span class="switch"></span>
   </label>`
 
+const deviceRow = (field: 'mic' | 'webcam', devices: MediaDeviceInfo[]): string => {
+  const chosen = field === 'mic' ? state.micId : state.webcamId
+  if (!state[field] || devices.length < 2) return ''
+  const options = devices
+    .map((d, i) => {
+      const label = d.label || `${field === 'mic' ? 'Microphone' : 'Webcam'} ${i + 1}`
+      return `<option value="${esc(d.deviceId)}" ${d.deviceId === chosen ? 'selected' : ''}>${esc(label)}</option>`
+    })
+    .join('')
+  return `<select class="device" data-device="${field}" aria-label="${field === 'mic' ? 'Microphone' : 'Webcam'} to use">
+      <option value="">System default</option>${options}</select>`
+}
+
 const sourceCard = (s: CaptureSource): string => `
-  <label class="source" role="radio" aria-checked="${s.id === state.sourceId}">
+  <label class="source" role="radio" aria-checked="${s.id === state.sourceId}" title="${esc(s.name)}">
     <input type="radio" name="source" value="${esc(s.id)}" ${s.id === state.sourceId ? 'checked' : ''}/>
-    ${icon(s.kind === 'screen' ? 'monitor' : 'window')}
+    <span class="thumb">${s.thumbnail ? `<img src="${esc(s.thumbnail)}" alt="">` : icon(s.kind === 'screen' ? 'monitor' : 'window', 24)}</span>
     <span class="name">${esc(s.name)}</span>
-    <span class="kind">${s.kind === 'screen' ? 'Screen' : 'Window'}</span>
   </label>`
 
 const RING_C = 2 * Math.PI * 56
@@ -227,40 +274,41 @@ const recordCard = (): string => {
   }
   if (phase === 'recording' || phase === 'stopping') {
     const stopping = phase === 'stopping'
+    const starting = phase === 'recording' && !state.activeDir
     return `<div class="rec-bar">
         <span class="tally"></span>
-        <span class="state">${stopping ? 'Finishing' : 'Recording'}</span>
-        ${selectedSource()?.id.startsWith('demo:') ? '<span class="meta" style="color:var(--accent);font-weight:500">DEMO</span>' : ''}
+        <span class="state">${stopping ? 'Finishing' : starting ? 'Starting' : 'Recording'}</span>
         <span class="elapsed" id="elapsed">0.0s</span>
       </div>
       <div class="record-row">
-        <button class="record-button" data-mode="stop" data-action="stop" ${stopping ? 'disabled' : ''} aria-label="Stop recording">
+        <button class="record-button" data-mode="stop" data-action="stop" ${stopping || starting ? 'disabled' : ''} aria-label="Stop recording">
           <span class="core"></span>
         </button>
         <div class="record-meta">
-          <span class="title">${stopping ? 'Finishing…' : 'Stop'}</span>
+          <span class="title">${stopping ? 'Preparing your video…' : 'Stop'}</span>
           <span class="hint">or press ${keycaps()}</span>
         </div>
-      </div>
-      <p class="dir-path">${esc(state.activeDir ?? '')}</p>`
+      </div>`
   }
   if (phase === 'error') {
     return `<div class="empty">${icon('alert', 20)}<span class="title">Something went wrong</span>
       <button class="btn secondary" data-action="reset">Back</button></div>`
   }
   const noSources = sources.length === 0
-  return `<p class="section-label">Source</p>
+  return `<div class="label-row"><p class="section-label">What to record</p>
+      <button class="btn ghost" data-action="refresh-sources">${icon('rotateCcw', 14)}Refresh</button></div>
     ${
       noSources
-        ? '<p class="muted" style="font-size:13px">No capture sources on this machine. See TRY-ON-WINDOWS.md.</p>'
+        ? '<p class="muted" style="font-size:13px">No screen found to record.</p>'
         : `<div class="sources" role="radiogroup">${sources.map(sourceCard).join('')}</div>`
     }
-    ${selectedSource()?.id.startsWith('demo:') ? `<div class="banner warn" style="margin:12px 0 0">${icon('alert')}<div class="grow">Demo mode — this recording is generated, not your screen. Real Windows capture is not implemented yet (see TRY-ON-WINDOWS.md).</div></div>` : ''}
     <p class="section-label" style="margin-top:20px">Capture</p>
     <div class="toggles">
       ${toggleRow('mic', 'Microphone', 'mic')}
+      ${deviceRow('mic', mics)}
       ${toggleRow('systemAudio', 'System audio', 'speaker')}
       ${toggleRow('webcam', 'Webcam', 'webcam')}
+      ${deviceRow('webcam', webcams)}
     </div>
     <div class="record-row">
       <button class="record-button" data-action="begin" ${state.sourceId && !noSources ? '' : 'disabled'} aria-label="Start recording">
@@ -279,13 +327,15 @@ const exportAction = (dir: string): string => {
     return `<button class="btn secondary" data-export="${esc(dir)}">${icon('download', 14)}Export MP4</button>`
   }
   if (st.status === 'working') {
-    return `<span class="meta tabular" data-progress-text="${esc(dir)}">0%</span>`
+    return `<span class="meta tabular" data-progress-text="${esc(dir)}">0%</span>
+      <button class="btn ghost" data-cancel-export>Cancel</button>`
   }
   if (st.status === 'done') {
     return `<span class="meta" style="color:var(--green);display:inline-flex;align-items:center;gap:6px">${icon('check', 14)}Exported</span>
-      <button class="btn ghost" data-reveal="${esc(st.outPath ?? '')}" title="Reveal in folder" aria-label="Reveal in folder">${icon('folder')}</button>`
+      <button class="btn secondary" data-reveal="${esc(st.outPath ?? '')}">${icon('folder', 14)}Show file</button>
+      <button class="btn ghost" data-export="${esc(dir)}">Export again</button>`
   }
-  return `<span class="meta" style="color:var(--red);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(st.error ?? '')}">Export failed</span>
+  return `<span class="meta export-error">Export failed: ${esc(st.error ?? '')}</span>
     <button class="btn ghost" data-export="${esc(dir)}">Retry</button>`
 }
 
@@ -296,8 +346,8 @@ const recordingRow = (r: RecordingInfo): string => {
   return `<div class="row">
     ${icon('film')}
     <div class="main">
-      <span class="name">${esc(base(r.dir))}</span>
-      <span class="meta">${esc(fmtDate(m.createdAt))} · ${m.durationSec.toFixed(1)}s · ${m.screen.width}×${m.screen.height}</span>
+      <span class="name">${esc(titleOf(r.manifest.createdAt))}</span>
+      <span class="meta">${fmtTime(m.durationSec)} · ${m.screen.width}×${m.screen.height}</span>
     </div>
     <div class="actions">
       <button class="btn secondary" data-review="${esc(r.dir)}">${icon('play', 14)}Review</button>
@@ -311,10 +361,10 @@ const recoverableRow = (r: RecordingInfo): string => `
   <div class="row warn">
     ${icon('alert')}
     <div class="main">
-      <span class="name">${esc(base(r.dir))}</span>
-      <span class="meta">Interrupted at ${esc(fmtDate(r.manifest.createdAt))} — capture did not finish</span>
+      <span class="name">${esc(titleOf(r.manifest.createdAt))}</span>
+      <span class="meta">Interrupted before it was finished</span>
     </div>
-    <div class="actions"><button class="btn secondary" data-mark="${esc(r.dir)}">Mark recovered</button></div>
+    <div class="actions"><button class="btn secondary" data-recover="${esc(r.dir)}">Recover</button></div>
   </div>`
 
 const fmtTime = (t: number): string => {
@@ -461,7 +511,7 @@ const syncAllControls = (): void => {
   const radLabel = root.querySelector<HTMLElement>('#bg-radius-label')
   if (radLabel) radLabel.textContent = `${bg.cornerRadiusPx}px`
   root.querySelectorAll<HTMLButtonElement>('[data-backdrop]').forEach((b) => {
-    b.setAttribute('aria-pressed', String(b.dataset.backdrop === (bg.backdrop ?? 'blur')))
+    b.setAttribute('aria-pressed', String(b.dataset.backdrop === (bg.backdrop ?? 'gradient')))
   })
 }
 
@@ -483,9 +533,9 @@ const updatePlayButtonDom = (playing: boolean): void => {
   }
 }
 
-const updateMetaDom = (info: { durationNew: number; timeSavedSec: number }): void => {
+const updateMetaDom = (info: { duration: number; timeSavedSec: number }): void => {
   const seek = root.querySelector<HTMLInputElement>('#seek')
-  if (seek) seek.max = String(info.durationNew)
+  if (seek) seek.max = String(info.duration)
   const note = root.querySelector<HTMLElement>('#cut-note')
   if (note) {
     note.hidden = info.timeSavedSec <= 0
@@ -560,7 +610,6 @@ const mountReviewPlayer = async (): Promise<void> => {
     if (review === r && canvas.isConnected) {
       r.player = player
       r.playerMounting = false
-      updateMetaDom({ durationNew: player.durationNew, timeSavedSec: player.timeSavedSec })
     } else {
       player.destroy()
     }
@@ -572,7 +621,7 @@ const mountReviewPlayer = async (): Promise<void> => {
   }
 }
 
-const BG_SWATCHES = ['#0f1115', '#1a1023', '#0b1220', '#0d1f16', '#2b1a12', '#e8e2d6']
+const BG_SWATCHES = ['#5b5fd9', '#2f80c9', '#2a9d7c', '#d9684a', '#c2528b', '#3a4150', '#d8d3c8']
 
 // ---------- captions ----------
 
@@ -580,12 +629,16 @@ const captionsBody = (): string => {
   const r = review!
   const caps = r.project.captions
   if (r.transcribing) {
-    return `<div class="caption-empty"><span class="muted">Transcribing audio on this computer…</span></div>`
+    return `<div class="caption-empty"><span class="muted" id="caption-progress">Listening to your recording…</span></div>`
   }
   if (!caps || caps.segments.length === 0) {
+    const mb = Math.round(r.load.captionsDownloadBytes / 1e6)
+    const note = mb > 0
+      ? `Made on this computer; your sound is never uploaded. The first time, a speech model is downloaded (${mb} MB).`
+      : 'Made on this computer; your sound is never uploaded.'
     return `<div class="caption-empty">
-      <span class="muted">No captions yet. Transcription runs locally — audio never leaves this computer.</span>
-      <button class="btn secondary" data-action="transcribe">${icon('captions', 14)}Transcribe audio</button>
+      <span class="muted">${note}</span>
+      <button class="btn secondary" data-action="transcribe">${icon('captions', 14)}${mb > 0 ? 'Download and add captions' : 'Add captions'}</button>
     </div>`
   }
   const rows = caps.segments
@@ -597,14 +650,14 @@ const captionsBody = (): string => {
     )
     .join('')
   return `<div class="control-row" style="border-bottom:1px solid var(--border)">
-      <span class="label">Burned in + SRT</span>
+      <span class="label">Show captions</span>
       <label class="toggle" title="${caps.enabled ? 'Disable captions' : 'Enable captions'}">
         <input type="checkbox" data-captions-enabled ${caps.enabled ? 'checked' : ''} aria-label="Captions enabled">
         <span class="switch"></span>
       </label>
     </div>
     <div>${rows}</div>
-    <p class="caption-note">Export writes the MP4 with captions burned in, plus a matching .srt next to it. Editing a text removes its word-level highlighting.</p>`
+    <p class="caption-note">The export also gets a subtitle file (.srt). A line you edit is shown without word highlighting.</p>`
 }
 
 /** Re-render just the captions card body — never a full render (player stays mounted). */
@@ -648,12 +701,12 @@ const transcribeCaptions = async (): Promise<void> => {
   try {
     const next = await api.transcribeCaptions(r.dir)
     if (review === r) {
-      r.project = next
-      r.dirty = false
-      r.player?.setProject(next)
+      r.project = { ...r.project, captions: next.captions } // keep edits made in the meantime
+      r.load.captionsDownloadBytes = 0
+      r.player?.setProject(r.project)
     }
   } catch (err) {
-    if (review === r) setReviewError(`Could not transcribe: ${msg(err)}`)
+    if (review === r) setReviewError(`Could not make captions: ${msg(err)}`)
   } finally {
     if (review === r) {
       r.transcribing = false
@@ -683,6 +736,11 @@ const zoomRow = (z: AutoZoom, i: number): string => {
   </div>`
 }
 
+const switchRow = (label: string, name: string, on: boolean): string => `<div class="control-row">
+    <span class="label">${label}</span>
+    <label class="toggle"><input type="checkbox" data-option="${name}" ${on ? 'checked' : ''} aria-label="${label}"><span class="switch"></span></label>
+  </div>`
+
 const reviewTemplate = (): string => {
   const r = review!
   const m = r.load.meta.manifest
@@ -694,10 +752,11 @@ const reviewTemplate = (): string => {
       : r.zooms.map(zoomRow).join('')
   return `<div class="review-head">
       <button class="icon-btn" data-action="close-review" aria-label="Back to recordings">${icon('arrowLeft', 16)}</button>
-      <span class="name">${esc(base(r.dir))}</span>
+      <span class="name">${esc(titleOf(m.createdAt))}</span>
       <span class="meta tabular">${m.durationSec.toFixed(1)}s · ${m.screen.width}×${m.screen.height}</span>
     </div>
     <div class="banner error" id="review-error" ${r.error ? '' : 'hidden'}>${icon('alert')}<div class="grow">${esc(r.error ?? '')}</div></div>
+    <div class="review"><div class="review-main">
     <section class="card player-card">
       <canvas id="preview-canvas"></canvas>
       <div class="transport">
@@ -706,6 +765,34 @@ const reviewTemplate = (): string => {
         <span class="time" id="time-label">0:00 / ${fmtTime(m.durationSec)}</span>
       </div>
       <p class="cut-note" id="cut-note" hidden>${icon('check', 14)}<span></span></p>
+    </section>
+    <section class="section">
+      <p class="section-label">Export</p>
+      <div class="card">
+        <div class="row" style="border-bottom:0;padding:0;min-height:0">
+          <div class="main">
+            <span class="name">MP4 with your edits</span>
+            <span class="meta">Saved in your Videos folder</span>
+          </div>
+          <div class="actions" data-export-slot="${esc(r.dir)}">${exportAction(r.dir)}</div>
+        </div>
+        <div class="progress" data-progress-dir="${esc(r.dir)}" hidden><div class="fill"></div></div>
+      </div>
+    </section>
+    </div><div class="review-side">
+    <section class="section">
+      <p class="section-label">Video</p>
+      <div class="card">
+        <div class="control-row">
+          <span class="label">Shape</span>
+          <div class="segmented">
+            <button data-aspect="16:9" aria-pressed="${r.project.aspect !== '9:16'}">Wide</button>
+            <button data-aspect="9:16" aria-pressed="${r.project.aspect === '9:16'}">Vertical (Shorts)</button>
+          </div>
+        </div>
+        ${r.load.cuts.length > 0 ? switchRow('Cut silences', 'cutSilences', r.project.cutSilences !== false) : ''}
+        ${m.files.webcam ? switchRow('Webcam', 'webcam', r.project.webcamBubble?.enabled ?? true) : ''}
+      </div>
     </section>
     <section class="section">
       <p class="section-label">Zooms</p>
@@ -748,7 +835,8 @@ const reviewTemplate = (): string => {
         <div class="control-row">
           <span class="label">Backdrop</span>
           <div class="segmented">
-            <button data-backdrop="blur" aria-pressed="${(bg.backdrop ?? 'blur') === 'blur'}">Blur</button>
+            <button data-backdrop="gradient" aria-pressed="${(bg.backdrop ?? 'gradient') === 'gradient'}">Gradient</button>
+            <button data-backdrop="blur" aria-pressed="${bg.backdrop === 'blur'}">Blur</button>
             <button data-backdrop="solid" aria-pressed="${bg.backdrop === 'solid'}">Solid</button>
           </div>
         </div>
@@ -758,19 +846,7 @@ const reviewTemplate = (): string => {
       <p class="section-label">Captions</p>
       <div class="card" id="captions-body">${captionsBody()}</div>
     </section>
-    <section class="section">
-      <p class="section-label">Export</p>
-      <div class="card">
-        <div class="row" style="border-bottom:0;padding:0;min-height:0">
-          <div class="main">
-            <span class="name">MP4 with your edits</span>
-            <span class="meta">Same renderer as the preview</span>
-          </div>
-          <div class="actions" data-export-slot="${esc(r.dir)}">${exportAction(r.dir)}</div>
-        </div>
-        <div class="progress" data-progress-dir="${esc(r.dir)}" hidden><div class="fill"></div></div>
-      </div>
-    </section>`
+    </div></div>`
 }
 
 const bindReview = (): void => {
@@ -848,9 +924,25 @@ const bindReview = (): void => {
     const label = root.querySelector<HTMLElement>('#bg-radius-label')
     if (label) label.textContent = `${v}px`
   })
+  root.querySelectorAll<HTMLButtonElement>('[data-aspect]').forEach((el) => {
+    el.addEventListener('click', () => {
+      mutateProject((p) => {
+        p.aspect = el.dataset.aspect === '9:16' ? '9:16' : '16:9'
+      })
+      root.querySelectorAll('[data-aspect]').forEach((b) => b.setAttribute('aria-pressed', String(b === el)))
+    })
+  })
+  root.querySelectorAll<HTMLInputElement>('[data-option]').forEach((el) => {
+    el.addEventListener('change', () => {
+      mutateProject((p) => {
+        if (el.dataset.option === 'webcam') p.webcamBubble = { enabled: el.checked }
+        else p.cutSilences = el.checked
+      })
+    })
+  })
   root.querySelectorAll<HTMLButtonElement>('[data-backdrop]').forEach((el) => {
     el.addEventListener('click', () => {
-      const b = el.dataset.backdrop === 'solid' ? 'solid' : 'blur'
+      const b = el.dataset.backdrop as Backdrop
       mutateProject((p) => {
         p.background.backdrop = b
       })
@@ -866,7 +958,7 @@ const template = (): string => {
     banners.push(`<div class="banner error">${icon('alert')}<div class="grow">${esc(state.error)}</div></div>`)
   }
   if (state.lastSavedDir) {
-    banners.push(`<div class="banner ok">${icon('check')}<div class="grow">Saved<span class="mono" style="display:block">${esc(state.lastSavedDir)}</span></div></div>`)
+    banners.push(`<div class="banner ok">${icon('check')}<div class="grow">Recording saved</div></div>`)
   }
 
   const recoverableSection =
@@ -906,15 +998,28 @@ const bind = (): void => {
     })
   })
   root.querySelector('[data-action="begin"]')?.addEventListener('click', () => dispatch({ type: 'begin' }))
-  root.querySelector('[data-action="stop"]')?.addEventListener('click', () => void stopCapture())
+  root.querySelector('[data-action="stop"]')?.addEventListener('click', () => void stopCapture(true))
   root.querySelector('[data-action="reset"]')?.addEventListener('click', () => dispatch({ type: 'reset' }))
   root.querySelectorAll<HTMLElement>('[data-review]').forEach((el) => {
     el.addEventListener('click', () => void openReview(el.dataset.review!))
   })
   bindExportSlot(root)
-  root.querySelectorAll<HTMLElement>('[data-mark]').forEach((el) => {
-    el.addEventListener('click', () => void api?.markComplete(el.dataset.mark!).then(refreshLists))
+  root.querySelectorAll<HTMLButtonElement>('[data-recover]').forEach((el) => {
+    el.addEventListener('click', () => {
+      el.disabled = true
+      el.textContent = 'Recovering…'
+      void api
+        ?.recover(el.dataset.recover!)
+        .then(refreshLists)
+        .catch((err: unknown) => dispatch({ type: 'fail', message: msg(err) }))
+    })
   })
+  root.querySelectorAll<HTMLSelectElement>('[data-device]').forEach((el) => {
+    el.addEventListener('change', () => {
+      dispatch({ type: 'device', field: el.dataset.device as 'mic' | 'webcam', id: el.value || null })
+    })
+  })
+  root.querySelector('[data-action="refresh-sources"]')?.addEventListener('click', () => void refreshSources())
   if (review) bindReview()
 }
 
@@ -932,8 +1037,12 @@ const boot = async (): Promise<void> => {
     root.innerHTML = '<div class="banner error">Preload bridge missing — run the app through Electron.</div>'
     return
   }
-  api.onStopShortcut(() => {
-    if (state.phase === 'recording') void stopCapture()
+  api.onCaptionProgress((p) => {
+    const el = root.querySelector<HTMLElement>('#caption-progress')
+    if (el) el.textContent = `${p.step === 'download' ? 'Downloading the speech model' : 'Listening to your recording'}… ${Math.round(p.fraction * 100)}%`
+  })
+  api.onStopRequested(() => {
+    if (state.phase === 'recording') void stopCapture(false)
   })
   api.onExportProgress((p) => {
     const st = exportStates.get(p.dir)
@@ -942,8 +1051,10 @@ const boot = async (): Promise<void> => {
     st.total = p.total
     updateProgressDom(p.dir)
   })
-  sources = await api.listSources()
-  await refreshLists()
+  await Promise.all([refreshSources(), refreshLists()])
+  navigator.mediaDevices.addEventListener('devicechange', () => {
+    if (state.phase === 'pick' && !review) void refreshSources()
+  })
 }
 
 void boot()

@@ -1,3 +1,4 @@
+import { DEFAULT_BACKGROUND_COLOR } from './types'
 import type { BackgroundStyle, CaptionSegment, CaptionsSettings, CaptionWord, ProjectFile, ZoomEdit } from './types'
 
 const HEX = /^#?([0-9a-fA-F]{6})$/
@@ -97,12 +98,13 @@ export function sanitizeProject(input: unknown): ProjectFile {
     version: 1,
     zooms,
     background: {
-      color: normalizeHex(bg.color, '#0f1115'),
+      color: normalizeHex(bg.color, DEFAULT_BACKGROUND_COLOR),
       paddingPx: num(bg.paddingPx, 48, 0, 256),
-      cornerRadiusPx: num(bg.cornerRadiusPx, 24, 0, 128),
-      backdrop: bg.backdrop === 'solid' ? 'solid' : 'blur'
+      cornerRadiusPx: num(bg.cornerRadiusPx, 20, 0, 128),
+      backdrop: bg.backdrop === 'solid' || bg.backdrop === 'blur' ? bg.backdrop : 'gradient'
     },
     cutSilences: p.cutSilences === false ? false : true,
+    ...(p.aspect === '9:16' ? { aspect: '9:16' as const } : {}),
     ...(strength !== 1 ? { zoomStrength: strength } : {}),
     ...(captions ? { captions } : {}),
     ...(webcamBubble ? { webcamBubble } : {})

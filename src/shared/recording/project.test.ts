@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sanitizeProject, sanitizeZoomEdit } from './project'
-import { defaultProjectFile } from './types'
+import { DEFAULT_BACKGROUND_COLOR, defaultProjectFile } from './types'
 
 describe('sanitizeProject', () => {
   it('returns defaults for empty or garbage input', () => {
@@ -24,10 +24,10 @@ describe('sanitizeProject', () => {
     expect(p.cutSilences).toBe(false)
   })
 
-  it('replaces a bad color with the default and keeps blur as default backdrop', () => {
+  it('replaces a bad color with the default and uses the gradient as default backdrop', () => {
     const p = sanitizeProject({ background: { color: 'red', paddingPx: 48, cornerRadiusPx: 24 } })
-    expect(p.background.color).toBe('#0f1115')
-    expect(p.background.backdrop).toBe('blur')
+    expect(p.background.color).toBe(DEFAULT_BACKGROUND_COLOR)
+    expect(p.background.backdrop).toBe('gradient')
   })
 
   it('drops unusable zoom edits and sanitizes the rest', () => {

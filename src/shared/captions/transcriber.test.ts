@@ -1,10 +1,13 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { resolveFfmpegPath } from '../ffmpeg'
 import {
   createSpeechScriptTranscriber,
   createUnavailableTranscriber,
+  createWhisperCppTranscriber,
   parseWhisperJson,
   parseWhisperTimestamp,
   WHISPER_NOT_CONFIGURED_MESSAGE
@@ -104,6 +107,16 @@ describe('parseWhisperJson', () => {
     expect(words[1]!.endSec).toBeLessThanOrEqual(10)
   })
 
+  it('keeps words without length and leaves out what was not spoken', () => {
+    const entry = (text: string, from: number, to: number) => ({ text, offsets: { from, to } })
+    const json = {
+      transcription: [entry(' [Music]', 0, 900), entry(' ¿Qué', 1000, 1200), entry(' es', 1200, 1200), entry(' esto?', 1200, 1700), entry('', 1700, 1800)]
+    }
+    const words = parseWhisperJson(json, 10)
+    expect(words.map((w) => w.text)).toEqual(['¿Qué', 'es', 'esto?'])
+    expect(words[1]!.endSec).toBeGreaterThan(words[1]!.startSec)
+  })
+
   it('returns [] for garbage input', () => {
     expect(parseWhisperJson(null, 10)).toEqual([])
     expect(parseWhisperJson({}, 10)).toEqual([])
@@ -115,5 +128,39 @@ describe('createUnavailableTranscriber', () => {
   it('throws the configured message', async () => {
     const t = createUnavailableTranscriber(WHISPER_NOT_CONFIGURED_MESSAGE)
     await expect(t.transcribe({ audioPath: 'x', durationSec: 1, workDir: 'y' })).rejects.toThrow(/whisper\.cpp/)
+  })
+})
+
+describe('createWhisperCppTranscriber', () => {
+  it('runs the program in the recording folder, reports progress and cleans up', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'punchin-whisper-'))
+    try {
+      // stands in for whisper-cli: checks its input like the real one and answers in its format
+      const cli = join(dir, 'fake-whisper.mjs')
+      await writeFile(cli, `#!/usr/bin/env node
+import { readFileSync, writeFileSync } from 'node:fs'
+const arg = (n) => process.argv[process.argv.indexOf(n) + 1]
+const wav = readFileSync(arg('-f'))
+if (wav.readUInt32LE(24) !== 16000 || wav.readUInt16LE(22) !== 1) process.exit(3)
+if (readFileSync(arg('-m'), 'utf8') !== 'model' || arg('-l') !== 'auto' || arg('-ml') !== '1') process.exit(4)
+console.error('whisper_print_progress_callback: progress =  50%')
+writeFileSync(arg('-of') + '.json', JSON.stringify({ transcription: [{ text: ' hola', offsets: { from: 100, to: 400 } }] }))
+`)
+      await chmod(cli, 0o755)
+      const rec = join(dir, 'grabación')
+      await mkdir(rec)
+      await writeFile(join(dir, 'model.bin'), 'model')
+      const ffmpeg = resolveFfmpegPath()
+      execFileSync(ffmpeg, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=d=1:r=48000', '-ac', '2', join(rec, 'mic.wav')])
+      const seen: number[] = []
+      const words = await createWhisperCppTranscriber({ ffmpeg, cliPath: cli, modelPath: join(dir, 'model.bin') }).transcribe({
+        audioPath: join(rec, 'mic.wav'), durationSec: 1, workDir: rec, onProgress: (f) => seen.push(f)
+      })
+      expect(words).toEqual([{ text: 'hola', startSec: 0.1, endSec: 0.4 }])
+      expect(seen).toEqual([0.5])
+      expect(await readdir(rec)).toEqual(['mic.wav'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })

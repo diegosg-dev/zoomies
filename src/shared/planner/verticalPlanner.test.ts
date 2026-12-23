@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ScreenSize } from '../recording/types'
 import { mulberry32 } from '../generator/prng'
-import type { CameraPath } from './zoomPlanner'
-import { planVerticalCamera, portraitRect } from './verticalPlanner'
+import { cameraAt, type CameraPath } from './zoomPlanner'
+import { followVertically, planVerticalCamera, portraitRect } from './verticalPlanner'
 
 const screen: ScreenSize = { width: 1920, height: 1080 }
 const aspect = 9 / 16
@@ -84,5 +84,24 @@ describe('planVerticalCamera', () => {
     const snapshot = JSON.parse(JSON.stringify(path)) as CameraPath
     planVerticalCamera(path, aspect)
     expect(path).toEqual(snapshot)
+  })
+})
+
+describe('followVertically', () => {
+  it('keeps the pointer in the narrow picture even when nothing is clicked', () => {
+    const still: CameraPath = {
+      version: 1, screen, durationSec: 8,
+      keyframes: [{ t: 0, cx: 960, cy: 540, zoom: 1 }, { t: 8, cx: 960, cy: 540, zoom: 1 }]
+    }
+    const events = Array.from({ length: 480 }, (_, i) => ({
+      t: i / 60, type: 'move' as const, x: 960 + 800 * Math.sin((i / 60) * 1.2), y: 500
+    }))
+    const path = followVertically(still, events)
+    for (const e of events) {
+      const cam = cameraAt(path, e.t)
+      const r = portraitRect(cam.cx, cam.cy, cam.zoom, screen, aspect)
+      expect(e.x).toBeGreaterThanOrEqual(r.x)
+      expect(e.x).toBeLessThanOrEqual(r.x + r.w)
+    }
   })
 })

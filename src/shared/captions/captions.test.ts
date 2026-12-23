@@ -26,6 +26,13 @@ describe('groupWordsIntoSegments', () => {
     expect(s.words).toHaveLength(2)
   })
 
+  it('starts a new caption with a new sentence and never shows two at once', () => {
+    const texts = ['Creo', 'el', 'código.', 'Ahora', 'pulso', 'aquí']
+    const segs = groupWordsIntoSegments(texts.map((text, i) => ({ text, startSec: 1 + i * 0.4, endSec: 1.4 + i * 0.4 })), 10)
+    expect(segs.map((s) => s.text)).toEqual(['Creo el código.', 'Ahora pulso aquí'])
+    expect(segs[0]!.endSec).toBeLessThanOrEqual(segs[1]!.startSec)
+  })
+
   it('splits on a long pause', () => {
     const segs = groupWordsIntoSegments([w('one', 1, 1.3), w('two', 1.4, 1.7), w('three', 5, 5.3)], 10)
     expect(segs).toHaveLength(2)

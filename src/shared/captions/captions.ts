@@ -86,11 +86,18 @@ export function groupWordsIntoSegments(
       const wouldExceedChars = chars + 1 + w.text.length > opts.maxCharsPerSegment
       const wouldExceedTime = w.startSec - current[0]!.startSec > opts.maxSegmentSec
       const gap = w.startSec - prev.endSec > opts.gapSec
-      if (wouldExceedWords || wouldExceedChars || wouldExceedTime || gap) flush()
+      // a new sentence starts a new caption, unless the last one was a single word ("OK.")
+      const sentence = current.length > 1 && /[.?!…]["'”»)]*$/.test(prev.text)
+      if (sentence || wouldExceedWords || wouldExceedChars || wouldExceedTime || gap) flush()
     }
     current.push(w)
   }
   flush()
+  // one caption at a time, on screen and in subtitle players
+  segments.forEach((seg, i) => {
+    const next = segments[i + 1]
+    if (next) seg.endSec = Math.max(seg.startSec, Math.min(seg.endSec, next.startSec))
+  })
   return segments
 }
 

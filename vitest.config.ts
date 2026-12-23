@@ -7,6 +7,6 @@ export default defineConfig({
     passWithNoTests: true,
     testTimeout: 60000,
     pool: 'forks',
-    maxWorkers: 2
+    maxWorkers: 3
   }
 })

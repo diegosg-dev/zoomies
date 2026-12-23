@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createFakeBackend } from '../capture/capture'
 import type { CaptureSource } from '../capture/capture'
 import { RECORDING_FILES } from '../recording/io'
-import { findRecoverableRecordings, listRecordings, markRecordingComplete, RecorderSession } from './session'
+import { findRecoverableRecordings, listRecordings, recoverRecording, RecorderSession } from './session'
 
 let root = ''
 afterEach(async () => {
@@ -53,16 +53,12 @@ describe('RecorderSession', () => {
     await session.stop()
   }, 60000)
 
-  it('a crashed recording (never stopped) stays recoverable and can be marked complete', async () => {
+  it('does not pass off a crash that captured nothing as a recording', async () => {
     const { session, source } = await setup()
     const dir = await session.start({ source, mic: true, systemAudio: true, webcam: false, durationSec: 1, seed: 3 })
     // simulate a crash: the session is abandoned without stop()
     expect(await findRecoverableRecordings(root)).toHaveLength(1)
-
-    await markRecordingComplete(dir)
-    expect(await findRecoverableRecordings(root)).toHaveLength(0)
-    const listed = await listRecordings(root)
-    expect(listed).toHaveLength(1)
-    expect(listed[0]!.dir).toBe(dir)
+    await expect(recoverRecording(dir, 'ffmpeg')).rejects.toThrow(/nothing to recover/)
+    expect(await listRecordings(root)).toHaveLength(0)
   }, 60000)
 })

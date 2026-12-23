@@ -415,3 +415,63 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
   jitter only), so "varied" currently means seed/duration/screen — richer
   scripted scenarios (typing-heavy, scroll-heavy, window-switching) would
   make judging more meaningful.
+
+## Rebuild — 2026-12-23 (Diego: "fix it and make it better")
+
+An audit of runs 1-3 found that the app could not record anything (Windows
+builds only played generated demo clips) and that several features had never
+worked outside the tests. What changed:
+
+**Recording is real.** FFmpeg captures a screen or window without the pointer
+(Electron ignores `cursor: 'never'`); a hidden "engine" window records
+microphone, computer sound and webcam; `uiohook-napi` records mouse activity and
+*that* something was typed, never what. Every track carries wall-clock times and
+is lined up when the recording ends. After a crash the recording is rebuilt from
+what was written. A start that fails leaves nothing behind.
+
+**Export runs in Chromium** (WebCodecs through mediabunny), on the graphics card
+where there is one, instead of a per-pixel loop in JavaScript. FFmpeg adds the
+sound. Preview, export and tests share one plan and one drawing function
+(`scenePlan.ts`, `scene.ts`).
+
+**The picture.** Camera follows with a spring instead of stopping at each mouse
+event; pointer smoothing without lag; smooth edges, a shadow on all sides, no
+stretched content; captions in a real font (Inter) instead of 5x7 capital
+letters; gradient background as default; bigger captions and pointer in vertical
+videos.
+
+**Mistakes fixed on the way**
+- Silence cutting joined pauses across up to 0.3 s of sound, so words could be
+  cut as "silence"; it gave up completely when pauses made up half of a
+  recording; it cut silent demonstrations (clicks and typing now protect them).
+- Captions could never have worked: wrong whisper.cpp options, words without
+  length dropped, English only. The program is now included, the model (190 MB)
+  is downloaded on request.
+- Subtitle cues overlapped; captions ran across sentence ends.
+- The crash "recovery" just marked empty folders as complete.
+- FFmpeg had to be installed by the user; it is now in the package.
+- Long recordings would have exceeded the Windows limit for command lines.
+
+**Checked**
+- 218/218 tests, typecheck, build.
+- In the real app on this Linux machine, with a fake microphone and webcam:
+  record, stop by shortcut, review, vertical, captions (stand-in program),
+  export, cancel, kill and recover. Pictures follow clicks by 50-125 ms, which
+  includes the time the clicked page needed to react.
+- Export speed here, without a graphics card and with other work running: about
+  5 frames/s for 720p with webcam, 3 for 1080x1920 (before: about 1 at 1080p).
+  Real computers should be much faster; not measured.
+
+**Not checked:** anything on Windows, and captions with real speech. No speech
+model was downloaded, as PLAN.md leaves that to the user. See TRY-ON-WINDOWS.md.
+
+**Tests that changed, not only grew**
+- Removed with the functions they tested: `roundedRectAlpha` (1), zoom spring
+  (2), demo backend (1). New tests check the visible result instead.
+- "Merges pauses" now uses a 0.06 s click; it used a 0.2 s sound, which is as
+  long as "yes". Two new tests make sure words are kept.
+- "Crashed recording can be marked complete" became "does not pass off a crash
+  that captured nothing as a recording".
+- Pixel expectations for padding and cropping follow the new anti-aliasing;
+  `projectEdits` tests read the planned zoom instead of a fixed 2.5; default
+  background and corner radius expectations follow the new defaults.

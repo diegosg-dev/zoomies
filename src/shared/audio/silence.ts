@@ -7,12 +7,15 @@ export interface SilenceOptions {
   frameSec: number
   hopSec: number
   minSilenceSec: number
+  /** a sound shorter than this between two pauses is a click or a knock, not a word */
   mergeGapSec: number
   padStartSec: number
   padEndSec: number
   edgeGuardSec: number
   /** absolute ceiling for the silence threshold, dBFS */
   minThresholdDb: number
+  /** never look for silence below this: noise suppression leaves near-zero levels between words */
+  floorThresholdDb: number
   /** threshold = noiseFloor + this many dB */
   relThresholdDb: number
   /** safety: never cut more than this fraction of the recording */
@@ -23,15 +26,17 @@ export const defaultSilenceOptions = (): SilenceOptions => ({
   frameSec: 0.03,
   hopSec: 0.01,
   minSilenceSec: 0.4,
-  mergeGapSec: 0.3,
+  mergeGapSec: 0.1,
   padStartSec: 0.12,
   padEndSec: 0.2,
   edgeGuardSec: 0.25,
   minThresholdDb: -32,
+  floorThresholdDb: -55,
   relThresholdDb: 12,
-  maxCutFraction: 0.5
+  maxCutFraction: 0.7
 })
 
+const MIN_CUT_SEC = 0.25
 const dbOf = (rms: number): number => 20 * Math.log10(rms + 1e-9)
 
 /**
@@ -42,6 +47,8 @@ const dbOf = (rms: number): number => 20 * Math.log10(rms + 1e-9)
  * Threshold is adaptive: noise floor (10th percentile of frame levels) plus
  * relThresholdDb, but never above minThresholdDb — so a continuous tone is
  * never mistaken for silence, and quiet speech above the floor is kept.
+ * When almost everything seems silent (maxCutFraction), nothing is cut: then
+ * the microphone was off or the recording is a silent demonstration.
  */
 export function detectSilences(
   samples: Int16Array,
@@ -66,7 +73,7 @@ export function detectSilences(
 
   const sorted = [...frameDbs].sort((a, b) => a - b)
   const noiseFloor = sorted[Math.floor(sorted.length * 0.1)]!
-  const threshold = Math.min(noiseFloor + opts.relThresholdDb, opts.minThresholdDb)
+  const threshold = Math.min(Math.max(noiseFloor + opts.relThresholdDb, opts.floorThresholdDb), opts.minThresholdDb)
 
   const runs: Array<{ start: number; end: number }> = []
   let runStart = -1
@@ -80,19 +87,22 @@ export function detectSilences(
     }
   }
 
+  // drop the tiny gaps between syllables first: joined up they would make a
+  // stretch of ordinary words look like one long pause
+  const pauses = runs.filter((r) => r.end - r.start >= opts.minSilenceSec)
   const merged: Array<{ start: number; end: number }> = []
-  for (const r of runs) {
+  for (const r of pauses) {
     const last = merged[merged.length - 1]
     if (last && r.start - last.end < opts.mergeGapSec) last.end = r.end
-    else merged.push({ start: r.start, end: r.end })
+    else merged.push({ ...r })
   }
 
   const cuts: CutRange[] = []
   for (const r of merged) {
-    if (r.end - r.start < opts.minSilenceSec) continue
     const start = Math.max(r.start + opts.padStartSec, opts.edgeGuardSec)
     const end = Math.min(r.end - opts.padEndSec, durationSec - opts.edgeGuardSec)
-    if (end - start >= 0.1) cuts.push({ start, end })
+    // anything shorter saves no time and only makes the picture jump
+    if (end - start >= MIN_CUT_SEC) cuts.push({ start, end })
   }
 
   const saved = cuts.reduce((a, c) => a + (c.end - c.start), 0)
@@ -168,6 +178,33 @@ export function quantizeCutsToFrameGrid(cuts: CutRange[], fps: number): CutRange
     .filter((c) => c.end - c.start >= 1 / safeFps)
 }
 
+/** Silence around these moments is kept: something is happening on screen. */
+export const ACTIVITY_PAD_SEC = 0.35
+
+/**
+ * Take the moments out of the cuts when the user clicked, scrolled or typed. A
+ * quiet stretch in which something is being demonstrated is not a pause.
+ */
+export function protectActivity(cuts: CutRange[], activity: number[], padSec = ACTIVITY_PAD_SEC): CutRange[] {
+  let out = cuts
+  for (const t of activity) {
+    out = out.flatMap((c) => {
+      const a = t - padSec
+      const b = t + padSec
+      if (b <= c.start || a >= c.end) return [c]
+      return [
+        { start: c.start, end: a },
+        { start: b, end: c.end }
+      ].filter((r) => r.end - r.start >= MIN_CUT_SEC)
+    })
+  }
+  return out
+}
+
+/** Times at which the user did something other than move the mouse. */
+export const activityTimes = (events: Array<{ t: number; type: string }>): number[] =>
+  events.filter((e) => e.type === 'click' || e.type === 'scroll' || e.type === 'typing').map((e) => e.t)
+
 /**
  * Full silence-cut pipeline as one pure function: PCM in, timeline map out.
  * Used by export AND the preview player so both cut identically. Returns
@@ -177,11 +214,11 @@ export function buildTimelineMap(
   samples: Int16Array,
   sampleRate: number,
   durationSec: number,
-  opts: { enabled?: boolean; fps?: number; silence?: SilenceOptions } = {}
+  opts: { enabled?: boolean; fps?: number; silence?: SilenceOptions; activity?: number[] } = {}
 ): TimelineMap | null {
   if (opts.enabled === false) return null
   const raw = detectSilences(samples, sampleRate, durationSec, opts.silence ?? defaultSilenceOptions())
-  const cuts = quantizeCutsToFrameGrid(raw, opts.fps ?? 30)
+  const cuts = quantizeCutsToFrameGrid(protectActivity(raw, opts.activity ?? []), opts.fps ?? 30)
   if (cuts.length === 0) return null
   return makeTimelineMap(cuts, durationSec)
 }

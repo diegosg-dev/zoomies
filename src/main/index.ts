@@ -1,130 +1,135 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, net, protocol, shell } from 'electron'
-import { existsSync } from 'node:fs'
+import { app, BrowserWindow, globalShortcut, ipcMain, shell } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import type { CaptureSettings } from '../shared/capture/capture'
-import { createFakeBackend } from '../shared/capture/capture'
-import { applyTranscription } from '../shared/captions/captions'
-import {
-  createSpeechScriptTranscriber,
-  createUnavailableTranscriber,
-  createWhisperCppTranscriber,
-  WHISPER_NOT_CONFIGURED_MESSAGE,
-  type Transcriber
-} from '../shared/captions/transcriber'
-import { RECORDING_FILES, readRecordingMeta } from '../shared/recording/io'
+import { resolveFfmpegPath } from '../shared/ffmpeg'
+import type { CaptionProgress, RecordingMedia } from '../shared/ipc'
+import { findRecoverableRecordings, listRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
+import { RECORDING_FILES, readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
-import { exportRecording } from '../shared/render/export'
-import {
-  findRecoverableRecordings,
-  listRecordings,
-  markRecordingComplete,
-  RecorderSession
-} from '../shared/recorder/session'
-import { createWindowsBackend } from './windowsBackend'
+import { captionsDownloadBytes, makeCaptions } from './captions'
+import { createCaptureBackend } from './capture/backend'
+import { captureEncoder } from './capture/screenRecorder'
+import { EngineClient } from './engineClient'
+import { cutsOf, exportVideo } from './exporter'
+import { mediaUrlFor, registerMediaScheme, serveMedia } from './media'
 
-// Recordings live outside the repo. PUNCHIN_RECORDINGS_DIR overrides the location (dev/tests).
+// a second copy would fight over the shortcut, the microphone and the recordings folder
+if (!app.requestSingleInstanceLock()) app.exit(0)
+
+registerMediaScheme()
+
 const recordingsRoot = resolve(process.env.PUNCHIN_RECORDINGS_DIR ?? join(app.getPath('userData'), 'recordings'))
-
-// Windows builds currently run in clearly-labeled DEMO mode (generated
-// recordings) until real capture lands — see TRY-ON-WINDOWS.md and
-// src/main/windowsBackend.ts. Other platforms use the fake backend so the
-// whole app flow can be exercised on this headless machine.
-const backend = process.platform === 'win32' ? createWindowsBackend() : createFakeBackend()
-const session = new RecorderSession({ recorderFactory: () => backend.createRecorder(), recordingsRoot })
-
+const exportsRoot = resolve(process.env.PUNCHIN_EXPORTS_DIR ?? join(app.getPath('videos'), 'PunchIn'))
 const STOP_SHORTCUT = 'CommandOrControl+Shift+X'
 
-// punchin-media:// serves recording files to the renderer (preview player).
-// Registered as a secure, standard scheme with fetch + streaming so media
-// elements can play it and canvas readback stays untainted. Requests are
-// confined to the recordings root — this must never become a general file
-// server.
-const MEDIA_SCHEME = 'punchin-media'
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme: MEDIA_SCHEME,
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true }
-  }
-])
+const isInside = (root: string, abs: string): boolean => abs === root || abs.startsWith(root + sep)
 
-const mediaUrlFor = (absPath: string): string =>
-  `${MEDIA_SCHEME}://media/${encodeURIComponent(absPath)}`
-
-/** Resolve a renderer-supplied path, refusing anything outside the recordings root. */
+/** Resolve a path sent by a window, refusing anything outside the recordings folder. */
 const insideRecordings = (p: string): string => {
   const abs = resolve(p)
-  if (abs !== recordingsRoot && !abs.startsWith(recordingsRoot + sep)) {
-    throw new Error('path outside the recordings folder')
-  }
+  if (!isInside(recordingsRoot, abs)) throw new Error('path outside the recordings folder')
   return abs
 }
 
+const page = (win: BrowserWindow, name: 'renderer' | 'engine'): Promise<void> =>
+  process.env.ELECTRON_RENDERER_URL
+    ? win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/${name}/index.html`)
+    : win.loadFile(join(__dirname, `../renderer/${name}/index.html`))
+
 let win: BrowserWindow | null = null
+/** when the user last came back to PunchIn during a recording */
+let returnedAt: number | null = null
+
+const engine = new EngineClient((w) => page(w, 'engine'))
+const requestStop = (): void => {
+  if (session.recording) win?.webContents.send('record:stop-requested')
+}
+const session = new RecorderSession({
+  recorderFactory: () => backend.createRecorder(),
+  recordingsRoot
+})
+const backend = createCaptureBackend({
+  get ffmpeg() {
+    return resolveFfmpegPath()
+  },
+  engine,
+  busyWithApp: () => win?.isFocused() ?? false,
+  onEnded: requestStop
+})
+
+const mediaOf = (dir: string, meta: RecordingMeta): RecordingMedia => {
+  const url = (f: string | null): string | null => (f ? mediaUrlFor(join(dir, f)) : null)
+  const { files } = meta.manifest
+  return { video: url(files.video)!, micAudio: url(files.micAudio), systemAudio: url(files.systemAudio), webcam: url(files.webcam) }
+}
 
 const createWindow = (): void => {
   win = new BrowserWindow({
-    width: 720,
-    height: 880,
-    minWidth: 600,
+    width: 1120,
+    height: 860,
+    minWidth: 640,
     minHeight: 640,
     backgroundColor: '#0b0d10',
     title: 'PunchIn',
+    autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false
     }
   })
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  // keeps PunchIn itself out of the recording (Windows 10 version 2004 and later)
+  win.setContentProtection(true)
+  // titles would otherwise follow the page and break leaving PunchIn out of the source list
+  win.on('page-title-updated', (e) => e.preventDefault())
+  win.on('focus', () => {
+    if (session.recording) returnedAt = Date.now()
+  })
+  win.on('blur', () => (returnedAt = null))
   win.on('closed', () => {
     win = null
+    app.quit()
   })
+  void page(win, 'renderer')
 }
 
+app.on('second-instance', () => {
+  if (win?.isMinimized()) win.restore()
+  win?.focus()
+})
+
 app.whenReady().then(() => {
-  protocol.handle(MEDIA_SCHEME, async (request) => {
-    try {
-      const url = new URL(request.url)
-      if (url.host !== 'media') return new Response('not found', { status: 404 })
-      const abs = insideRecordings(decodeURIComponent(url.pathname.replace(/^\//, '')))
-      const res = await net.fetch(pathToFileURL(abs).toString())
-      const headers = new Headers(res.headers)
-      headers.set('Access-Control-Allow-Origin', '*')
-      return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
-    } catch (err) {
-      return new Response(err instanceof Error ? err.message : String(err), { status: 403 })
-    }
-  })
+  serveMedia(insideRecordings)
 
   ipcMain.handle('sources:list', () => backend.listSources())
-  ipcMain.handle('record:start', (_e, settings: Omit<CaptureSettings, 'outDir'>) => session.start(settings))
-  ipcMain.handle('record:stop', async () => {
+  ipcMain.handle('record:start', async (_e, settings: Omit<CaptureSettings, 'outDir'>) => {
+    returnedAt = null
+    const dir = await session.start(settings)
+    win?.minimize() // out of the way; the shortcut or the taskbar brings it back
+    return dir
+  })
+  ipcMain.handle('record:stop', async (_e, viaButton: boolean) => {
     const dir = session.activeDir
-    const meta = await session.stop()
+    // reaching for the stop button is not part of the video
+    const meta = await session.stop(viaButton && returnedAt ? returnedAt : undefined).finally(() => {
+      if (win?.isMinimized()) win.restore()
+      win?.focus()
+    })
     return { dir, manifest: meta.manifest }
   })
   ipcMain.handle('recordings:list', () => listRecordings(recordingsRoot))
-  ipcMain.handle('recordings:recoverable', () => findRecoverableRecordings(recordingsRoot))
-  ipcMain.handle('recordings:markComplete', (_e, dir: string) => markRecordingComplete(insideRecordings(dir)))
+  ipcMain.handle('recordings:recoverable', async () => {
+    const all = await findRecoverableRecordings(recordingsRoot)
+    return all.filter((r) => resolve(r.dir) !== session.activeDir) // the running one has not crashed
+  })
+  ipcMain.handle('recordings:recover', async (_e, dir: string) => {
+    await recoverRecording(insideRecordings(dir), resolveFfmpegPath())
+  })
   ipcMain.handle('recording:load', async (_e, dir: string) => {
     const safe = insideRecordings(dir)
     const meta = await readRecordingMeta(safe)
-    const f = meta.manifest.files
-    return {
-      meta,
-      media: {
-        video: mediaUrlFor(join(safe, f.video)),
-        micAudio: f.micAudio ? mediaUrlFor(join(safe, f.micAudio)) : null,
-        systemAudio: f.systemAudio ? mediaUrlFor(join(safe, f.systemAudio)) : null,
-        webcam: f.webcam ? mediaUrlFor(join(safe, f.webcam)) : null
-      }
-    }
+    return { meta, media: mediaOf(safe, meta), cuts: await cutsOf(resolveFfmpegPath(), safe, meta), captionsDownloadBytes: captionsDownloadBytes() }
   })
   ipcMain.handle('project:save', async (_e, dir: string, project: unknown) => {
     const safe = insideRecordings(dir)
@@ -133,63 +138,69 @@ app.whenReady().then(() => {
     await writeFile(join(safe, RECORDING_FILES.project), JSON.stringify(clean, null, 2) + '\n', 'utf8')
     return clean
   })
-  ipcMain.handle('captions:transcribe', async (_e, dir: string) => {
+  ipcMain.handle('captions:transcribe', async (e, dir: string) => {
     const safe = insideRecordings(dir)
-    const meta = await readRecordingMeta(safe)
-    const audioRel = meta.manifest.files.micAudio ?? meta.manifest.files.systemAudio
-    if (!audioRel) throw new Error('this recording has no audio track to transcribe')
-    const audioPath = join(safe, audioRel)
-    if (!existsSync(audioPath)) throw new Error('the audio file is missing from the recording folder')
-    // Backend choice, in order: scripted speech (generated/demo recordings
-    // only — real captures never have speech.json), whisper.cpp when the user
-    // has configured it, otherwise a loud not-configured error. No model is
-    // ever downloaded by the app itself.
-    let transcriber: Transcriber
-    const scriptRel = meta.manifest.files.speechScript
-    if (scriptRel && existsSync(join(safe, scriptRel))) {
-      transcriber = createSpeechScriptTranscriber(join(safe, scriptRel))
-    } else if (process.env.PUNCHIN_WHISPER_CLI && process.env.PUNCHIN_WHISPER_MODEL) {
-      transcriber = createWhisperCppTranscriber({
-        cliPath: process.env.PUNCHIN_WHISPER_CLI,
-        modelPath: process.env.PUNCHIN_WHISPER_MODEL,
-        ...(process.env.PUNCHIN_WHISPER_LANG ? { language: process.env.PUNCHIN_WHISPER_LANG } : {})
-      })
-    } else {
-      transcriber = createUnavailableTranscriber(WHISPER_NOT_CONFIGURED_MESSAGE)
-    }
-    const words = await transcriber.transcribe({ audioPath, durationSec: meta.manifest.durationSec, workDir: safe })
-    const next = sanitizeProject(applyTranscription(meta.project, words, meta.manifest.durationSec))
-    await writeFile(join(safe, RECORDING_FILES.project), JSON.stringify(next, null, 2) + '\n', 'utf8')
-    return next
-  })
-  ipcMain.handle('export:start', async (e, dir: string) => {
-    const safe = insideRecordings(dir)
-    const outPath = join(safe, 'export.mp4')
-    const result = await exportRecording({
-      recordingDir: safe,
-      outPath,
-      onProgress: (done, total) => e.sender.send('export:progress', { dir: safe, done, total })
+    const report = (p: CaptionProgress): void => e.sender.send('captions:progress', p)
+    await makeCaptions(resolveFfmpegPath(), safe, await readRecordingMeta(safe), report).then(async (made) => {
+      // edits made in the meantime win over the project the captions started from
+      const project = { ...(await readRecordingMeta(safe)).project, captions: made.captions }
+      await writeFile(join(safe, RECORDING_FILES.project), JSON.stringify(project, null, 2) + '\n', 'utf8')
     })
-    return { outPath: result.outPath, srtPath: result.srtPath }
+    return (await readRecordingMeta(safe)).project
   })
+  let exporting = false
+  ipcMain.handle('export:start', async (e, dir: string) => {
+    if (exporting) throw new Error('Another export is still running.')
+    exporting = true
+    try {
+      const safe = insideRecordings(dir)
+      return await exportVideo({
+        ffmpeg: resolveFfmpegPath(),
+        engine,
+        dir: safe,
+        folder: exportsRoot,
+        media: mediaOf(safe, await readRecordingMeta(safe)),
+        onProgress: (done, total) => {
+          e.sender.send('export:progress', { dir, done, total })
+          win?.setProgressBar(done / total)
+        }
+      })
+    } finally {
+      exporting = false
+      win?.setProgressBar(-1)
+    }
+  })
+  ipcMain.handle('export:cancel', () => engine.cancelRender())
   ipcMain.handle('export:reveal', (_e, path: string) => {
-    shell.showItemInFolder(insideRecordings(path))
+    const abs = resolve(path)
+    if (!isInside(exportsRoot, abs)) throw new Error('path outside the exports folder')
+    shell.showItemInFolder(abs)
   })
 
-  globalShortcut.register(STOP_SHORTCUT, () => {
-    if (session.recording) win?.webContents.send('record:stop-shortcut')
-  })
+  globalShortcut.register(STOP_SHORTCUT, requestStop)
 
   createWindow()
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
+  // both take a moment the first time; do it now, not when record is pressed
+  engine.warmUp()
+  try {
+    void captureEncoder(resolveFfmpegPath())
+  } catch (err) {
+    console.error(err)
+  }
 })
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
+app.on('window-all-closed', () => app.quit())
+
+// closing PunchIn during a recording finishes the recording first
+let finishing = false
+app.on('before-quit', (e) => {
+  if (!session.recording || finishing) return
+  finishing = true
+  e.preventDefault()
+  void session
+    .stop()
+    .catch((err) => console.error('finishing the recording:', err))
+    .finally(() => app.quit())
 })
 
-app.on('will-quit', () => {
-  globalShortcut.unregisterAll()
-})
+app.on('will-quit', () => globalShortcut.unregisterAll())

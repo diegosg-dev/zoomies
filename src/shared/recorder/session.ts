@@ -1,9 +1,10 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CaptureSettings, Recorder } from '../capture/capture'
-import { RECORDING_FILES, readRecordingMeta, writeRecordingMeta } from '../recording/io'
+import { RECORDING_FILES } from '../recording/io'
 import type { RecordingMeta } from '../recording/io'
 import type { RecordingManifest } from '../recording/types'
+import { finalizeCapture } from './finalize'
 
 export interface RecordingInfo {
   dir: string
@@ -45,11 +46,12 @@ export async function findRecoverableRecordings(root: string): Promise<Recording
   return (await scanRoot(root)).filter((r) => r.manifest.status === 'recording')
 }
 
-/** Mark a recovered partial recording as complete so it lists as a normal recording. */
-export async function markRecordingComplete(dir: string): Promise<void> {
-  const meta = await readRecordingMeta(dir)
-  await writeRecordingMeta(dir, { ...meta, manifest: { ...meta.manifest, status: 'complete' } })
-}
+/**
+ * Rebuild a recording that was interrupted by a crash from what had been
+ * written until then. Fails with a readable reason when nothing usable exists,
+ * rather than listing an empty folder as a recording.
+ */
+export const recoverRecording = finalizeCapture
 
 export interface SessionDeps {
   recorderFactory: () => Recorder
@@ -87,11 +89,12 @@ export class RecorderSession {
     return dir
   }
 
-  async stop(): Promise<RecordingMeta> {
+  /** `endAtMs` (wall clock) leaves out what happened after it, e.g. reaching for the stop button. */
+  async stop(endAtMs?: number): Promise<RecordingMeta> {
     if (!this.recorder) throw new Error('no recording in progress')
     const recorder = this.recorder
     this.recorder = null
     this.currentDir = null
-    return recorder.stop()
+    return recorder.stop(endAtMs)
   }
 }

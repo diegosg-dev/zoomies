@@ -93,15 +93,17 @@ export interface PipedFrameSource {
 
 /**
  * Spawn `ffmpeg -i input -f rawvideo -pix_fmt rgba pipe:1` and read frames
- * sequentially from its stdout.
+ * sequentially from its stdout. With `fps`, frames are first resampled to that
+ * steady rate, so frame N is always the picture at N / fps seconds.
  */
-export function openPipedFrameSource(ffmpeg: string, inputPath: string, frameSize: number): PipedFrameSource {
+export function openPipedFrameSource(ffmpeg: string, inputPath: string, frameSize: number, fps?: number): PipedFrameSource {
   const proc: ChildProcess = spawn(ffmpeg, [
     '-hide_banner',
     '-loglevel',
     'error',
     '-i',
     inputPath,
+    ...(fps ? ['-vf', `fps=${fps}:start_time=0`] : []),
     '-f',
     'rawvideo',
     '-pix_fmt',
@@ -117,6 +119,14 @@ export function openPipedFrameSource(ffmpeg: string, inputPath: string, frameSiz
   proc.stderr?.on('data', (d: Buffer) => {
     err += d.toString()
   })
+  const exited = new Promise<number | null>((res) => {
+    proc.on('error', (e) => {
+      err += e.message
+      res(1)
+    })
+    proc.on('exit', (code) => res(code)) // null when stopped by a signal, i.e. by close()
+  })
+  let closing: Promise<void> | null = null
   return {
     async readFrame(wantIndex: number, out: Buffer): Promise<boolean> {
       // the export clock is monotonic, so wantIndex never goes backwards;
@@ -137,26 +147,19 @@ export function openPipedFrameSource(ffmpeg: string, inputPath: string, frameSiz
       frame.copy(out, 0, 0, frameSize)
       return true
     },
-    async close(): Promise<void> {
-      // The loop may stop before the decoder finishes (e.g. outFps < inFps
-      // leaves tail frames unread). A decoder blocked writing to a full pipe
-      // will not exit on SIGTERM alone, so destroy the stream first (the
-      // decoder gets EPIPE and exits), then kill, and never wait forever.
-      const exitedOnItsOwn = proc.exitCode !== null
-      stream.destroy()
-      if (proc.exitCode === null && !proc.killed) proc.kill()
-      const code = await Promise.race([
-        new Promise<number>((res) => {
-          if (proc.exitCode !== null) res(proc.exitCode)
-          else proc.once('close', (c) => res(c ?? 1))
-        }),
-        new Promise<number>((res) => setTimeout(() => res(-1), 5000))
-      ])
-      // only surface failures the decoder hit on its own (exit before we
-      // touched it); our own kill/timeout is deliberate and never an error
-      if (exitedOnItsOwn && code > 0) {
-        throw new Error(`ffmpeg decode failed (exit ${code}): ${err.trim()}`)
-      }
+    close(): Promise<void> {
+      // The caller may stop before the decoder has written everything. A decoder
+      // blocked on a full pipe ignores a polite stop, so close the pipe first.
+      closing ??= (async () => {
+        const failedOnItsOwn = proc.exitCode !== null && proc.exitCode !== 0
+        stream.destroy()
+        proc.kill()
+        const force = setTimeout(() => proc.kill('SIGKILL'), 2000)
+        await exited
+        clearTimeout(force)
+        if (failedOnItsOwn) throw new Error(`ffmpeg decode failed (exit ${proc.exitCode}): ${err.trim()}`)
+      })()
+      return closing
     }
   }
 }

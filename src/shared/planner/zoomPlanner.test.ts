@@ -8,6 +8,7 @@ import {
   collectClickActions,
   defaultPlannerOptions,
   planZoomSegments,
+  springEase,
   visibleRect
 } from './zoomPlanner'
 
@@ -210,5 +211,90 @@ describe('clampCenter', () => {
     expect(r.y).toBeGreaterThanOrEqual(0)
     expect(r.x + r.w).toBeLessThanOrEqual(screen.width)
     expect(r.y + r.h).toBeLessThanOrEqual(screen.height)
+  })
+})
+
+describe('camera motion', () => {
+  /** a hand moving at mouse rate: eases between points and rests on them */
+  const travel = (stops: Array<{ t: number; x: number; y: number }>): RecordedEvent[] => {
+    const ev: RecordedEvent[] = []
+    for (let i = 1; i < stops.length; i++) {
+      const a = stops[i - 1]!
+      const b = stops[i]!
+      for (let t = a.t; t < b.t; t += 1 / 125) {
+        const u = Math.min(1, (t - a.t) / ((b.t - a.t) * 0.7))
+        const e = u * u * (3 - 2 * u)
+        ev.push(move(t, a.x + (b.x - a.x) * e, a.y + (b.y - a.y) * e))
+      }
+    }
+    return ev
+  }
+
+  it('glides while following: it never stops and starts between mouse events', () => {
+    const o = opts(12)
+    const events = [click(3, 300, 500), ...travel([{ t: 3, x: 300, y: 500 }, { t: 5, x: 1700, y: 500 }]), click(5, 1700, 500)]
+      .sort((a, b) => a.t - b.t)
+    const path = buildCameraPath(events, o)
+    // speed sampled finer than the mouse events, over the middle of the move
+    const speed: number[] = []
+    for (let t = 3.7; t < 4.2; t += 1 / 480) speed.push((cameraAt(path, t + 1 / 480).cx - cameraAt(path, t).cx) * 480)
+    expect(Math.min(...speed)).toBeGreaterThan(100)
+    for (let i = 1; i < speed.length; i++) expect(Math.abs(speed[i]! - speed[i - 1]!)).toBeLessThan(120)
+  })
+
+  it('has every click on screen, well inside the edge, however far apart they are', () => {
+    const rnd = mulberry32(5)
+    for (let trial = 0; trial < 40; trial++) {
+      const stops = [{ t: 0, x: 960, y: 540 }]
+      while (stops[stops.length - 1]!.t < 16) {
+        stops.push({ t: stops[stops.length - 1]!.t + 0.9 + rnd() * 2.5, x: 40 + rnd() * 1840, y: 40 + rnd() * 1000 })
+      }
+      const clicks = stops.slice(1).map((s) => click(s.t, s.x, s.y))
+      const path = buildCameraPath([...travel(stops), ...clicks].sort((a, b) => a.t - b.t), opts(20))
+      for (const c of clicks) {
+        if (c.type !== 'click') continue
+        const r = visibleRect(cameraAt(path, c.t), screen)
+        // 5% inside the view, unless the screen itself ends there
+        expect(c.x).toBeGreaterThanOrEqual(Math.min(c.x, r.x + r.w * 0.05 * (r.x > 1 ? 1 : 0)))
+        expect(c.x).toBeGreaterThanOrEqual(r.x)
+        expect(c.x).toBeLessThanOrEqual(r.x + r.w)
+        expect(c.y).toBeGreaterThanOrEqual(r.y)
+        expect(c.y).toBeLessThanOrEqual(r.y + r.h)
+      }
+    }
+  })
+
+  it('stays zoomed in while the user keeps typing, then zooms out', () => {
+    const typing = Array.from({ length: 12 }, (_, i): RecordedEvent => ({ t: 3.4 + i * 0.4, type: 'typing' }))
+    const path = buildCameraPath([click(3, 500, 400), ...typing], opts(15))
+    expect(cameraAt(path, 7.5).zoom).toBeCloseTo(opts().maxZoom, 6) // last key at 7.8
+    expect(cameraAt(path, 11).zoom).toBe(1)
+  })
+
+  it('zooms less when that is what it takes to show clicks that belong together', () => {
+    const o = opts()
+    const segs = planZoomSegments(collectClickActions([click(3, 500, 300), click(3.6, 1300, 600)], o), o)
+    expect(segs).toHaveLength(1)
+    expect(segs[0]!.zoom).toBeLessThan(o.maxZoom)
+    expect(800).toBeLessThanOrEqual((screen.width / segs[0]!.zoom) * 0.71)
+    expect(segs[0]!.x).toBe(900)
+  })
+
+  it('eases like a spring that does not bounce', () => {
+    expect(springEase(0)).toBe(0)
+    expect(springEase(1)).toBe(1)
+    let prev = 0
+    for (let u = 0.01; u <= 1; u += 0.01) {
+      expect(springEase(u)).toBeGreaterThan(prev)
+      expect(springEase(u)).toBeLessThanOrEqual(1)
+      prev = springEase(u)
+    }
+    expect(springEase(0.5)).toBeGreaterThan(0.85) // most of the way there early on
+    const path = buildCameraPath([click(4, 500, 400)], opts(12))
+    for (let t = 0; t <= 12; t += 1 / 60) {
+      const z = cameraAt(path, t).zoom
+      expect(z).toBeGreaterThanOrEqual(1)
+      expect(z).toBeLessThanOrEqual(opts().maxZoom + 1e-9)
+    }
   })
 })

@@ -1,0 +1,145 @@
+import { BrowserWindow, desktopCapturer, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { appendFile, open, type FileHandle } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { EngineMethods, EngineSink, RenderRequest, StartedTracks, TrackName, TrackRequest } from '../shared/engineApi'
+import type { CapturedTrack } from '../shared/recorder/finalize'
+
+const TRACK_FILES: Record<TrackName, string> = {
+  mic: 'mic.part.webm',
+  systemAudio: 'system.part.webm',
+  webcam: 'webcam.part.mkv'
+}
+
+type Result<M extends keyof EngineMethods> = Awaited<ReturnType<EngineMethods[M]>>
+
+/** Runs the hidden engine window and writes what it produces to disk. */
+export class EngineClient {
+  private win: BrowserWindow | null = null
+  private ready: Promise<BrowserWindow> | null = null
+  private nextId = 1
+  private readonly calls = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>()
+  private trackDir: string | null = null
+  private video: FileHandle | null = null
+  private onProgress: ((done: number, total: number) => void) | null = null
+
+  constructor(private readonly load: (win: BrowserWindow) => Promise<void>) {
+    const mine = (e: IpcMainEvent | IpcMainInvokeEvent): boolean => e.sender === this.win?.webContents
+    ipcMain.on('engine:result', (e, id: number, r: { value?: unknown; error?: string }) => {
+      if (!mine(e)) return
+      const call = this.calls.get(id)
+      this.calls.delete(id)
+      if (r.error !== undefined) call?.reject(new Error(r.error))
+      else call?.resolve(r.value)
+    })
+    ipcMain.on('engine:progress', (e, done: number, total: number) => {
+      if (mine(e)) this.onProgress?.(done, total)
+    })
+    ipcMain.handle('engine:write', async (e, sink: EngineSink, data: Uint8Array) => {
+      if (!mine(e)) throw new Error('not allowed')
+      if ('track' in sink) {
+        const name = TRACK_FILES[sink.track]
+        if (this.trackDir && name) await appendFile(join(this.trackDir, name), data)
+      } else {
+        await this.video?.write(data, 0, data.length, sink.position)
+      }
+    })
+  }
+
+  private window(): Promise<BrowserWindow> {
+    this.ready ??= (async () => {
+      const win = new BrowserWindow({
+        show: false,
+        webPreferences: {
+          preload: join(__dirname, '../preload/engine.js'),
+          contextIsolation: true,
+          nodeIntegration: false,
+          // hidden windows are slowed down by default; this one does all the work
+          backgroundThrottling: false
+        }
+      })
+      this.win = win
+      // system audio: no picker, the whole computer's sound (offered on Windows only)
+      win.webContents.session.setDisplayMediaRequestHandler((_req, respond) => {
+        desktopCapturer
+          .getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
+          .then((s) => respond(s[0] ? { video: s[0], ...(process.platform === 'win32' ? { audio: 'loopback' as const } : {}) } : {}))
+          .catch(() => respond({}))
+      })
+      const lost = (why: string): void => {
+        if (this.win !== win) return
+        this.win = null
+        this.ready = null
+        for (const c of this.calls.values()) c.reject(new Error(why))
+        this.calls.clear()
+        if (!win.isDestroyed()) win.destroy()
+      }
+      win.webContents.on('render-process-gone', (_e, d) => lost(`The video engine stopped unexpectedly (${d.reason}).`))
+      win.on('closed', () => lost('The video engine was closed.'))
+      const started = new Promise<void>((res) => {
+        const onReady = (e: IpcMainEvent): void => {
+          if (e.sender !== win.webContents) return
+          ipcMain.off('engine:ready', onReady)
+          res()
+        }
+        ipcMain.on('engine:ready', onReady)
+      })
+      await this.load(win)
+      await started
+      return win
+    })()
+    this.ready.catch(() => (this.ready = null))
+    return this.ready
+  }
+
+  private async call<M extends keyof EngineMethods>(
+    method: M,
+    ...arg: Parameters<EngineMethods[M]>
+  ): Promise<Result<M>> {
+    const win = await this.window()
+    const id = this.nextId++
+    return new Promise<Result<M>>((resolve, reject) => {
+      this.calls.set(id, { resolve: resolve as (v: unknown) => void, reject })
+      win.webContents.send('engine:call', id, method, arg[0])
+    })
+  }
+
+  /** Start the window early, so the first recording does not wait for it. */
+  warmUp(): void {
+    void this.window().catch((e) => console.error('engine:', e))
+  }
+
+  async startTracks(dir: string, req: TrackRequest): Promise<Partial<Record<TrackName, CapturedTrack>>> {
+    if (req.mic === null && req.webcam === null && !req.systemAudio) return {}
+    this.trackDir = dir
+    const started: StartedTracks = await this.call('startTracks', req)
+    return Object.fromEntries(
+      Object.entries(started).map(([name, startedAtMs]) => [name, { file: TRACK_FILES[name as TrackName], startedAtMs }])
+    )
+  }
+
+  async stopTracks(): Promise<void> {
+    if (!this.trackDir) return
+    try {
+      await this.call('stopTracks')
+    } finally {
+      this.trackDir = null
+    }
+  }
+
+  /** Render the picture of a video into `path`. */
+  async render(path: string, req: RenderRequest, onProgress: (done: number, total: number) => void): Promise<void> {
+    this.video = await open(path, 'w')
+    this.onProgress = onProgress
+    try {
+      await this.call('render', req)
+    } finally {
+      this.onProgress = null
+      await this.video.close()
+      this.video = null
+    }
+  }
+
+  cancelRender(): Promise<void> {
+    return this.win ? this.call('cancelRender') : Promise.resolve()
+  }
+}

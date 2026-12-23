@@ -1,0 +1,110 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, truncateSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
+import { decodeAudioPcm } from '../audio/decode'
+import { CAPTURE_FILES, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo } from './finalize'
+
+const T0 = 1_800_000_000_000
+let dir = ''
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'punchin-finalize-'))
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+const ff = (...args: string[]): void => {
+  execFileSync(resolveFfmpegPath(), ['-y', '-loglevel', 'error', ...args])
+}
+const video = (sec: number): void =>
+  ff('-f', 'lavfi', '-i', `testsrc2=s=320x180:r=30:d=${sec}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '30',
+    '-cluster_time_limit', '500', join(dir, CAPTURE_FILES.video))
+/** silence with a loud beep from `at` to `at + 0.2` seconds */
+const beep = (file: string, at: number, sec: number): void =>
+  ff('-f', 'lavfi', '-i', `aevalsrc='between(t,${at},${at + 0.2})*0.8*sin(6000*t)':s=48000:d=${sec}`, '-c:a', 'libopus', join(dir, file))
+const beepTime = async (file: string): Promise<number> => {
+  const { samples, sampleRate } = await decodeAudioPcm(resolveFfmpegPath(), join(dir, file), 48000)
+  return samples.findIndex((s) => Math.abs(s) > 6000) / sampleRate
+}
+const log = (events: object[]): void =>
+  writeFileSync(join(dir, CAPTURE_FILES.events), events.map((e) => JSON.stringify(e)).join('\n') + '\n')
+
+describe('finalizeCapture', () => {
+  it('lines up tracks that started at different moments', async () => {
+    video(4)
+    // both beeps happened 2.0 s after the first video frame
+    beep('mic.part.webm', 1.6, 4) // microphone started 0.4 s late
+    beep('system.part.webm', 2.3, 5) // system audio started 0.3 s early
+    log([
+      { at: T0 - 500, type: 'move', x: 5, y: 6 },
+      { at: T0 + 2000, type: 'click', x: 50, y: 60, button: 'left' },
+      { at: T0 + 9000, type: 'move', x: 1, y: 1 }
+    ])
+    await writeCaptureInfo(dir, {
+      version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, scaleFactor: 1, fps: 30,
+      mic: { file: 'mic.part.webm', startedAtMs: T0 + 400 },
+      systemAudio: { file: 'system.part.webm', startedAtMs: T0 - 300 }
+    })
+    const meta = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(meta.manifest).toMatchObject({ status: 'complete', screen: { width: 320, height: 180 }, fps: 30 })
+    expect(meta.manifest.durationSec).toBeCloseTo(4, 1)
+    expect(Math.abs((await beepTime('mic.wav')) - 2)).toBeLessThan(0.02)
+    expect(Math.abs((await beepTime('system.wav')) - 2)).toBeLessThan(0.02)
+    expect(meta.events.events).toEqual([
+      { t: 0, type: 'move', x: 5, y: 6 },
+      { t: 2, type: 'click', x: 50, y: 60, button: 'left' }
+    ])
+    for (const f of [CAPTURE_FILES.video, CAPTURE_FILES.info, CAPTURE_FILES.events, 'mic.part.webm']) {
+      expect(existsSync(join(dir, f))).toBe(false)
+    }
+  }, 60000)
+
+  it('ends the recording where it was asked to', async () => {
+    video(3)
+    beep('mic.part.webm', 1, 3)
+    await writeCaptureInfo(dir, {
+      version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, endAtMs: T0 + 1500, scaleFactor: 1, fps: 30,
+      mic: { file: 'mic.part.webm', startedAtMs: T0 }
+    })
+    const meta = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(meta.manifest.durationSec).toBe(1.5)
+    expect(probeMediaInfo(resolveFfmpegPath(), join(dir, 'mic.wav')).durationSec).toBeCloseTo(1.5, 1)
+  }, 60000)
+
+  it('recovers a capture that was cut off mid-write', async () => {
+    video(6)
+    beep('mic.part.webm', 1, 6)
+    for (const f of [CAPTURE_FILES.video, 'mic.part.webm']) truncateSync(join(dir, f), Math.floor(statSync(join(dir, f)).size * 0.6))
+    log([{ at: T0 + 1000, type: 'click', x: 1, y: 2, button: 'left' }])
+    writeFileSync(join(dir, CAPTURE_FILES.events), readFileSync(join(dir, CAPTURE_FILES.events), 'utf8') + '{"at":18000000')
+    await writeCaptureInfo(dir, {
+      version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, scaleFactor: 1, fps: 30,
+      mic: { file: 'mic.part.webm', startedAtMs: T0 }
+    })
+    const meta = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(meta.manifest.status).toBe('complete')
+    expect(meta.manifest.durationSec).toBeGreaterThan(2)
+    expect(meta.manifest.durationSec).toBeLessThan(6)
+    expect(Math.abs((await beepTime('mic.wav')) - 1)).toBeLessThan(0.02)
+    expect(meta.events.events).toHaveLength(1)
+  }, 60000)
+
+  it('keeps the partial files when the video is unusable', async () => {
+    writeFileSync(join(dir, CAPTURE_FILES.video), 'not a video')
+    await writeCaptureInfo(dir, { version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, scaleFactor: 1, fps: 30 })
+    await expect(finalizeCapture(dir, resolveFfmpegPath())).rejects.toThrow(/cannot be read/)
+    expect(existsSync(join(dir, CAPTURE_FILES.video))).toBe(true)
+  })
+})
+
+describe('captured events', () => {
+  it('ignores a half-written last line', () => {
+    expect(parseCapturedEvents('{"at":1,"type":"typing"}\n{"at":2,"ty')).toEqual([{ at: 1, type: 'typing' }])
+  })
+
+  it('sorts events and drops the ones outside the recording', () => {
+    const events = eventsOnVideoClock([{ at: 3000, type: 'typing' }, { at: 1500, type: 'typing' }, { at: 99000, type: 'typing' }], 1000, 5)
+    expect(events.map((e) => e.t)).toEqual([0.5, 2])
+  })
+})

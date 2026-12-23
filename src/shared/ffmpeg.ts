@@ -11,38 +11,48 @@ import { resolve } from 'node:path'
 
 export function isCapableFfmpeg(bin: string): boolean {
   try {
-    if (!existsSync(bin) && bin.includes('/') === false) {
-      // bare name: only check it runs
-    }
     const run = (args: string[]): string =>
-      execFileSync(bin, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-    const muxers = run(['-hide_banner', '-muxers'])
-    const encoders = run(['-hide_banner', '-encoders'])
-    const devices = run(['-hide_banner', '-devices'])
+      execFileSync(bin, ['-hide_banner', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+    const encoders = run(['-encoders'])
     return (
-      /\bmp4\b/.test(muxers) &&
-      /\bwav\b/.test(muxers) &&
       encoders.includes('libx264') &&
       encoders.includes('pcm_s16le') &&
-      devices.includes('lavfi')
+      /\bmp4\b/.test(run(['-muxers'])) &&
+      run(['-devices']).includes('lavfi')
     )
   } catch {
     return false
   }
 }
 
-export function resolveFfmpegPath(projectRoot = resolve(__dirname, '../..')): string {
-  const candidates = [process.env.PUNCHIN_FFMPEG, 'ffmpeg', resolve(projectRoot, '.tools/ffmpeg')].filter(
-    (c): c is string => typeof c === 'string' && c.length > 0
-  )
-  for (const c of candidates) {
-    if (isCapableFfmpeg(c)) return c
-  }
+const EXE = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
+let resolved: string | null = null
+
+/**
+ * The FFmpeg to use: an explicit override, the copy shipped inside the app, the
+ * development copy, then whatever is on PATH. Checking a candidate starts it
+ * several times, so the answer is remembered.
+ */
+export function resolveFfmpegPath(projectRoot = process.cwd()): string {
+  if (resolved) return resolved
+  const { resourcesPath } = process as { resourcesPath?: string }
+  const candidates = [
+    process.env.PUNCHIN_FFMPEG,
+    resourcesPath && resolve(resourcesPath, 'ffmpeg', EXE),
+    resolve(projectRoot, '.tools', EXE),
+    'ffmpeg'
+  ].filter((c): c is string => typeof c === 'string' && c.length > 0 && (c === 'ffmpeg' || existsSync(c)))
+  for (const c of candidates) if (isCapableFfmpeg(c)) return (resolved = c)
   throw new Error(
-    'No capable ffmpeg found (need mp4+wav muxers, libx264, pcm_s16le, lavfi). ' +
-      'Run `node scripts/ensure-ffmpeg.mjs` or set PUNCHIN_FFMPEG.'
+    app()
+      ? 'PunchIn could not start its video engine (FFmpeg). Reinstalling PunchIn should fix this.'
+      : 'No capable ffmpeg found (need mp4+wav muxers, libx264, pcm_s16le, lavfi). ' +
+        'Run `node scripts/ensure-ffmpeg.mjs` or set PUNCHIN_FFMPEG.'
   )
 }
+
+/** true inside the packaged app, where a development hint would help nobody */
+const app = (): boolean => 'resourcesPath' in process && !('defaultApp' in process)
 
 export interface MediaInfo {
   durationSec: number
@@ -53,7 +63,7 @@ export interface MediaInfo {
 }
 
 export function probeMediaInfo(bin: string, file: string): MediaInfo {
-  const r = spawnSync(bin, ['-hide_banner', '-i', file], { encoding: 'utf8' })
+  const r = spawnSync(bin, ['-hide_banner', '-i', file], { encoding: 'utf8', windowsHide: true })
   const text = (r.stdout ?? '') + (r.stderr ?? '')
   const dur = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text)
   const durationSec = dur ? Number(dur[1]) * 3600 + Number(dur[2]) * 60 + Number(dur[3]) : 0

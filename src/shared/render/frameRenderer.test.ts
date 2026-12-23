@@ -5,14 +5,10 @@ import { cursorStateAt, defaultCursorOptions } from './cursor'
 import {
   defaultRenderStyle,
   renderFrame,
-  renderZoom,
-  roundedRectAlpha,
   type FrameInput,
   type RenderOptions,
   type RenderStyle
 } from './frameRenderer'
-
-const noSpring = { amplitude: 0, decay: 1, freq: 1 }
 
 const makeInput = (w: number, h: number): FrameInput => {
   const data = new Uint8Array(w * h * 4)
@@ -58,8 +54,7 @@ const style = (over: Partial<RenderStyle>): RenderStyle => ({
 const renderOpts = (screen: ScreenSize, st: RenderStyle): RenderOptions => ({
   screen,
   out: { width: screen.width, height: screen.height },
-  style: st,
-  spring: noSpring
+  style: st
 })
 
 describe('renderFrame', () => {
@@ -82,8 +77,13 @@ describe('renderFrame', () => {
     const out = { width: 8, height: 6, data: new Uint8ClampedArray(8 * 6 * 4) }
     // zoom 2 centered at (4,3): visible rect x=2..6, y=1.5..4.5
     renderFrame(input, flatPath(screen, 2), 2, cursorStateAt([], 2, defaultCursorOptions()), renderOpts(screen, style({})), out)
-    expect(px(out, 4, 3)).toEqual(px({ width: 8, data: input.data }, 4, 3)) // center maps to center
-    expect(px(out, 6, 3)).toEqual(px({ width: 8, data: input.data }, 5, 3)) // right edge maps halfway in
+    // output pixel (ox,oy) has its middle at screen (2 + (ox+0.5)/2, 1.5 + (oy+0.5)/2);
+    // the test picture is a ramp (30 per column, 40 per row), so the value there is exact
+    for (const [ox, oy] of [[4, 3], [6, 3], [1, 2], [3, 4]] as const) {
+      const [r, g] = px(out, ox, oy)
+      expect(Math.abs(r - 30 * (2 + (ox + 0.5) / 2 - 0.5))).toBeLessThanOrEqual(2)
+      expect(Math.abs(g - 40 * (1.5 + (oy + 0.5) / 2 - 0.5))).toBeLessThanOrEqual(2)
+    }
   })
 
   it('fills the padding with the background color and rounds the corners', () => {
@@ -93,9 +93,14 @@ describe('renderFrame', () => {
     const st = style({ background: { r: 50, g: 60, b: 70 }, paddingPx: 2, cornerRadiusPx: 2 })
     renderFrame(input, flatPath(screen, 1), 2, cursorStateAt([], 2, defaultCursorOptions()), renderOpts(screen, st), out)
     expect(px(out, 0, 0)).toEqual([50, 60, 70]) // padding = background
-    expect(px(out, 2, 2)).toEqual([50, 60, 70]) // rounded corner cut: outside the mask
-    // content rect (2..8) maps the full 10px screen into it: out(5,5) -> in(5,5)
-    expect(px(out, 5, 5)).toEqual(px({ width: 10, data: input.data }, 5, 5))
+    // rounded corner: the picture there is black, and at this tiny size the edge
+    // pixel is a mix that must be mostly background
+    expect(px(out, 2, 2)[1]).toBeGreaterThan(30)
+    // content rect (2..8) shows the full 10px screen: the middle of out(5,5) is
+    // screen (5.83, 5.83), and the picture is a ramp of 30 per column, 40 per row.
+    // Shrinking averages neighbours, so allow half a picture pixel.
+    expect(Math.abs(px(out, 5, 5)[0] - 30 * (5.833 - 0.5))).toBeLessThanOrEqual(15)
+    expect(Math.abs(px(out, 5, 5)[1] - 40 * (5.833 - 0.5))).toBeLessThanOrEqual(20)
   })
 
   it('draws a shadow below the content area', () => {
@@ -165,7 +170,6 @@ describe('renderFrame', () => {
       screen,
       out: { width: 20, height: 36 },
       style: style({}),
-      spring: noSpring,
       viewAspect: 9 / 16
     }
     renderFrame(input, flatPath(screen, 1), 2, cursorStateAt([], 2, defaultCursorOptions()), opts, out)
@@ -270,49 +274,68 @@ describe('renderFrame', () => {
   })
 })
 
-describe('roundedRectAlpha', () => {
-  it('is 1 inside, 0 far outside, and rounds corners', () => {
-    expect(roundedRectAlpha(5, 5, 0, 0, 10, 10, 2)).toBe(1)
-    expect(roundedRectAlpha(50, 50, 0, 0, 10, 10, 2)).toBe(0)
-    expect(roundedRectAlpha(0.5, 0.5, 0, 0, 10, 10, 2)).toBe(0) // corner cut
-    expect(roundedRectAlpha(2, 5, 0, 0, 10, 10, 2)).toBe(1) // straight edge region
-  })
-})
-
-describe('renderZoom spring', () => {
-  const screen = { width: 100, height: 100 }
-  const zoomIn: CameraPath = {
-    version: 1,
-    screen,
-    durationSec: 6,
-    keyframes: [
-      { t: 0, cx: 50, cy: 50, zoom: 1 },
-      { t: 1, cx: 50, cy: 50, zoom: 2.5 },
-      { t: 6, cx: 50, cy: 50, zoom: 2.5 }
-    ]
+describe('what the viewer sees around the video', () => {
+  const flat = (w: number, h: number, v: number): FrameInput => {
+    const data = new Uint8Array(w * h * 4).fill(v)
+    for (let i = 3; i < data.length; i += 4) data[i] = 255
+    return { width: w, height: h, data }
   }
-  const zoomOut: CameraPath = {
-    version: 1,
-    screen,
-    durationSec: 6,
-    keyframes: [
-      { t: 0, cx: 50, cy: 50, zoom: 2.5 },
-      { t: 1, cx: 50, cy: 50, zoom: 1 },
-      { t: 6, cx: 50, cy: 50, zoom: 1 }
-    ]
+  const draw = (screen: ScreenSize, st: RenderStyle, input: FrameInput) => {
+    const out = { ...screen, data: new Uint8ClampedArray(screen.width * screen.height * 4) }
+    renderFrame(input, flatPath(screen, 1), 2, cursorStateAt([], 2, defaultCursorOptions()), renderOpts(screen, st), out)
+    return out
   }
 
-  it('overshoots after a zoom-in keyframe, then settles', () => {
-    const spring = { amplitude: 0.35, decay: 6, freq: 14 }
-    expect(renderZoom(zoomIn, 1.2, spring)).toBeGreaterThan(2.5)
-    expect(renderZoom(zoomIn, 5, spring)).toBeCloseTo(2.5, 3)
+  it('has a shadow on every side of the video, strongest below it', () => {
+    const screen = { width: 320, height: 180 }
+    const st = style({
+      background: { r: 200, g: 200, b: 200 },
+      paddingPx: 30,
+      shadowAlpha: 0.6,
+      shadowBlurPx: 8,
+      shadowOffsetYPx: 6
+    })
+    const out = draw(screen, st, flat(320, 180, 255))
+    // content: 120 high, 213 wide, so x 53..267 and y 30..150
+    const left = px(out, 50, 90)[0]
+    const right = px(out, 269, 90)[0]
+    const above = px(out, 160, 27)[0]
+    const below = px(out, 160, 153)[0]
+    for (const v of [left, right, above, below]) expect(v).toBeLessThan(195)
+    expect(below).toBeLessThan(above)
+    expect(px(out, 4, 4)[0]).toBe(200) // and fades out before the edge of the canvas
   })
 
-  it('never goes below 1, even when a zoom-out springs', () => {
-    const spring = { amplitude: 0.35, decay: 6, freq: 14 }
-    for (let t = 0; t <= 6; t += 1 / 60) {
-      expect(renderZoom(zoomOut, t, spring)).toBeGreaterThanOrEqual(1)
-      expect(renderZoom(zoomIn, t, spring)).toBeGreaterThanOrEqual(1)
+  it('rounds corners with smooth edges instead of a staircase', () => {
+    const screen = { width: 160, height: 160 }
+    const st = style({ background: { r: 0, g: 0, b: 0 }, paddingPx: 20, cornerRadiusPx: 30 })
+    const out = draw(screen, st, flat(160, 160, 255))
+    let partial = 0
+    for (let y = 20; y < 50; y++) {
+      for (let x = 20; x < 50; x++) {
+        const v = px(out, x, y)[0]
+        if (v > 20 && v < 235) partial++
+      }
     }
+    expect(partial).toBeGreaterThan(20)
+    expect(px(out, 21, 21)).toEqual([0, 0, 0])
+    expect(px(out, 80, 80)).toEqual([255, 255, 255])
+  })
+
+  it('never stretches the picture: a circle stays a circle with padding on', () => {
+    const screen = { width: 320, height: 180 }
+    const input = flat(320, 180, 0)
+    for (let y = 0; y < 180; y++) {
+      for (let x = 0; x < 320; x++) {
+        if (Math.hypot(x + 0.5 - 160, y + 0.5 - 90) < 60) input.data.fill(255, (y * 320 + x) * 4, (y * 320 + x) * 4 + 4)
+      }
+    }
+    const out = draw(screen, style({ paddingPx: 24 }), input)
+    let w = 0
+    let h = 0
+    for (let x = 0; x < 320; x++) if (px(out, x, 90)[0] > 127) w++
+    for (let y = 0; y < 180; y++) if (px(out, 160, y)[0] > 127) h++
+    expect(w).toBeGreaterThan(60)
+    expect(Math.abs(w - h)).toBeLessThanOrEqual(1)
   })
 })

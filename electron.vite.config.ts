@@ -1,22 +1,20 @@
 import { defineConfig } from 'electron-vite'
 import { resolve } from 'node:path'
+import { version } from './package.json'
+
+const at = (p: string): string => resolve(__dirname, p)
 
 export default defineConfig({
   main: {
-    build: {
-      rollupOptions: {
-        input: { index: resolve(__dirname, 'src/main/index.ts') }
-      }
-    }
+    // native modules must stay real files on disk
+    build: { rollupOptions: { input: { index: at('src/main/index.ts') }, external: ['uiohook-napi', 'koffi'] } }
   },
   preload: {
-    build: {
-      rollupOptions: {
-        input: { index: resolve(__dirname, 'src/preload/index.ts') }
-      }
-    }
+    define: { __APP_VERSION__: JSON.stringify(version) },
+    build: { rollupOptions: { input: { index: at('src/preload/index.ts'), engine: at('src/preload/engine.ts') } } }
   },
   renderer: {
-    root: resolve(__dirname, 'src/renderer')
+    root: at('src'),
+    build: { rollupOptions: { input: { index: at('src/renderer/index.html'), engine: at('src/engine/index.html') } } }
   }
 })

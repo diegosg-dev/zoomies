@@ -10,6 +10,8 @@ export interface CaptureSource {
   kind: 'screen' | 'window'
   name: string
   rect?: Rect
+  /** small picture of the source, as a data URL */
+  thumbnail?: string
 }
 
 export interface CaptureSettings {
@@ -17,20 +19,23 @@ export interface CaptureSettings {
   mic: boolean
   systemAudio: boolean
   webcam: boolean
+  /** chosen devices; absent = system default */
+  micId?: string
+  webcamId?: string
   outDir: string
   durationSec?: number
   seed?: number
 }
 
 /**
- * Windows capture goes through this small interface only. `start` must leave a
+ * Recording goes through this small interface only. `start` must leave a
  * recoverable partial folder behind (manifest with status 'recording') so a
- * crash never loses the recording; `stop` finalizes it as 'complete'.
- * The real Windows backend is not implemented yet — see TRY-ON-WINDOWS.md.
+ * crash never loses the recording; `stop` finalizes it as 'complete'. The real
+ * implementation is src/main/capture; the fake below serves the tests.
  */
 export interface Recorder {
   start(settings: CaptureSettings): Promise<void>
-  stop(): Promise<RecordingMeta>
+  stop(endAtMs?: number): Promise<RecordingMeta>
 }
 
 export interface CaptureBackend {
@@ -41,7 +46,7 @@ export interface CaptureBackend {
 const screenOf = (s: CaptureSettings): ScreenSize =>
   s.source.rect ? { width: s.source.rect.w, height: s.source.rect.h } : { width: 1920, height: 1080 }
 
-/** Fake backend: produces generated test recordings. Used on this headless dev machine and in tests. */
+/** Fake backend for tests: produces generated recordings. The app never uses it. */
 export function createFakeRecorder(defaultSeed = 7): Recorder {
   let settings: CaptureSettings | null = null
   return {

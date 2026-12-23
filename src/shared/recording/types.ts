@@ -30,6 +30,12 @@ export interface RecordingManifest {
      */
     speechScript?: string
   }
+  /** frames per second the screen was captured at */
+  fps?: number
+  /** seconds between the first screen frame and the first webcam frame (webcam later = positive) */
+  webcamOffsetSec?: number
+  /** the capture could not leave the mouse pointer out, so none is drawn on top */
+  cursorInVideo?: boolean
 }
 
 export type MouseButton = 'left' | 'right' | 'middle'
@@ -67,9 +73,12 @@ export interface BackgroundStyle {
   color: string
   paddingPx: number
   cornerRadiusPx: number
-  /** 'blur' = darkened blurred copy of the frame behind the video; 'solid' = flat color */
-  backdrop?: 'blur' | 'solid'
+  /** 'gradient' and 'solid' are made from the color; 'blur' = darkened blurred copy of the frame */
+  backdrop?: Backdrop
 }
+
+export type Backdrop = 'gradient' | 'blur' | 'solid'
+export const DEFAULT_BACKGROUND_COLOR = '#5b5fd9'
 
 /** One transcribed word on the recording's original timeline. */
 export interface CaptionWord {
@@ -114,6 +123,8 @@ export interface ProjectFile {
   zoomStrength?: number
   /** burned-in captions + SRT export; absent means no captions */
   captions?: CaptionsSettings
+  /** shape of the exported video; vertical is for Shorts (default '16:9', the whole screen) */
+  aspect?: '16:9' | '9:16'
   /** webcam bubble overlay (default enabled when a webcam track exists) */
   webcamBubble?: { enabled: boolean }
 }
@@ -121,6 +132,6 @@ export interface ProjectFile {
 export const defaultProjectFile = (): ProjectFile => ({
   version: 1,
   zooms: [],
-  background: { color: '#0f1115', paddingPx: 48, cornerRadiusPx: 24, backdrop: 'blur' },
+  background: { color: DEFAULT_BACKGROUND_COLOR, paddingPx: 48, cornerRadiusPx: 20, backdrop: 'gradient' },
   cutSilences: true
 })

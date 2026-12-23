@@ -1,0 +1,187 @@
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { probeMediaInfo } from '../ffmpeg'
+import { RECORDING_FILES, readRecordingMeta, writeRecordingMeta, type RecordingMeta } from '../recording/io'
+import { sanitizeProject } from '../recording/project'
+import { defaultProjectFile, type RecordedEvent, type RecordingManifest } from '../recording/types'
+
+const execFileAsync = promisify(execFile)
+
+/** Files a running capture writes; finalizing turns them into a normal recording. */
+export const CAPTURE_FILES = {
+  info: 'capture.json',
+  events: 'events.part.jsonl',
+  video: 'video.part.mkv'
+} as const
+
+export interface CapturedTrack {
+  file: string
+  /** wall clock (ms since 1970) of the first sample or frame */
+  startedAtMs: number
+}
+
+/**
+ * What a capture knows about itself, saved as soon as it is running. Every time
+ * is wall clock, which is how separately recorded tracks are lined up. After a
+ * crash this file and the partial media are enough to rebuild the recording.
+ */
+export interface CaptureInfo {
+  version: 1
+  createdAt: string
+  /** wall clock of the first video frame */
+  startedAtMs: number
+  /** where the recording should end; absent after a crash */
+  endAtMs?: number
+  scaleFactor: number
+  fps: number
+  cursorInVideo?: boolean
+  mic?: CapturedTrack
+  systemAudio?: CapturedTrack
+  webcam?: CapturedTrack
+}
+
+/** Event as written during capture: `at` is wall clock, positions are video pixels. */
+export type CapturedEvent = RecordedEvent extends infer E ? (E extends { t: number } ? Omit<E, 't'> & { at: number } : never) : never
+
+/** Parse the event log; a crash can leave half a line at the end, which is skipped. */
+export function parseCapturedEvents(text: string): CapturedEvent[] {
+  const out: CapturedEvent[] = []
+  for (const line of text.split('\n')) {
+    if (line.trim().length === 0) continue
+    try {
+      const e = JSON.parse(line) as CapturedEvent
+      if (Number.isFinite(e.at)) out.push(e)
+    } catch {
+      // incomplete last line
+    }
+  }
+  return out
+}
+
+/** Put captured events on the video's clock and keep the ones inside the recording. */
+export function eventsOnVideoClock(captured: CapturedEvent[], startedAtMs: number, durationSec: number): RecordedEvent[] {
+  const all = captured
+    .map(({ at, ...e }) => ({ ...e, t: Math.round((at - startedAtMs) / 0.1) / 10000 }) as RecordedEvent)
+    .sort((a, b) => a.t - b.t)
+  const inside = all.filter((e) => e.t >= 0 && e.t <= durationSec)
+  // the pointer was somewhere when recording began, even if it moved only later
+  const before = all.filter((e) => e.t < 0 && 'x' in e).pop()
+  if (before && 'x' in before) inside.unshift({ t: 0, type: 'move', x: before.x, y: before.y })
+  return inside
+}
+
+const run = (ffmpeg: string, args: string[]): Promise<unknown> =>
+  execFileAsync(ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', ...args], { maxBuffer: 16 * 1024 * 1024, windowsHide: true })
+
+/** Shift an audio track so that 0 is the first video frame, fill gaps, and match the video's length. */
+async function alignAudio(ffmpeg: string, from: string, to: string, offsetSec: number, durationSec: number): Promise<void> {
+  const shift =
+    offsetSec >= 0
+      ? `adelay=${Math.round(offsetSec * 1000)}:all=1`
+      : `atrim=start=${(-offsetSec).toFixed(4)},asetpts=PTS-STARTPTS`
+  const d = durationSec.toFixed(4)
+  const tmp = `${to}.tmp.wav`
+  await run(ffmpeg, [
+    '-i', from, '-vn',
+    '-af', `aresample=48000:async=1000:first_pts=0,${shift},apad=whole_dur=${d},atrim=end=${d}`,
+    '-c:a', 'pcm_s16le', tmp
+  ])
+  await rename(tmp, to)
+}
+
+/**
+ * Turn the files of a capture into a normal recording: seekable video, audio
+ * tracks lined up with it, events on its clock. Used when a recording is
+ * stopped and, unchanged, to recover one after a crash. Partial files are
+ * removed only after everything else has succeeded.
+ */
+export async function finalizeCapture(dir: string, ffmpeg: string): Promise<RecordingMeta> {
+  let info: CaptureInfo
+  try {
+    info = JSON.parse(await readFile(join(dir, CAPTURE_FILES.info), 'utf8')) as CaptureInfo
+  } catch {
+    throw new Error('This recording stopped before anything was captured, so there is nothing to recover.')
+  }
+  const rawVideo = join(dir, CAPTURE_FILES.video)
+  const video = join(dir, RECORDING_FILES.video)
+  // a capture that died while finalizing may already have been converted
+  if (existsSync(rawVideo)) {
+    const tmp = join(dir, 'video.tmp.mp4')
+    try {
+      await run(ffmpeg, ['-i', rawVideo, '-map', '0:v:0', '-c', 'copy', '-movflags', '+faststart', tmp])
+      await rename(tmp, video)
+    } catch {
+      await rm(tmp, { force: true })
+      throw new Error('The screen video of this recording cannot be read.')
+    }
+  }
+  const probe = existsSync(video) ? probeMediaInfo(ffmpeg, video) : null
+  if (!probe || probe.width === 0 || probe.durationSec <= 0) {
+    throw new Error('The screen video of this recording cannot be read.')
+  }
+  const wanted = info.endAtMs ? (info.endAtMs - info.startedAtMs) / 1000 : Infinity
+  const durationSec = Math.round(Math.min(probe.durationSec, Math.max(0.5, wanted)) * 1000) / 1000
+
+  const partials: string[] = [rawVideo, join(dir, CAPTURE_FILES.events), join(dir, CAPTURE_FILES.info)]
+  const audio = async (track: CapturedTrack | undefined, name: string): Promise<string | null> => {
+    if (!track || !existsSync(join(dir, track.file))) return null
+    const from = join(dir, track.file)
+    partials.push(from)
+    try {
+      await alignAudio(ffmpeg, from, join(dir, name), (track.startedAtMs - info.startedAtMs) / 1000, durationSec)
+      return name
+    } catch {
+      return null // an empty track must not cost the user the whole recording
+    }
+  }
+  const micAudio = await audio(info.mic, RECORDING_FILES.micAudio)
+  const systemAudio = await audio(info.systemAudio, RECORDING_FILES.systemAudio)
+
+  let webcam: string | null = null
+  if (info.webcam && existsSync(join(dir, info.webcam.file))) {
+    const from = join(dir, info.webcam.file)
+    partials.push(from)
+    for (const name of [RECORDING_FILES.webcam, 'webcam.webm']) {
+      try {
+        await run(ffmpeg, ['-i', from, '-map', '0:v:0', '-c', 'copy', join(dir, name)])
+        if (probeMediaInfo(ffmpeg, join(dir, name)).width === 0) throw new Error('empty')
+        webcam = name
+        break
+      } catch {
+        await rm(join(dir, name), { force: true }) // codec does not fit this container
+      }
+    }
+  }
+
+  const log = await readFile(join(dir, CAPTURE_FILES.events), 'utf8').catch(() => '')
+  const events = eventsOnVideoClock(parseCapturedEvents(log), info.startedAtMs, durationSec)
+  const manifest: RecordingManifest = {
+    version: 1,
+    app: 'punchin',
+    createdAt: info.createdAt,
+    durationSec,
+    status: 'complete',
+    screen: { width: probe.width, height: probe.height, scaleFactor: info.scaleFactor },
+    files: { video: RECORDING_FILES.video, micAudio, systemAudio, webcam, events: RECORDING_FILES.events },
+    fps: info.fps,
+    ...(webcam && info.webcam ? { webcamOffsetSec: (info.webcam.startedAtMs - info.startedAtMs) / 1000 } : {}),
+    ...(info.cursorInVideo ? { cursorInVideo: true } : {})
+  }
+  const project = await readFile(join(dir, RECORDING_FILES.project), 'utf8')
+    .then((s) => sanitizeProject(JSON.parse(s)))
+    .catch(() => defaultProjectFile())
+  await writeRecordingMeta(dir, {
+    manifest,
+    events: { version: 1, clock: 'seconds-since-record-start', events },
+    project
+  })
+  const meta = await readRecordingMeta(dir)
+  for (const p of partials) await rm(p, { force: true })
+  return meta
+}
+
+export const writeCaptureInfo = (dir: string, info: CaptureInfo): Promise<void> =>
+  writeFile(join(dir, CAPTURE_FILES.info), JSON.stringify(info, null, 2) + '\n', 'utf8')

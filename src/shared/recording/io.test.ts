@@ -34,7 +34,7 @@ describe('recording io', () => {
     const back = await readRecordingMeta(dir)
     expect(back.manifest.durationSec).toBe(10)
     expect(back.events.events).toHaveLength(1)
-    expect(back.project.background.cornerRadiusPx).toBe(24)
+    expect(back.project).toEqual(defaultProjectFile())
   })
 
   it('rejects a recording whose events violate the privacy rule', async () => {

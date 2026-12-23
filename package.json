@@ -1,6 +1,6 @@
 {
   "name": "punchin",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "PunchIn - a Windows screen recorder for YouTubers. Press record, use the computer, press stop, get a finished video. No editing required.",
   "main": "out/main/index.js",
@@ -13,14 +13,27 @@
     "test": "vitest run",
     "plan": "vite-node scripts/plan.ts",
     "ffmpeg:setup": "node scripts/ensure-ffmpeg.mjs",
-    "dist:win": "electron-vite build && electron-builder --win --x64"
+    "dist:win": "node scripts/fetch-win-tools.mjs && electron-vite build && electron-builder --win --x64"
   },
   "build": {
     "appId": "app.punchin.desktop",
     "productName": "PunchIn",
     "files": [
       "out/**/*",
-      "package.json"
+      "package.json",
+      "!**/node_modules/@koromix/koffi-{linux,darwin,freebsd,openbsd,android}*/**",
+      "!**/node_modules/uiohook-napi/{src,libuiohook,binding.gyp}",
+      "!**/node_modules/uiohook-napi/prebuilds/{darwin,linux}*/**",
+      "!**/node_modules/uiohook-napi/prebuilds/win32-arm64/**",
+      "!**/node_modules/koffi/{doc,vendor,lib}/**",
+      {
+        "from": ".tools/win/koffi-win32-x64",
+        "to": "node_modules/@koromix/koffi-win32-x64",
+        "filter": [
+          "**/*",
+          "!.version"
+        ]
+      }
     ],
     "directories": {
       "output": "dist"
@@ -29,17 +42,50 @@
       "target": [
         "zip"
       ]
-    }
+    },
+    "npmRebuild": false,
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "extraResources": [
+      {
+        "from": ".tools/win/ffmpeg",
+        "to": "ffmpeg",
+        "filter": [
+          "**/*",
+          "!.version"
+        ]
+      },
+      {
+        "from": ".tools/win/whisper",
+        "to": "whisper",
+        "filter": [
+          "**/*",
+          "!.version"
+        ]
+      },
+      {
+        "from": "LICENSES.md",
+        "to": "LICENSES.md"
+      }
+    ]
   },
   "license": "MIT",
   "devDependencies": {
+    "@fontsource/inter": "5.3.2",
+    "@napi-rs/canvas": "1.2.1",
     "@types/node": "^26.6.12",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "mediabunny": "1.66.8",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vite-node": "^6.0.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "koffi": "3.5.1",
+    "uiohook-napi": "1.5.5"
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultProjectFile } from '../recording/types'
-import { hexToRgb, styleFromProject } from './style'
+import { gradientOf, hexToRgb, styleFromProject } from './style'
 
 describe('hexToRgb', () => {
   it('parses #rrggbb', () => {
@@ -30,5 +30,20 @@ describe('styleFromProject', () => {
     const project = defaultProjectFile()
     delete project.background.backdrop
     expect(styleFromProject(project).backdrop).toBeUndefined()
+  })
+})
+
+describe('gradientOf', () => {
+  const light = (c: { r: number; g: number; b: number }): number => (Math.max(c.r, c.g, c.b) + Math.min(c.r, c.g, c.b)) / 2
+  it('goes from a lighter to a darker neighbour of the color', () => {
+    const c = hexToRgb('#5b5fd9')
+    const { from, to } = gradientOf(c)
+    expect(light(from)).toBeGreaterThan(light(c) + 15)
+    expect(light(to)).toBeLessThan(light(c) - 30)
+    expect(from.b).toBeGreaterThan(from.r) // still recognisably the chosen blue
+  })
+  it('stays grey for a grey', () => {
+    const { from, to } = gradientOf({ r: 80, g: 80, b: 80 })
+    for (const c of [from, to]) expect(Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)).toBeLessThanOrEqual(1)
   })
 })

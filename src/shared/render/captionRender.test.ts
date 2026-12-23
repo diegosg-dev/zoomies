@@ -35,8 +35,7 @@ const flatPath = (): CameraPath => ({
 const opts = (): RenderOptions => ({
   screen,
   out: { width: screen.width, height: screen.height },
-  style: { ...defaultRenderStyle(), backdrop: 'solid', paddingPx: 0, cornerRadiusPx: 0, shadowAlpha: 0 },
-  spring: { amplitude: 0, decay: 1, freq: 1 }
+  style: { ...defaultRenderStyle(), backdrop: 'solid', paddingPx: 0, cornerRadiusPx: 0, shadowAlpha: 0 }
 })
 
 const render = (caption: CaptionOverlay | null) => {

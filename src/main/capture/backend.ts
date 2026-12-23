@@ -1,0 +1,174 @@
+import { desktopCapturer, screen, type Display } from 'electron'
+import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { CaptureBackend, CaptureSettings, CaptureSource, Recorder } from '../../shared/capture/capture'
+import type { ScreenTarget } from '../../shared/capture/screenArgs'
+import { CAPTURE_FILES, finalizeCapture, writeCaptureInfo, type CaptureInfo } from '../../shared/recorder/finalize'
+import { RECORDING_FILES, writeRecordingMeta } from '../../shared/recording/io'
+import { defaultProjectFile, type Rect } from '../../shared/recording/types'
+import type { EngineClient } from '../engineClient'
+import { startInputRecording } from './inputRecorder'
+import { startScreenRecording, type ScreenRecording } from './screenRecorder'
+import { windowsApi } from './windowsApi'
+
+const CAPTURE_FPS = 60
+const isWindows = process.platform === 'win32'
+
+/** A display's place on the desktop in physical pixels, which is what capture and input use. */
+function physicalArea(d: Display): Rect {
+  const b = isWindows
+    ? screen.dipToScreenRect(null, d.bounds)
+    : {
+        x: d.bounds.x * d.scaleFactor,
+        y: d.bounds.y * d.scaleFactor,
+        width: d.bounds.width * d.scaleFactor,
+        height: d.bounds.height * d.scaleFactor
+      }
+  return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }
+}
+
+const evenArea = (a: Rect): Rect => ({ ...a, w: a.w - (a.w % 2), h: a.h - (a.h % 2) })
+const hwndOf = (id: string): string => id.split(':')[1] ?? ''
+
+export interface BackendDeps {
+  ffmpeg: string
+  engine: EngineClient
+  /** true while the user is operating PunchIn itself */
+  busyWithApp: () => boolean
+  /** the capture stopped by itself */
+  onEnded: () => void
+}
+
+/** Records the real screen, on Windows and (for development) on Linux with X11. */
+export function createCaptureBackend(deps: BackendDeps): CaptureBackend {
+  return {
+    async listSources() {
+      const displays = screen.getAllDisplays()
+      const found = await desktopCapturer.getSources({
+        types: isWindows ? ['screen', 'window'] : ['screen'],
+        thumbnailSize: { width: 320, height: 200 }
+      })
+      const out: CaptureSource[] = []
+      for (const [i, s] of found.entries()) {
+        const thumbnail = s.thumbnail.isEmpty() ? undefined : s.thumbnail.toDataURL()
+        if (s.id.startsWith('screen:')) {
+          const d = displays.find((x) => String(x.id) === s.display_id) ?? displays[i] ?? displays[0]!
+          const area = physicalArea(d)
+          const main = d.id === screen.getPrimaryDisplay().id
+          out.push({
+            id: `screen:${d.id}`,
+            kind: 'screen',
+            name: displays.length === 1 ? 'Entire screen' : main ? 'Main screen' : `Screen ${i + 1}`,
+            rect: area,
+            thumbnail
+          })
+        } else if (s.name !== 'PunchIn') {
+          const area = (await windowsApi()).windowArea(hwndOf(s.id))
+          if (area) out.push({ id: s.id, kind: 'window', name: s.name, rect: area, thumbnail })
+        }
+      }
+      return out
+    },
+    createRecorder: () => createRecorder(deps)
+  }
+}
+
+function createRecorder(deps: BackendDeps): Recorder {
+  let dir = ''
+  let info: CaptureInfo | null = null
+  let video: ScreenRecording | null = null
+  let stopInput: (() => Promise<void>) | null = null
+  let watcher: NodeJS.Timeout | null = null
+
+  const release = async (): Promise<void> => {
+    if (watcher) clearInterval(watcher)
+    // stop everything even if one part fails: a microphone must never stay on
+    const results = await Promise.allSettled([video?.stop(), deps.engine.stopTracks(), stopInput?.()])
+    video = null
+    stopInput = null
+    for (const r of results) if (r.status === 'rejected') console.error('stopping the capture:', r.reason)
+  }
+
+  return {
+    async start(s: CaptureSettings) {
+      dir = s.outDir
+      const { ffmpeg } = deps // fails here, before anything is on disk, if it is missing
+      const { target, scaleFactor } = await resolveTarget(s.source)
+      const createdAt = new Date().toISOString()
+      const size = { width: target.area.w, height: target.area.h }
+      await writeRecordingMeta(dir, {
+        manifest: {
+          version: 1, app: 'punchin', createdAt, durationSec: 0, status: 'recording',
+          screen: { ...size, scaleFactor },
+          files: { video: RECORDING_FILES.video, micAudio: null, systemAudio: null, webcam: null, events: RECORDING_FILES.events }
+        },
+        events: { version: 1, clock: 'seconds-since-record-start', events: [] },
+        project: defaultProjectFile()
+      })
+      try {
+        let area = target.area
+        stopInput = await startInputRecording(
+          join(dir, CAPTURE_FILES.events),
+          () => ({ area, video: size }),
+          deps.busyWithApp
+        )
+        if (target.hwnd) {
+          // a window can be moved while it is being recorded
+          const { windowArea } = await windowsApi()
+          watcher = setInterval(() => (area = windowArea(target.hwnd!) ?? area), 100)
+        }
+        // devices first: if the microphone is missing the user should hear about
+        // it now, not after ten minutes of talking
+        const tracks = await deps.engine.startTracks(dir, {
+          mic: s.mic ? (s.micId ?? 'default') : null,
+          webcam: s.webcam ? (s.webcamId ?? 'default') : null,
+          systemAudio: s.systemAudio
+        })
+        video = await startScreenRecording(ffmpeg, target, join(dir, CAPTURE_FILES.video), deps.onEnded)
+        info = { version: 1, createdAt, startedAtMs: video.startedAtMs, scaleFactor, fps: target.fps, ...tracks }
+        await writeCaptureInfo(dir, info)
+      } catch (e) {
+        await release()
+        // the user is told that it did not start, so there is nothing to recover
+        await rm(dir, { recursive: true, force: true })
+        throw e
+      }
+    },
+    async stop(endAtMs) {
+      if (!info) throw new Error('recorder was not started')
+      const done = { ...info, endAtMs: endAtMs ?? Date.now() }
+      await release()
+      await writeCaptureInfo(dir, done)
+      return finalizeCapture(dir, deps.ffmpeg)
+    }
+  }
+}
+
+async function resolveTarget(source: CaptureSource): Promise<{ target: ScreenTarget; scaleFactor: number }> {
+  const displays = screen.getAllDisplays()
+  if (source.kind === 'window') {
+    const api = await windowsApi()
+    const hwnd = hwndOf(source.id)
+    const area = api.windowArea(hwnd)
+    if (!area) throw new Error('That window is closed or minimized. Open it and try again.')
+    const near = screen.getDisplayNearestPoint(screen.screenToDipPoint({ x: area.x, y: area.y }))
+    return {
+      target: { platform: 'win32', fps: CAPTURE_FPS, area: evenArea(area), hwnd },
+      scaleFactor: near.scaleFactor
+    }
+  }
+  const d = displays.find((x) => `screen:${x.id}` === source.id)
+  if (!d) throw new Error('That screen is no longer connected.')
+  const area = evenArea(physicalArea(d))
+  if (!isWindows) {
+    return {
+      target: { platform: 'linux', fps: 30, area, display: process.env.DISPLAY },
+      scaleFactor: d.scaleFactor
+    }
+  }
+  const hmonitor = (await windowsApi()).monitorAt(area.x + area.w / 2, area.y + area.h / 2)
+  return {
+    target: { platform: 'win32', fps: CAPTURE_FPS, area, hmonitor, singleMonitor: displays.length === 1 },
+    scaleFactor: d.scaleFactor
+  }
+}

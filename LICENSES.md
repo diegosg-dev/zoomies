@@ -1,6 +1,27 @@
-# Licenses of dependencies
+# Licenses
 
-All dependencies of PunchIn, with their license as declared in their package.json.
+## Shipped inside the Windows app
+
+| Part | License | Source |
+|---|---|---|
+| Electron 45 (with Chromium) | MIT, and those in `LICENSES.chromium.html` | https://github.com/electron/electron |
+| FFmpeg 9.1, "essentials" build by Gyan Doshi | GPL-3.0 (`resources/ffmpeg/LICENSE`) | https://github.com/FFmpeg/FFmpeg, libraries listed in `resources/ffmpeg/README.txt` |
+| whisper.cpp 1.9.1 | MIT (`resources/whisper/LICENSE`) | https://github.com/ggml-org/whisper.cpp |
+| uiohook-napi 1.5.5 | MIT; contains libuiohook, LGPL-3.0 | https://github.com/SnosMe/uiohook-napi |
+| koffi 3.5.1 | MIT | https://github.com/Koromix/koffi |
+| mediabunny 1.66.8 | MPL-2.0, unmodified | https://github.com/Vanilagy/mediabunny |
+| Inter (font for captions) | OFL-1.1 | https://github.com/rsms/inter |
+
+FFmpeg and whisper.cpp are separate programs that PunchIn starts; they are not
+linked into it. Whoever hands the app to others must also offer the source code
+of the GPL and LGPL parts; the links above lead to it.
+
+Downloaded only when the user asks for captions: the Whisper "small" speech
+model, MIT, https://huggingface.co/ggerganov/whisper.cpp
+
+## All packages used for development
+
+As declared in their package.json.
 
 | Package | License |
 |---|---|
@@ -25,27 +46,35 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | @electron-internal/extract-zip@1.0.11 | MIT |
 | @electron/asar@3.4.1 | MIT |
 | @electron/fuses@1.8.0 | MIT |
+| @electron/get@3.1.0 | MIT |
 | @electron/get@5.1.1 | MIT |
 | @electron/notarize@2.5.0 | MIT |
 | @electron/osx-sign@1.3.3 | BSD-2-Clause |
 | @electron/rebuild@4.2.1 | MIT |
 | @electron/universal@2.0.3 | MIT |
 | @electron/windows-sign@1.2.2 | BSD-2-Clause |
+| @fontsource/inter@5.3.2 | OFL-1.1 |
 | @isaacs/fs-minipass@4.0.1 | ISC |
 | @jridgewell/gen-mapping@0.3.13 | MIT |
 | @jridgewell/remapping@2.3.5 | MIT |
 | @jridgewell/resolve-uri@3.1.3 | MIT |
 | @jridgewell/sourcemap-codec@1.6.0 | MIT |
 | @jridgewell/trace-mapping@0.3.31 | MIT |
+| @koromix/koffi-linux-x64@3.5.1 | MIT |
 | @malept/cross-spawn-promise@2.0.0 | Apache-2.0 |
 | @malept/flatpak-bundler@0.4.0 | MIT |
+| @napi-rs/canvas-linux-x64-gnu@1.2.1 | MIT |
+| @napi-rs/canvas@1.2.1 | MIT |
+| @noble/hashes@1.8.0 | MIT |
 | @noble/hashes@1.8.2 | MIT |
 | @oxc-project/types@0.156.0 | MIT |
+| @oxc-project/types@0.163.0 | MIT |
 | @peculiar/asn1-schema@2.11.1 | MIT |
 | @peculiar/json-schema@1.1.12 | MIT |
 | @peculiar/utils@2.0.3 | MIT |
 | @peculiar/webcrypto@1.7.2 | MIT |
 | @rolldown/binding-linux-x64-gnu@1.2.19 | MIT |
+| @rolldown/binding-linux-x64-gnu@1.5.1 | MIT |
 | @rolldown/pluginutils@1.1.2 | MIT |
 | @sindresorhus/is@4.6.0 | MIT |
 | @szmarczak/http-timer@4.0.6 | MIT |
@@ -53,11 +82,14 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | @types/chai@5.2.3 | MIT |
 | @types/debug@4.1.13 | MIT |
 | @types/deep-eql@4.0.2 | MIT |
+| @types/dom-mediacapture-transform@0.1.12 | MIT |
+| @types/dom-webcodecs@0.1.13 | MIT |
 | @types/estree@1.0.11 | MIT |
 | @types/fs-extra@9.0.13 | MIT |
 | @types/http-cache-semantics@4.2.0 | MIT |
 | @types/keyv@3.1.4 | MIT |
 | @types/ms@2.1.0 | MIT |
+| @types/node@24.19.5 | MIT |
 | @types/node@26.6.12 | MIT |
 | @types/responselike@1.0.3 | MIT |
 | @typescript/typescript-linux-x64@7.1.2 | Apache-2.0 |
@@ -78,11 +110,14 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | asynckit@0.4.0 | MIT |
 | at-least-node@1.0.0 | ISC |
 | aws4@1.13.2 | MIT |
+| balanced-match@1.0.2 | MIT |
 | balanced-match@4.0.4 | MIT |
 | base64-js@1.5.1 | MIT |
 | baseline-browser-mapping@2.11.46 | Apache-2.0 |
 | bluebird@3.7.2 | MIT |
 | boolean@3.2.0 | MIT |
+| brace-expansion@1.1.22 | MIT |
+| brace-expansion@2.1.8 | MIT |
 | brace-expansion@5.1.6 | MIT |
 | browserslist@4.30.0 | MIT |
 | buffer-from@1.1.2 | MIT |
@@ -98,6 +133,7 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | chalk@4.1.2 | MIT |
 | chownr@3.0.0 | BlueOak-1.0.0 |
 | chromium-pickle-js@0.2.0 | MIT |
+| ci-info@4.3.1 | MIT |
 | ci-info@4.5.0 | MIT |
 | cliui@8.0.1 | ISC |
 | clone-response@1.0.3 | MIT |
@@ -105,6 +141,7 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | color-name@1.1.4 | MIT |
 | combined-stream@1.0.8 | MIT |
 | commander@5.1.0 | MIT |
+| commander@9.5.0 | MIT |
 | compare-version@0.1.2 | MIT |
 | concat-map@0.0.1 | MIT |
 | convert-source-map@2.0.0 | MIT |
@@ -135,6 +172,7 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | electron@45.8.2 | MIT |
 | emoji-regex@8.0.0 | MIT |
 | end-of-stream@1.4.5 | MIT |
+| env-paths@2.2.1 | MIT |
 | env-paths@3.0.0 | MIT |
 | err-code@2.0.3 | MIT |
 | es-define-property@1.0.1 | MIT |
@@ -154,6 +192,11 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | filelist@1.0.6 | Apache-2.0 |
 | form-data@4.0.7 | MIT |
 | fs-extra@10.1.0 | MIT |
+| fs-extra@11.3.1 | MIT |
+| fs-extra@11.4.1 | MIT |
+| fs-extra@7.0.1 | MIT |
+| fs-extra@8.1.0 | MIT |
+| fs-extra@9.1.0 | MIT |
 | fs.realpath@1.0.0 | ISC |
 | function-bind@1.1.2 | MIT |
 | gensync@1.0.0-beta.2 | MIT |
@@ -181,8 +224,11 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | inherits@2.0.4 | ISC |
 | is-fullwidth-code-point@3.0.0 | MIT |
 | isarray@1.0.0 | MIT |
+| isbinaryfile@4.0.10 | MIT |
 | isbinaryfile@5.0.7 | MIT |
+| isexe@2.0.0 | ISC |
 | isexe@3.1.5 | BlueOak-1.0.0 |
+| isexe@4.0.0 | BlueOak-1.0.0 |
 | jake@10.9.4 | Apache-2.0 |
 | jiti@2.7.0 | MIT |
 | js-tokens@4.0.0 | MIT |
@@ -192,22 +238,30 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | json-schema-traverse@1.0.0 | MIT |
 | json-stringify-safe@5.0.1 | ISC |
 | json5@2.2.3 | MIT |
+| jsonfile@4.0.0 | MIT |
 | jsonfile@6.2.1 | MIT |
 | keyv@4.5.4 | MIT |
+| koffi@3.5.1 | MIT |
 | lazy-val@1.0.5 | MIT |
 | lightningcss-linux-x64-gnu@1.33.0 | MPL-2.0 |
 | lightningcss@1.33.0 | MPL-2.0 |
 | lodash@4.18.1 | MIT |
 | lowercase-keys@2.0.0 | MIT |
 | lru-cache@5.1.1 | ISC |
+| lru-cache@6.0.0 | ISC |
 | magic-string@1.5.3 | MIT |
 | matcher@3.0.0 | MIT |
 | math-intrinsics@1.1.0 | MIT |
+| mediabunny@1.66.8 | MPL-2.0 |
 | mime-db@1.52.0 | MIT |
 | mime-types@2.1.35 | MIT |
 | mime@2.6.0 | MIT |
 | mimic-response@1.0.1 | MIT |
+| mimic-response@3.1.0 | MIT |
 | minimatch@10.2.6 | BlueOak-1.0.0 |
+| minimatch@3.1.5 | ISC |
+| minimatch@5.1.9 | ISC |
+| minimatch@9.0.9 | ISC |
 | minimist@1.2.8 | MIT |
 | minipass@7.1.3 | BlueOak-1.0.0 |
 | minizlib@3.1.0 | MIT |
@@ -216,12 +270,14 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | nanoid@3.3.20 | MIT |
 | node-abi@4.45.0 | MIT |
 | node-api-version@0.2.1 | MIT |
+| node-gyp-build@4.8.4 | MIT |
 | node-gyp@12.4.0 | MIT |
 | node-int64@0.4.0 | MIT |
 | node-releases@2.0.70 | MIT |
 | nopt@9.0.0 | ISC |
 | normalize-url@6.1.0 | MIT |
 | object-keys@1.1.1 | MIT |
+| obug@2.2.1 | MIT |
 | obug@3.0.0 | MIT |
 | once@1.4.0 | ISC |
 | p-cancelable@2.1.1 | MIT |
@@ -256,10 +312,14 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | rimraf@2.6.3 | ISC |
 | roarr@2.15.4 | BSD-3-Clause |
 | rolldown@1.2.19 | MIT |
+| rolldown@1.5.1 | MIT |
 | safe-buffer@5.1.2 | MIT |
 | sanitize-filename@1.6.5 | WTFPL OR ISC |
 | sax@1.8.1 | BlueOak-1.0.0 |
 | semver-compare@1.0.0 | MIT |
+| semver@5.7.3 | ISC |
+| semver@6.3.2 | ISC |
+| semver@7.7.4 | ISC |
 | semver@7.8.6 | ISC |
 | serialize-error@7.0.1 | MIT |
 | shebang-command@2.0.0 | MIT |
@@ -272,8 +332,8 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | sprintf-js@1.1.3 | BSD-3-Clause |
 | stat-mode@1.0.0 | MIT |
 | std-env@4.3.0 | MIT |
-| string_decoder@1.1.1 | MIT |
 | string-width@4.2.3 | MIT |
+| string_decoder@1.1.1 | MIT |
 | strip-ansi@6.0.1 | MIT |
 | sumchecker@3.0.1 | Apache-2.0 |
 | supports-color@7.2.0 | MIT |
@@ -290,8 +350,12 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | tslib@2.9.1 | 0BSD |
 | type-fest@0.13.1 | (MIT OR CC0-1.0) |
 | typescript@7.1.2 | Apache-2.0 |
+| uiohook-napi@1.5.5 | MIT |
+| undici-types@7.24.6 | MIT |
 | undici-types@8.9.0 | MIT |
+| undici@6.29.2 | MIT |
 | undici@7.30.5 | MIT |
+| universalify@0.1.2 | MIT |
 | universalify@2.0.1 | MIT |
 | unzipper@0.12.5 | MIT |
 | update-browserslist-db@1.4.0 | MIT |
@@ -301,15 +365,19 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | vite@8.4.5 | MIT |
 | vitest@5.1.2 | MIT |
 | webcrypto-core@1.9.2 | MIT |
+| which@2.0.2 | ISC |
 | which@5.0.0 | ISC |
+| which@6.0.1 | ISC |
 | why-is-node-running@3.2.1 | MIT |
 | wrap-ansi@7.0.0 | MIT |
 | wrappy@1.0.2 | ISC |
 | xmlbuilder@15.1.1 | MIT |
 | y18n@5.0.8 | ISC |
 | yallist@3.1.1 | ISC |
+| yallist@4.0.0 | ISC |
+| yallist@5.0.0 | BlueOak-1.0.0 |
 | yargs-parser@21.1.1 | ISC |
 | yargs@17.7.3 | MIT |
 | yocto-queue@0.1.0 | MIT |
 
-Total: 307 packages.
+Total: 354 packages.

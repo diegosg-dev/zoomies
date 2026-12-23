@@ -27,11 +27,13 @@ export async function decodeAudioPcm(ffmpeg: string, file: string, sampleRate = 
   proc.stderr?.on('data', (d: Buffer) => {
     err += d.toString()
   })
-  for await (const chunk of proc.stdout) chunks.push(chunk as Buffer)
-  const code = await new Promise<number>((res, rej) => {
+  // listen before reading: the process may be gone by the time its output is read
+  const closed = new Promise<number>((res, rej) => {
     proc.on('error', rej)
     proc.on('close', (c) => res(c ?? 1))
   })
+  proc.stdout.on('data', (d: Buffer) => chunks.push(d))
+  const code = await closed
   if (code !== 0) throw new Error(`ffmpeg decode failed (exit ${code}): ${err}`)
   const buf = Buffer.concat(chunks)
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) as ArrayBuffer

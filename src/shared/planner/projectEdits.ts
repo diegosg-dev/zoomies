@@ -33,7 +33,7 @@ const plannerOpts = (meta: RecordingMeta) =>
 export function autoZoomSegments(meta: RecordingMeta): AutoZoom[] {
   const opts = plannerOpts(meta)
   const actions = collectClickActions(meta.events.events, opts)
-  const segments = planZoomSegments(actions, opts)
+  const segments = planZoomSegments(actions, opts, meta.events.events)
   return segments.map((s, i) => ({
     id: `auto-${i}`,
     startSec: s.start,
@@ -56,7 +56,7 @@ export function effectiveZoomSegments(meta: RecordingMeta): ZoomSegment[] {
   const opts = plannerOpts(meta)
   const project: ProjectFile = meta.project
   const actions = collectClickActions(meta.events.events, opts)
-  const planned = planZoomSegments(actions, opts)
+  const planned = planZoomSegments(actions, opts, meta.events.events)
   const edits = new Map((project.zooms ?? []).map((z) => [z.id, z]))
   const strength = typeof project.zoomStrength === 'number' ? project.zoomStrength : 1
 

@@ -6,6 +6,9 @@ export interface RecordUiState {
   mic: boolean
   systemAudio: boolean
   webcam: boolean
+  /** chosen devices; null = system default */
+  micId: string | null
+  webcamId: string | null
   sourceId: string | null
   activeDir: string | null
   lastSavedDir: string | null
@@ -18,6 +21,8 @@ export const initialUiState = (): RecordUiState => ({
   mic: true,
   systemAudio: true,
   webcam: false,
+  micId: null,
+  webcamId: null,
   sourceId: null,
   activeDir: null,
   lastSavedDir: null,
@@ -27,6 +32,7 @@ export const initialUiState = (): RecordUiState => ({
 export type UiAction =
   | { type: 'selectSource'; id: string }
   | { type: 'toggle'; field: 'mic' | 'systemAudio' | 'webcam' }
+  | { type: 'device'; field: 'mic' | 'webcam'; id: string | null }
   | { type: 'begin' }
   | { type: 'tick' }
   | { type: 'started'; dir: string }
@@ -42,6 +48,8 @@ export function reduceUi(state: RecordUiState, action: UiAction): RecordUiState 
       return state.phase === 'pick' ? { ...state, sourceId: action.id } : state
     case 'toggle':
       return state.phase === 'pick' ? { ...state, [action.field]: !state[action.field] } : state
+    case 'device':
+      return { ...state, [action.field === 'mic' ? 'micId' : 'webcamId']: action.id }
     case 'begin':
       if (state.phase !== 'pick' || !state.sourceId) return state
       return { ...state, phase: 'countdown', countdown: 3, error: null }
@@ -62,6 +70,8 @@ export function reduceUi(state: RecordUiState, action: UiAction): RecordUiState 
         mic: state.mic,
         systemAudio: state.systemAudio,
         webcam: state.webcam,
+        micId: state.micId,
+        webcamId: state.webcamId,
         lastSavedDir: action.dir
       }
     case 'fail':
@@ -73,6 +83,8 @@ export function reduceUi(state: RecordUiState, action: UiAction): RecordUiState 
         mic: state.mic,
         systemAudio: state.systemAudio,
         webcam: state.webcam,
+        micId: state.micId,
+        webcamId: state.webcamId,
         lastSavedDir: state.lastSavedDir
       }
   }

@@ -1,0 +1,50 @@
+import type { CutRange } from './audio/silence'
+import type { RecordingMedia } from './ipc'
+import type { RecordingMeta } from './recording/io'
+import type { VideoAspect } from './render/scenePlan'
+import type { ScreenSize } from './recording/types'
+
+/**
+ * The engine is a hidden window. It does the two jobs that need a browser:
+ * recording microphone, webcam and system audio, and drawing + encoding the
+ * finished picture on the graphics card. This is the contract between it and
+ * the main process.
+ */
+
+export interface TrackRequest {
+  /** device ids; null = do not record */
+  mic: string | null
+  webcam: string | null
+  systemAudio: boolean
+}
+
+export type TrackName = 'mic' | 'webcam' | 'systemAudio'
+export type StartedTracks = Partial<Record<TrackName, number>>
+
+export interface RenderRequest {
+  meta: RecordingMeta
+  media: RecordingMedia
+  cuts: CutRange[]
+  out: ScreenSize
+  fps: number
+  aspect: VideoAspect
+  /** skip hardware encoding, after it has failed once */
+  software: boolean
+}
+
+export interface EngineMethods {
+  /** returns the wall clock at which each track started */
+  startTracks(req: TrackRequest): Promise<StartedTracks>
+  stopTracks(): Promise<void>
+  render(req: RenderRequest): Promise<{ frames: number }>
+  cancelRender(): Promise<void>
+}
+
+/** Where a piece of data belongs: a running track, or a position in the video being rendered. */
+export type EngineSink = { track: TrackName } | { position: number }
+
+export interface EngineBridge {
+  onCall(handler: (method: keyof EngineMethods, arg: unknown) => Promise<unknown>): void
+  write(sink: EngineSink, data: Uint8Array): Promise<void>
+  progress(done: number, total: number): void
+}

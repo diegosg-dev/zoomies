@@ -1,5 +1,5 @@
-import type { Rect, ScreenSize } from '../recording/types'
-import type { CameraPath } from './zoomPlanner'
+import type { RecordedEvent, Rect, ScreenSize } from '../recording/types'
+import { cameraAt, type CameraKeyframe, type CameraPath } from './zoomPlanner'
 
 /**
  * The on-screen rectangle a portrait camera (e.g. 9:16 Shorts) shows:
@@ -36,4 +36,45 @@ export function planVerticalCamera(path: CameraPath, aspect = 9 / 16): CameraPat
     return { t: k.t, cx, cy, zoom: k.zoom }
   })
   return { version: path.version, screen: path.screen, durationSec: path.durationSec, keyframes }
+}
+
+/** A portrait crop is already a close-up; only this share of a landscape zoom is added on top. */
+const PORTRAIT_ZOOM_SHARE = 0.4
+const FOLLOW_OMEGA = 5
+const LOOKAHEAD_SEC = 0.3
+const DEAD_ZONE = 0.14
+const SAMPLE_HZ = 60
+
+/**
+ * Camera for the vertical version. A portrait crop shows less than a third of
+ * the screen's width, so staying in the middle misses most of what happens.
+ * This one travels sideways with the pointer for the whole video (spring, dead
+ * zone, a little look-ahead) and zooms more gently than the landscape camera.
+ */
+export function followVertically(path: CameraPath, events: RecordedEvent[], aspect = 9 / 16): CameraPath {
+  const { screen, durationSec } = path
+  const pts = events.filter((e): e is Extract<RecordedEvent, { x: number; y: number }> => 'x' in e && 'y' in e)
+  const dt = 1 / SAMPLE_HZ
+  const keyframes: CameraKeyframe[] = []
+  let i = 0
+  let cx = pts[0]?.x ?? screen.width / 2
+  let vx = 0
+  for (let k = 0; k <= Math.ceil(durationSec * SAMPLE_HZ); k++) {
+    const t = Math.min(durationSec, k * dt)
+    const base = cameraAt(path, t)
+    const zoom = 1 + (base.zoom - 1) * PORTRAIT_ZOOM_SHARE
+    const h = screen.height / zoom
+    const w = h * aspect
+    while (i + 1 < pts.length && pts[i + 1]!.t <= t + LOOKAHEAD_SEC) i++
+    const p = pts[i]
+    const dead = w * DEAD_ZONE
+    let want = cx
+    if (p && p.x > cx + dead) want = p.x - dead
+    else if (p && p.x < cx - dead) want = p.x + dead
+    vx += (FOLLOW_OMEGA * FOLLOW_OMEGA * (want - cx) - 2 * FOLLOW_OMEGA * vx) * dt
+    cx = Math.min(Math.max(cx + vx * dt, w / 2), screen.width - w / 2)
+    const cy = Math.min(Math.max(base.cy, h / 2), screen.height - h / 2)
+    keyframes.push({ t, cx, cy, zoom })
+  }
+  return { version: 1, screen, durationSec, keyframes, sampled: true }
 }

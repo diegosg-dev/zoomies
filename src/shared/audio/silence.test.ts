@@ -6,7 +6,8 @@ import {
   makeTimelineMap,
   quantizeCutsToFrameGrid,
   segmentsToSchedule,
-  defaultSilenceOptions
+  defaultSilenceOptions,
+  protectActivity
 } from './silence'
 
 const SR = 1000 // easy math: 1 sample = 1 ms
@@ -47,12 +48,25 @@ describe('detectSilences', () => {
     expect(detectSilences(samples, SR, 4.2)).toEqual([])
   })
 
-  it('merges pauses separated by a short gap', () => {
-    // two 0.5 s pauses with only 0.2 s of tone between them -> one cut
-    const samples = concat(tone(1000), quiet(500), tone(200), quiet(500), tone(1000))
-    const cuts = detectSilences(samples, SR, 3.2)
+  it('merges pauses separated by a mouse click', () => {
+    // two 0.5 s pauses with only 0.06 s of sound between them -> one cut
+    const samples = concat(tone(1000), quiet(500), tone(60), quiet(500), tone(1000))
+    const cuts = detectSilences(samples, SR, 3.06)
     expect(cuts).toHaveLength(1)
-    expect(cuts[0]!.end - cuts[0]!.start).toBeGreaterThan(0.8)
+    expect(cuts[0]!.end - cuts[0]!.start).toBeCloseTo(1.06 - 0.32, 1) // minus the padding
+  })
+
+  it('keeps a short word between two pauses', () => {
+    const samples = concat(tone(1000), quiet(800), tone(200), quiet(800), tone(1000))
+    const cuts = detectSilences(samples, SR, 3.8)
+    expect(cuts).toHaveLength(2)
+    expect(cuts[0]!.end).toBeLessThan(1.8)
+    expect(cuts[1]!.start).toBeGreaterThan(2)
+  })
+
+  it('does not take words for a pause because of the gaps between their syllables', () => {
+    const syllables = Array.from({ length: 12 }, () => concat(tone(170), quiet(80)))
+    expect(detectSilences(concat(tone(3000), ...syllables, tone(3000)), SR, 9)).toEqual([])
   })
 
   it('guards the recording edges', () => {
@@ -61,6 +75,17 @@ describe('detectSilences', () => {
     const cuts = detectSilences(samples, SR, 3)
     expect(cuts).toHaveLength(1)
     expect(cuts[0]!.start).toBeGreaterThanOrEqual(defaultSilenceOptions().edgeGuardSec)
+  })
+
+  it('still cuts when the pauses are longer than the talking', () => {
+    const cuts = detectSilences(concat(tone(2000), quiet(3000), tone(1000)), SR, 6)
+    expect(cuts).toHaveLength(1)
+    expect(cuts[0]!.end - cuts[0]!.start).toBeGreaterThan(2.5)
+  })
+
+  it('hears a pause that noise suppression turned into faint residue over nothing', () => {
+    const pause = quiet(2000).map((_, i) => (i % 400 < 200 ? 0 : i % 2 ? 12 : -12)) // around -69 dB
+    expect(detectSilences(concat(tone(2000), pause, tone(2000)), SR, 6)).toHaveLength(1)
   })
 
   it('refuses to cut more than maxCutFraction of the recording (safety)', () => {
@@ -184,5 +209,19 @@ describe('segmentsToSchedule', () => {
       const total = segs.reduce((a, s) => a + s.durationSec, 0)
       expect(total).toBeCloseTo(5 - Math.max(0, from), 6)
     }
+  })
+})
+
+describe('protectActivity', () => {
+  it('keeps the moments in which something was clicked or typed', () => {
+    const cuts = protectActivity([{ start: 10, end: 20 }], [14])
+    expect(cuts).toHaveLength(2)
+    expect(cuts[0]!.end).toBeCloseTo(13.65)
+    expect(cuts[1]!.start).toBeCloseTo(14.35)
+  })
+
+  it('leaves cuts without activity alone and drops ones full of it', () => {
+    expect(protectActivity([{ start: 1, end: 3 }], [5, 9])).toEqual([{ start: 1, end: 3 }])
+    expect(protectActivity([{ start: 1, end: 3 }], [1.2, 1.7, 2.2, 2.7])).toEqual([])
   })
 })
