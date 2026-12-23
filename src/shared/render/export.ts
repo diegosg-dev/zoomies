@@ -1,9 +1,7 @@
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
 import { buildTimelineMap, type TimelineMap } from '../audio/silence'
 import { decodeAudioPcm } from '../audio/decode'
@@ -11,9 +9,10 @@ import { captionStateAt, captionsToSrt } from '../captions/captions'
 import { effectiveCameraPath, effectiveZoomSegments } from '../planner/projectEdits'
 import { planVerticalCamera } from '../planner/verticalPlanner'
 import { bubbleAt, defaultWebcamBubbleOptions, planWebcamBubble, type BubblePath } from '../planner/webcamBubble'
-import { RECORDING_FILES, readRecordingMeta } from '../recording/io'
+import { readRecordingMeta } from '../recording/io'
 import type { ScreenSize } from '../recording/types'
 import { cursorStateAt, defaultCursorOptions } from './cursor'
+import { openPipedFrameSource } from './frameSource'
 import {
   defaultRenderStyle,
   defaultSpring,
@@ -24,8 +23,6 @@ import {
   type WebcamOverlay
 } from './frameRenderer'
 import { styleFromProject } from './style'
-
-const execFileAsync = promisify(execFile)
 
 export interface ExportOptions {
   recordingDir: string
@@ -136,27 +133,16 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
     )
   }
 
-  const tmpDir = await mkdtemp(join(tmpdir(), 'punchin-export-'))
-  const rawPath = join(tmpDir, 'in.rgba')
-  const webcamRawPath = join(tmpDir, 'webcam.rgba')
+  // Milestone 10: decode via stdout pipes, no raw-RGBA temp files — disk use
+  // stays at zero and memory flat (one frame buffer per stream) regardless of
+  // recording length. Frames are consumed sequentially; the export clock
+  // (timeline.toOld) is monotonic so skip-forward is safe.
+  const inFrameSize = screen.width * screen.height * 4
+  const webcamFrameSize = webcamInfo ? webcamInfo.width * webcamInfo.height * 4 : 0
+  const totalFrames = Math.max(1, Math.round(effectiveDuration * outFps))
+  const videoSource = openPipedFrameSource(ffmpeg, videoPath, inFrameSize)
+  const webcamSource = wantWebcam && webcamPath && webcamInfo ? openPipedFrameSource(ffmpeg, webcamPath, webcamFrameSize) : null
   try {
-    await execFileAsync(
-      ffmpeg,
-      ['-y', '-hide_banner', '-loglevel', 'error', '-i', videoPath, '-f', 'rawvideo', '-pix_fmt', 'rgba', rawPath],
-      { maxBuffer: 16 * 1024 * 1024 }
-    )
-    if (wantWebcam && webcamPath) {
-      await execFileAsync(
-        ffmpeg,
-        ['-y', '-hide_banner', '-loglevel', 'error', '-i', webcamPath, '-f', 'rawvideo', '-pix_fmt', 'rgba', webcamRawPath],
-        { maxBuffer: 16 * 1024 * 1024 }
-      )
-    }
-    const inFrameSize = screen.width * screen.height * 4
-    const inFrames = Math.max(1, Math.floor((await stat(rawPath)).size / inFrameSize))
-    const webcamFrameSize = webcamInfo ? webcamInfo.width * webcamInfo.height * 4 : 0
-    const webcamFrames = webcamInfo ? Math.max(1, Math.floor((await stat(webcamRawPath)).size / webcamFrameSize)) : 0
-    const totalFrames = Math.max(1, Math.round(effectiveDuration * outFps))
 
     const audioInputs: string[] = [meta.manifest.files.micAudio, meta.manifest.files.systemAudio]
       .filter((f): f is string => !!f)
@@ -237,14 +223,13 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
     const inBuf = Buffer.alloc(inFrameSize)
     const webcamBuf = webcamInfo ? Buffer.alloc(webcamFrameSize) : null
     const outData = new Uint8ClampedArray(outW * outH * 4)
-    const fh = await open(rawPath, 'r')
-    const webcamFh = webcamInfo ? await open(webcamRawPath, 'r') : null
+    let loopError: unknown = null
     try {
       for (let j = 0; j < totalFrames; j++) {
         const tNew = j / outFps
         const t = timeline ? timeline.toOld(tNew) : tNew
-        const inIdx = Math.min(inFrames - 1, Math.floor(t * inFps))
-        await fh.read(inBuf, 0, inFrameSize, inIdx * inFrameSize)
+        // false at end of stream: reuse the previous frame (clamped)
+        await videoSource.readFrame(Math.floor(t * inFps), inBuf)
         const input: FrameInput = {
           width: screen.width,
           height: screen.height,
@@ -253,9 +238,8 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
         const cursor = cursorStateAt(meta.events.events, t, defaultCursorOptions())
         const caption = wantCaptions ? captionStateAt(meta.project.captions, t) : null
         let webcam: WebcamOverlay | null = null
-        if (webcamInfo && webcamBuf && webcamFh && bubblePath) {
-          const wIdx = Math.min(webcamFrames - 1, Math.floor(t * webcamInfo.fps))
-          await webcamFh.read(webcamBuf, 0, webcamFrameSize, wIdx * webcamFrameSize)
+        if (webcamInfo && webcamBuf && webcamSource && bubblePath) {
+          await webcamSource.readFrame(Math.floor(t * webcamInfo.fps), webcamBuf)
           webcam = {
             input: {
               width: webcamInfo.width,
@@ -272,9 +256,16 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
         }
         opts.onProgress?.(j + 1, totalFrames)
       }
-    } finally {
-      await fh.close()
-      if (webcamFh) await webcamFh.close()
+    } catch (e) {
+      loopError = e
+    }
+    const closeResults = await Promise.allSettled([
+      videoSource.close(),
+      webcamSource ? webcamSource.close() : Promise.resolve()
+    ])
+    if (loopError) throw loopError
+    for (const r of closeResults) {
+      if (r.status === 'rejected') throw r.reason
     }
     encoder.stdin!.end()
     const code = await new Promise<number>((res, rej) => {
@@ -301,6 +292,9 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
       srtPath
     }
   } finally {
-    await rm(tmpDir, { recursive: true, force: true })
+    // safety net: if something threw before the explicit close above, do not
+    // leave decoder processes running (close is idempotent)
+    void videoSource.close().catch(() => undefined)
+    if (webcamSource) void webcamSource.close().catch(() => undefined)
   }
 }

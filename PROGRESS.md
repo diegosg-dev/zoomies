@@ -358,3 +358,37 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
   320x240p30) — same deferred streaming fix as the main video (milestone 10);
   during a corner transition (~0.35 s) the gliding bubble can briefly cross
   the output center.
+
+## Run 3 (continued) — milestone 10 increment: streaming decode + render-loop speed
+
+- **Streaming decode** ([src/shared/render/frameSource.ts](src/shared/render/frameSource.ts)):
+  export no longer writes raw-RGBA temp files. ffmpeg decodes to a stdout
+  pipe; a `ChunkQueue` (exact-size reads/skips over the async iterator) feeds
+  a `PipedFrameSource` that reads frames sequentially with skip-forward —
+  valid because the export clock (timeline.toOld) is monotonic — and reuses
+  the last frame when outFps > inFps or at end of stream. Disk use for a
+  10-min 1080p60 export goes from ~900 GB (impossible on this machine) to
+  zero; memory is one frame buffer per stream. Decoder exit errors still
+  surface; a finally-block safety net kills decoders on any throw.
+- **Render-loop optimization** ([frameRenderer.ts](src/shared/render/frameRenderer.ts)):
+  bilinear weights for the content mapping and the blur backdrop are hoisted
+  into per-column/per-row tables (same math, same operation order as
+  sampleBilinear — output verified bit-identical by the existing pixel-exact
+  tests); the per-pixel loop no longer floors/clamps or allocates an array
+  per pixel (sampleBilinear destructuring allocated ~2M arrays/frame at 1080p).
+- **Measured** (scripts/bench-export.ts, this machine, 5 s clips @30fps
+  outScale 1; 720p numbers are noisy ±30% on this box):
+  - baseline (temp files, old loop): 720p 1.64 fps, 1080p 0.90 fps
+  - + streaming decode: 720p 2.40 fps (+46%, decode now overlaps render), 1080p 0.87 fps
+  - + hoisted tables: 1080p 1.24 fps (+38% vs baseline); 720p ~1.8-2.4 fps (noise)
+  - memory: 20 s 720p export (600 frames) RSS 173-234 MB — same range as 5 s
+    clips, i.e. flat with recording length (spread is JIT/GC warmup)
+- **Not met / honest status**: a true 10-minute 1080p60 export would take
+  ~8 h at 1.24 fps on this machine — the milestone's speed target is NOT
+  reached. Getting there needs a different rendering strategy (GPU/WebCodecs
+  or ffmpeg-filter-based rendering instead of the per-pixel JS loop) — an
+  architectural decision left for Diego, not guessed at here. What IS done:
+  disk-safe + flat-memory export of any length, and ~1.4-1.5x faster.
+- Checked: 172/172 tests pass (5 new ChunkQueue tests; all pixel-exact
+  renderer and integration tests still green after both changes), typecheck
+  and build clean.

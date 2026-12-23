@@ -493,20 +493,41 @@ export function renderFrame(
     }
     const blurred = blurRgb(small, sw, sh, 2)
     const keep = 1 - style.backdropDarken
+    // per-column / per-row sample tables (same math as before, hoisted)
+    const bcolX0 = new Int32Array(W)
+    const bcolX1 = new Int32Array(W)
+    const bcolTx = new Float64Array(W)
+    for (let ox = 0; ox < W; ox++) {
+      const fx = Math.max(0, Math.min(sw - 1, ((ox + 0.5) / W) * sw - 0.5))
+      const x0 = Math.floor(fx)
+      bcolX0[ox] = x0
+      bcolX1[ox] = Math.min(sw - 1, x0 + 1)
+      bcolTx[ox] = fx - x0
+    }
+    const browY0 = new Int32Array(H)
+    const browY1 = new Int32Array(H)
+    const browTy = new Float64Array(H)
     for (let oy = 0; oy < H; oy++) {
+      const fy = Math.max(0, Math.min(sh - 1, ((oy + 0.5) / H) * sh - 0.5))
+      const y0 = Math.floor(fy)
+      browY0[oy] = y0
+      browY1[oy] = Math.min(sh - 1, y0 + 1)
+      browTy[oy] = fy - y0
+    }
+    for (let oy = 0; oy < H; oy++) {
+      const y0 = browY0[oy]!
+      const y1 = browY1[oy]!
+      const ty = browTy[oy]!
+      const rowBase0 = y0 * sw * 3
+      const rowBase1 = y1 * sw * 3
       for (let ox = 0; ox < W; ox++) {
-        const fx = Math.max(0, Math.min(sw - 1, ((ox + 0.5) / W) * sw - 0.5))
-        const fy = Math.max(0, Math.min(sh - 1, ((oy + 0.5) / H) * sh - 0.5))
-        const x0 = Math.floor(fx)
-        const y0 = Math.floor(fy)
-        const x1 = Math.min(sw - 1, x0 + 1)
-        const y1 = Math.min(sh - 1, y0 + 1)
-        const tx = fx - x0
-        const ty = fy - y0
-        const i00 = (y0 * sw + x0) * 3
-        const i10 = (y0 * sw + x1) * 3
-        const i01 = (y1 * sw + x0) * 3
-        const i11 = (y1 * sw + x1) * 3
+        const x0 = bcolX0[ox]!
+        const x1 = bcolX1[ox]!
+        const tx = bcolTx[ox]!
+        const i00 = rowBase0 + x0 * 3
+        const i10 = rowBase0 + x1 * 3
+        const i01 = rowBase1 + x0 * 3
+        const i11 = rowBase1 + x1 * 3
         const p = (oy * W + ox) * 4
         for (let c = 0; c < 3; c++) {
           const top = blurred[i00 + c]! * (1 - tx) + blurred[i10 + c]! * tx
@@ -562,15 +583,62 @@ export function renderFrame(
   // The input may be a downscaled copy of the screen frame (live preview);
   // screen coordinates are mapped into input pixels. Full-resolution input
   // (export) keeps scale 1, so export output is unchanged.
+  //
+  // Milestone 10: bilinear weights are hoisted into per-column / per-row
+  // tables (same math, same operation order as sampleBilinear, so output is
+  // bit-identical) — the per-pixel loop no longer floors/clamps or allocates.
   const inScaleX = input.width / screen.width
   const inScaleY = input.height / screen.height
+  const iw = input.width
+  const ih = input.height
+  const id = input.data
+  const colX0 = new Int32Array(cw)
+  const colX1 = new Int32Array(cw)
+  const colFx = new Float64Array(cw)
+  for (let i = 0; i < cw; i++) {
+    const ix = (vis.x + (i / cw) * vis.w) * inScaleX
+    const x0 = Math.max(0, Math.min(iw - 1, Math.floor(ix)))
+    colX0[i] = x0
+    colX1[i] = Math.min(iw - 1, x0 + 1)
+    colFx[i] = Math.max(0, Math.min(1, ix - x0))
+  }
+  const rowY0 = new Int32Array(ch)
+  const rowY1 = new Int32Array(ch)
+  const rowFy = new Float64Array(ch)
+  for (let j = 0; j < ch; j++) {
+    const iy = (vis.y + (j / ch) * vis.h) * inScaleY
+    const y0 = Math.max(0, Math.min(ih - 1, Math.floor(iy)))
+    rowY0[j] = y0
+    rowY1[j] = Math.min(ih - 1, y0 + 1)
+    rowFy[j] = Math.max(0, Math.min(1, iy - y0))
+  }
   for (let oy = cy0; oy < cy0 + ch; oy++) {
+    const j = oy - cy0
+    const y0 = rowY0[j]!
+    const y1 = rowY1[j]!
+    const fy = rowFy[j]!
+    const rowBase0 = y0 * iw * 4
+    const rowBase1 = y1 * iw * 4
     for (let ox = cx0; ox < cx0 + cw; ox++) {
-      const m = mask[(oy - cy0) * cw + (ox - cx0)]!
+      const i = ox - cx0
+      const m = mask[j * cw + i]!
       if (m <= 0) continue
-      const ix = (vis.x + ((ox - cx0) / cw) * vis.w) * inScaleX
-      const iy = (vis.y + ((oy - cy0) / ch) * vis.h) * inScaleY
-      const [r, g, b] = sampleBilinear(input, ix, iy)
+      const x0 = colX0[i]!
+      const x1 = colX1[i]!
+      const fx = colFx[i]!
+      const i00 = rowBase0 + x0 * 4
+      const i10 = rowBase0 + x1 * 4
+      const i01 = rowBase1 + x0 * 4
+      const i11 = rowBase1 + x1 * 4
+      const top0 = id[i00]! * (1 - fx) + id[i10]! * fx
+      const top1 = id[i00 + 1]! * (1 - fx) + id[i10 + 1]! * fx
+      const top2 = id[i00 + 2]! * (1 - fx) + id[i10 + 2]! * fx
+      const bot0 = id[i01]! * (1 - fx) + id[i11]! * fx
+      const bot1 = id[i01 + 1]! * (1 - fx) + id[i11 + 1]! * fx
+      const bot2 = id[i01 + 2]! * (1 - fx) + id[i11 + 2]! * fx
+      const r = top0 * (1 - fy) + bot0 * fy
+      const g = top1 * (1 - fy) + bot1 * fy
+      const b = top2 * (1 - fy) + bot2 * fy
       const p = (oy * W + ox) * 4
       data[p] = data[p]! * (1 - m) + r * m
       data[p + 1] = data[p + 1]! * (1 - m) + g * m
