@@ -1,10 +1,32 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain } from 'electron'
 import { join } from 'node:path'
+import type { CaptureSettings } from '../shared/capture/capture'
+import { createFakeBackend } from '../shared/capture/capture'
+import {
+  findRecoverableRecordings,
+  listRecordings,
+  markRecordingComplete,
+  RecorderSession
+} from '../shared/recorder/session'
+import { createWindowsBackend } from './windowsBackend'
+
+// Recordings live outside the repo. PUNCHIN_RECORDINGS_DIR overrides the location (dev/tests).
+const recordingsRoot = process.env.PUNCHIN_RECORDINGS_DIR ?? join(app.getPath('userData'), 'recordings')
+
+// Live Windows capture is behind the CaptureBackend interface and not implemented
+// yet (see TRY-ON-WINDOWS.md); everywhere else the fake backend is used so the
+// whole app flow can be exercised on this headless machine.
+const backend = process.platform === 'win32' ? createWindowsBackend() : createFakeBackend()
+const session = new RecorderSession({ recorderFactory: () => backend.createRecorder(), recordingsRoot })
+
+const STOP_SHORTCUT = 'CommandOrControl+Shift+X'
+
+let win: BrowserWindow | null = null
 
 const createWindow = (): void => {
-  const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
+  win = new BrowserWindow({
+    width: 1100,
+    height: 780,
     title: 'PunchIn',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -12,15 +34,32 @@ const createWindow = (): void => {
       nodeIntegration: false
     }
   })
-
   if (process.env.ELECTRON_RENDERER_URL) {
     void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   } else {
     void win.loadFile(join(__dirname, '../renderer/index.html'))
   }
+  win.on('closed', () => {
+    win = null
+  })
 }
 
 app.whenReady().then(() => {
+  ipcMain.handle('sources:list', () => backend.listSources())
+  ipcMain.handle('record:start', (_e, settings: Omit<CaptureSettings, 'outDir'>) => session.start(settings))
+  ipcMain.handle('record:stop', async () => {
+    const dir = session.activeDir
+    const meta = await session.stop()
+    return { dir, manifest: meta.manifest }
+  })
+  ipcMain.handle('recordings:list', () => listRecordings(recordingsRoot))
+  ipcMain.handle('recordings:recoverable', () => findRecoverableRecordings(recordingsRoot))
+  ipcMain.handle('recordings:markComplete', (_e, dir: string) => markRecordingComplete(dir))
+
+  globalShortcut.register(STOP_SHORTCUT, () => {
+    if (session.recording) win?.webContents.send('record:stop-shortcut')
+  })
+
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -29,4 +68,8 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
+})
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll()
 })

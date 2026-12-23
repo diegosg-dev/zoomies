@@ -4,12 +4,38 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>PunchIn</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      body { margin: 0; font: 14px/1.5 system-ui, sans-serif; background: #0f1115; color: #e6e8ee; }
+      #app { max-width: 880px; margin: 0 auto; padding: 28px 20px 60px; }
+      h1 { font-size: 22px; margin: 0 0 4px; }
+      h2 { font-size: 15px; margin: 28px 0 10px; color: #9aa3b2; text-transform: uppercase; letter-spacing: 0.06em; }
+      .sub { color: #9aa3b2; margin: 0 0 20px; }
+      .card { background: #171a21; border: 1px solid #262b36; border-radius: 12px; padding: 18px; }
+      label.row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+      select, button { font: inherit; }
+      select { background: #0f1115; color: #e6e8ee; border: 1px solid #262b36; border-radius: 8px; padding: 8px 10px; min-width: 320px; }
+      button { background: #2f6fed; color: white; border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer; }
+      button:disabled { background: #2a2f3a; color: #6b7280; cursor: default; }
+      button.secondary { background: #262b36; }
+      button.danger { background: #d64545; }
+      .banner { border-radius: 10px; padding: 12px 14px; margin: 14px 0; }
+      .banner.error { background: #3a1d1f; border: 1px solid #6e2f33; }
+      .banner.ok { background: #14301f; border: 1px solid #235c38; }
+      .countdown { font-size: 96px; font-weight: 700; text-align: center; padding: 40px 0; }
+      .rec { display: flex; align-items: center; gap: 12px; }
+      .dot { width: 12px; height: 12px; border-radius: 50%; background: #d64545; animation: pulse 1.2s infinite; }
+      @keyframes pulse { 50% { opacity: 0.35; } }
+      .mono { font-family: ui-monospace, monospace; font-size: 12px; color: #9aa3b2; word-break: break-all; }
+      ul { list-style: none; padding: 0; margin: 0; }
+      li { padding: 10px 0; border-bottom: 1px solid #262b36; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+      li:last-child { border-bottom: 0; }
+      .muted { color: #9aa3b2; }
+    </style>
   </head>
   <body>
-    <main id="app">
-      <h1>PunchIn</h1>
-      <p>Record your screen. Stop. Get a finished video.</p>
-    </main>
+    <main id="app"></main>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

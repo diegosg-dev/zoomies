@@ -95,6 +95,11 @@ export function scriptScene(spec: SceneSpec): ScriptedScene {
   events.push({ t: round3(D * 0.26), type: 'typing' })
   events.push({ t: round3(D * 0.8), type: 'typing' })
 
+  // keep every event inside the recording, even for very short durations
+  for (const e of events) {
+    if (e.t > D) e.t = D
+    if (e.t < 0) e.t = 0
+  }
   events.sort((a, b) => a.t - b.t)
   return { events, windows }
 }

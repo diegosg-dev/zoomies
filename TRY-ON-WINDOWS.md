@@ -1,22 +1,40 @@
 # Try on Windows
 
-Nothing here has been run on Windows yet. Live capture sits behind the small
-interface in `src/shared/capture/capture.ts`; only the fake (generated test
-recording) exists so far. PunchIn targets Windows 10/11 — this Linux machine
-has no screen, so all of the above was built and tested with made-up recordings.
+PunchIn targets Windows 10/11. This dev machine is Linux with no screen, so
+everything except live capture was built and tested here with made-up
+recordings. **Live Windows capture is not implemented yet** — the backend sits
+behind `src/shared/capture/capture.ts` and `src/main/windowsBackend.ts`
+currently fails loudly instead of recording anything fake. Nothing below has
+been run on Windows.
 
-Try these on a Windows 10/11 machine, in order:
+## To implement first (the Windows capture backend)
 
-1. `npm install && npm run dev`, choose a screen, press record, click around
-   for ~10 seconds, press the stop shortcut.
-   Expected: a recording folder appears containing `video.mp4` with NO mouse
-   cursor drawn in, `mic.wav`, `system.wav`, `events.json` (moves, clicks,
-   scrolls, window bounds on the video clock), `recording.json`, `project.json`.
-2. Clock check: click once at a known moment, then compare that click's time in
-   `events.json` with the video frame where the click lands.
-   Expected: they match within about 100 ms.
-3. Crash recovery: start a recording, kill the app, restart it.
-   Expected: the partial recording folder survives and can be opened/planned.
-4. Export a sample recording to MP4 (milestone 2 renderer).
-   Expected: smooth zoom on each click, enlarged cursor with click effect,
-   rounded-corner background, mic and system audio in sync.
+1. Source picker: `desktopCapturer.getSources({ types: ['screen', 'window'] })`
+   in the main process, exposed through `listSources()`.
+   Expected: the app's source dropdown lists real screens and windows.
+2. Screen/window video without the cursor: capture via `getDisplayMedia` (or
+   `desktopCapturer` + `chromeMediaSourceId`) with the cursor hidden, saved as
+   `video.mp4`. Mic via `getUserMedia({ audio: true })`, system loopback audio
+   via `getDisplayMedia({ audio: { mandatory: { chromeMediaSource: 'desktop' } } })`
+   where Windows allows it, webcam via `getUserMedia({ video: true })` — each to
+   its own file (`mic.wav`, `system.wav`, `webcam.mp4`).
+   Expected: a recording folder with cursorless video and separate audio files.
+3. Input events for `events.json`: global mouse move/click/scroll and window
+   bounds on the same clock as the video (needs a small native helper or
+   low-level hooks; Electron alone cannot see global input). Typing is recorded
+   only as "typing happened at t" — never which keys.
+   Expected: `events.json` validates and click times match video frames within
+   ~100 ms.
+
+## To try once the backend exists
+
+1. `npm install && npm run dev`, pick a screen, Record, click around ~10 s,
+   press Ctrl+Shift+X.
+   Expected: 3-2-1 countdown, recording indicator with elapsed time, stop via
+   button or shortcut; a complete recording folder appears in the list.
+2. Crash recovery: start a recording, kill the app, restart.
+   Expected: the partial recording shows under "Recover after a crash";
+   "Mark recovered" lists it as a normal recording.
+3. Export a recording to MP4 (renderer from milestone 2).
+   Expected: smooth zooms on clicks, enlarged cursor with click ripple,
+   rounded-corner background with shadow, mic+system audio in sync.

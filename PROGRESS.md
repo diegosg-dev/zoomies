@@ -57,3 +57,31 @@ Repo: this folder. Local only — commits go to `main`, no remote, no push.
 - Known problems: export renders ~3.4 fps at 720p (56 s for an 8 s clip) — the
   per-pixel JS loop is the bottleneck; milestone 10 is the speed milestone.
   Webcam overlay not rendered yet (milestone 8).
+
+## Run 1 (continued) — milestone 3
+
+- Desktop app flow: Electron main with typed IPC + preload bridge
+  (`src/shared/ipc.ts`), renderer record screen driven by a pure, tested state
+  machine (`src/shared/recorder/uiState.ts`): source picker, mic/system/webcam
+  toggles, 3-2-1 countdown, record, stop button + global shortcut
+  (Ctrl+Shift+X), error surface, recordings list.
+- Crash-safe session (`src/shared/recorder/session.ts`): `start` writes a
+  partial folder immediately (manifest `status: 'recording'`); `stop` clears
+  active state before finalizing; `findRecoverableRecordings` lists partials
+  after a crash; `markRecordingComplete` recovers them. Recording manifest now
+  carries `status`.
+- Capture backend interface (`src/shared/capture/capture.ts`): `listSources` +
+  `createRecorder`; fake backend (fake screen/window sources, partial-on-start,
+  generated recording on stop) drives the app on this headless machine and all
+  tests. Real Windows backend is a loud stub (`src/main/windowsBackend.ts`) —
+  see `TRY-ON-WINDOWS.md`, which now lists exactly what to implement and try.
+- Generator fix: scripted events are clamped into the recording duration (short
+  recordings no longer fail validation); generator respects mic/systemAudio off.
+- Checked: 52/52 tests pass (new: fake backend partial/complete cycle, session
+  start/stop/recovery/double-start guards, UI state machine incl. countdown and
+  error paths), typecheck clean, build clean (main/preload/renderer). The app
+  itself was not launched here (no display); the UI logic is covered by the
+  reducer tests and the session tests use the real fake backend end to end.
+- Known problems: live Windows capture unimplemented (by design, see
+  TRY-ON-WINDOWS.md); recovery marks a partial complete without verifying media
+  files exist; renderer UI not yet visually reviewed.

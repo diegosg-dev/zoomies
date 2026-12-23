@@ -15,6 +15,8 @@ export interface RecordingManifest {
   app: 'punchin'
   createdAt: string
   durationSec: number
+  /** 'recording' = capture in progress or crashed (recoverable); 'complete' = finished cleanly */
+  status?: 'recording' | 'complete'
   screen: ScreenSize & { scaleFactor: number }
   files: {
     video: string
