@@ -392,3 +392,26 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
 - Checked: 172/172 tests pass (5 new ChunkQueue tests; all pixel-exact
   renderer and integration tests still green after both changes), typecheck
   and build clean.
+
+## Run 3 (continued) — milestone 11, batch 1 of 20 (judge automatic results)
+
+- Added `scripts/judge-batch.ts`: generates varied recordings (seed, duration
+  3-8 s, screen 1024x640..1366x768), exports each at 0.5 scale / 10 fps and
+  extracts frames at every automatic zoom midpoint plus idle/end moments.
+- **Batch 1 judged (4 recordings, 13 frames inspected)**: j01 (4 s, 1 zoom —
+  short recordings compress clicks into one zoom as designed), j02 (6 s,
+  1366x768, 2 zooms), j03 (8 s, 3 zooms), j04 (5 s, 1024x640, 2 zooms). All
+  frames technically correct: zoom centered on the action with the enlarged
+  cursor and click glow, idle frames full screen, rounded corners + blurred
+  backdrop intact, no jitter or off-screen content visible. No visual defect
+  worth fixing in this batch.
+- **Worst finding of the batch was a real bug, now fixed** (commit c1d39a7):
+  exporting with outFps < inFps hung forever (decoder blocked on a full pipe,
+  close() deadlocked; 48-byte MP4). All earlier tests/benches used
+  outFps >= inFps so it was never exercised. Fixed in frameSource.close()
+  (destroy stream, kill, 5 s timeout race) + regression test.
+- Remaining for future runs: batches 2-5 (16 more recordings). Limitation
+  noted: the generator produces one scene structure per seed (positions
+  jitter only), so "varied" currently means seed/duration/screen — richer
+  scripted scenarios (typing-heavy, scroll-heavy, window-switching) would
+  make judging more meaningful.
