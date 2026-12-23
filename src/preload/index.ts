@@ -32,6 +32,7 @@ const api: PunchinApi = {
   onCaptionProgress: on('captions:progress'),
 
   exportVideo: call('export:start'),
+  prepareExport: call('export:prepare'),
   cancelExport: call('export:cancel'),
   revealInFolder: call('export:reveal'),
   playFile: call('export:play'),

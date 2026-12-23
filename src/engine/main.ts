@@ -1,4 +1,5 @@
-import type { EngineBridge, EngineMethods, RenderRequest, TrackRequest } from '../shared/engineApi'
+import type { EncoderFormat, EngineBridge, EngineMethods, RenderRequest, TrackRequest } from '../shared/engineApi'
+import { prepareEncoders } from './encoders'
 import { cancelRender, render } from './render'
 import { startTracks, stopTracks } from './tracks'
 
@@ -11,8 +12,9 @@ declare global {
 const methods: EngineMethods = {
   startTracks: (req) => startTracks(window.engine, req),
   stopTracks,
+  prepare: prepareEncoders,
   render: (req) => render(window.engine, req),
   cancelRender
 }
 
-window.engine.onCall((method, arg) => methods[method](arg as TrackRequest & RenderRequest))
+window.engine.onCall((method, arg) => methods[method](arg as TrackRequest & RenderRequest & EncoderFormat))

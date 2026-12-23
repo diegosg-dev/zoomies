@@ -1,44 +1,115 @@
 import {
-  ALL_FORMATS, CanvasSource, Input, Mp4OutputFormat, Output, StreamTarget, UrlSource, VideoSampleSink,
-  type StreamTargetChunk, type VideoSample
+  ALL_FORMATS, EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, Mp4OutputFormat, Output, StreamTarget, UrlSource,
+  VideoSampleSink, type InputVideoTrack, type StreamTargetChunk, type VideoSample
 } from 'mediabunny'
 import { makeTimelineMap } from '../shared/audio/silence'
 import type { EngineBridge, RenderRequest } from '../shared/engineApi'
 import { browserKit } from '../shared/render/browserKit'
 import { loadBackdrop } from '../shared/render/backdropImage'
 import { loadCaptionFont } from '../shared/render/captionFont'
-import { drawScene, type Picture } from '../shared/render/scene'
-import { planScene, sceneAt, videoBitrate } from '../shared/render/scenePlan'
+import { drawScene, type Picture, type SceneFrame } from '../shared/render/scene'
+import { planScene, sceneAt } from '../shared/render/scenePlan'
+import { KEY_SEC, planSegments } from '../shared/render/segments'
+import { closeEncoders, takeEncoders, type LaneEncoder } from './encoders'
+import { looksSame } from '../shared/render/unchanged'
 
 export const CANCELLED = 'Export cancelled'
 const PROGRESS_MS = 400
 /** width of the picture that shows how the export is coming along */
 const PEEK_WIDTH = 640
+/** frames an encoder may have waiting; more only costs memory */
+const QUEUE = 4
+/** a picture that does not change is repeated after this time */
+const LONGEST_SEC = 0.5
 let cancelled = false
 
 export async function cancelRender(): Promise<void> {
   cancelled = true
 }
 
-interface Track {
+interface Source {
+  track: InputVideoTrack
   width: number
   height: number
-  frames: AsyncGenerator<VideoSample | null>
+  /** decode on the graphics card; Chromium would decode small videos on the processor, and then has to move every picture over */
+  hardware: boolean
   dispose(): void
 }
 
-async function openTrack(url: string, times: Iterable<number>): Promise<Track> {
+async function openSource(url: string, software: boolean): Promise<Source> {
   const input = new Input({ formats: ALL_FORMATS, source: new UrlSource(url) })
   const track = await input.getPrimaryVideoTrack()
   if (!track) {
     input.dispose()
     throw new Error('the recorded video contains no picture')
   }
+  const config = await track.getDecoderConfig()
+  const hardware = !software && config !== null &&
+    ((await VideoDecoder.isConfigSupported({ ...config, hardwareAcceleration: 'prefer-hardware' }).catch(() => null))?.supported ?? false)
+  return { track, width: await track.getDisplayWidth(), height: await track.getDisplayHeight(), hardware, dispose: () => input.dispose() }
+}
+
+/** Where the recording has complete pictures, which is where decoding can start. */
+async function keyTimes(track: InputVideoTrack): Promise<number[]> {
+  const sink = new EncodedPacketSink(track)
+  const times: number[] = []
+  for (let p = await sink.getFirstPacket({ metadataOnly: true }); p; p = await sink.getNextKeyPacket(p, { metadataOnly: true })) times.push(p.timestamp)
+  return times
+}
+
+/**
+ * The picture of a track at one moment after another. Holds on to the last one,
+ * for when a track ends before the recording. Using a video frame means
+ * converting its colors every time, so one that is needed again is kept as a
+ * canvas; the camera always is, because its rounded shape is drawn faster from one.
+ */
+function follow(source: Source, times: Iterable<number>, keepAll = false) {
+  const frames = new VideoSampleSink(source.track, source.hardware ? { hardwareAcceleration: 'prefer-hardware' } : {}).samplesAtTimestamps(times)
+  let shown: VideoSample | null = null
+  let still: { canvas: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D; of: number | null } | null = null
+  /** moment of the picture that was drawn last */
+  let drawn: number | null = null
+  const kept = (): OffscreenCanvas | null => {
+    if (!shown) return null
+    if (!still) {
+      const canvas = new OffscreenCanvas(source.width, source.height)
+      const ctx = canvas.getContext('2d', { alpha: false })
+      if (!ctx) throw new Error('canvas is not available')
+      still = { canvas, ctx, of: null }
+    }
+    if (still.of !== shown.timestamp) {
+      shown.draw(still.ctx, 0, 0, source.width, source.height)
+      still.of = shown.timestamp
+    }
+    return still.canvas
+  }
+  const picture: Picture = {
+    width: source.width,
+    height: source.height,
+    ...(keepAll ? { image: kept } : {}),
+    draw: (c, ...rect) => {
+      if (!shown) return
+      if (keepAll || drawn === shown.timestamp) c.drawImage(kept()!, ...rect)
+      else shown.draw(c, ...rect)
+      drawn = shown.timestamp
+    }
+  }
   return {
-    width: await track.getDisplayWidth(),
-    height: await track.getDisplayHeight(),
-    frames: new VideoSampleSink(track).samplesAtTimestamps(times),
-    dispose: () => input.dispose()
+    picture,
+    async next(): Promise<void> {
+      const { value } = await frames.next()
+      if (!value) return
+      shown?.close()
+      shown = value
+    },
+    ready: () => shown !== null,
+    /** which recorded picture this is */
+    timestamp: () => shown?.timestamp ?? null,
+    async close(): Promise<void> {
+      shown?.close()
+      shown = null
+      await frames.return(undefined).catch(() => undefined)
+    }
   }
 }
 
@@ -47,6 +118,13 @@ async function openTrack(url: string, times: Iterable<number>): Promise<Track> {
  * encoding all stay inside Chromium and therefore on the graphics card where
  * there is one; no uncompressed frame ever leaves this process. The main
  * process adds the sound afterwards.
+ *
+ * One encoder in Chromium uses only a small part of what a graphics card can
+ * do. So the video is split into parts of a few seconds, several "lanes" each
+ * make every n-th part, and the parts are written in their order.
+ *
+ * A picture that looks like the one before is not drawn or encoded again: the
+ * earlier one is simply shown for longer.
  */
 export async function render(bridge: EngineBridge, req: RenderRequest): Promise<{ frames: number }> {
   cancelled = false
@@ -56,25 +134,34 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
   const timeline = req.cuts.length > 0 ? makeTimelineMap(req.cuts, duration) : null
   const total = Math.max(1, Math.round((timeline?.durationNew ?? duration) * fps))
   const sourceTime = (j: number): number => (timeline ? timeline.toOld(j / fps) : j / fps)
-  function* times(offset: number): Generator<number> {
-    // aim at the middle of the frame, so rounding cannot select the one before
-    for (let j = 0; j < total; j++) yield Math.max(0, sourceTime(j) - offset + 0.25 / fps)
-  }
+  // aim at the middle of the frame, so rounding cannot select the one before
+  const aim = (j: number): number => sourceTime(j) + 0.25 / fps
 
   const showWebcam = media.webcam !== null && (meta.project.webcamBubble?.enabled ?? true)
-  const opened: Track[] = []
+  const opened: Source[] = []
+  let encoders: LaneEncoder[] = []
   let output: Output | null = null
+  /** the first thing that went wrong stops every lane */
+  let failed: Error | null = null
+  const check = (): void => {
+    if (cancelled) throw new Error(CANCELLED)
+    if (failed) throw failed
+  }
   try {
-    const screen = await openTrack(media.video, times(0))
+    const screen = await openSource(media.video, req.software)
     opened.push(screen)
-    const webcam = showWebcam ? await openTrack(media.webcam!, times(meta.manifest.webcamOffsetSec ?? 0)) : null
+    const webcam = showWebcam ? await openSource(media.webcam!, req.software) : null
     if (webcam) opened.push(webcam)
+    const segments = planSegments(total, fps, await keyTimes(screen.track), aim)
+    encoders = await takeEncoders({ ...out, fps, software: req.software })
+    check()
+    const lanes = Math.min(segments.length, encoders.length)
 
     const plan = planScene(meta, { out, aspect: req.aspect, webcam })
-    const canvas = new OffscreenCanvas(out.width, out.height)
-    const ctx = canvas.getContext('2d', { alpha: false })
-    if (!ctx) throw new Error('canvas is not available')
-    const kit = browserKit()
+    const { folder } = media
+    const image = meta.project.background.image
+    const backdrop = image && meta.project.background.backdrop === 'image' ? await loadBackdrop(folder, image) : null
+    const kit = browserKit() // drawing one frame is never interrupted, so all lanes can share its helper canvases
 
     output = new Output({
       format: new Mp4OutputFormat({ fastStart: false }),
@@ -83,52 +170,62 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
         { chunked: true, chunkSize: 4 * 1024 * 1024 }
       )
     })
-    const encoder = new CanvasSource(canvas, {
-      codec: 'avc',
-      bitrate: videoBitrate(out.width, out.height, fps),
-      keyFrameInterval: 2,
-      hardwareAcceleration: req.software ? 'prefer-software' : 'no-preference'
-    })
-    output.addVideoTrack(encoder, { frameRate: fps })
+    const video = new EncodedVideoPacketSource('avc')
+    output.addVideoTrack(video, { frameRate: fps })
     await output.start()
 
-    // Keeps the current picture in a canvas. Converting a video frame's colors is
-    // the slowest step without a graphics card, so it happens once per recorded
-    // frame, however often that frame is drawn. It also holds on to the last
-    // picture, for when a track ends before the recording.
-    const follow = (track: Track) => {
-      const still = new OffscreenCanvas(track.width, track.height)
-      const stillCtx = still.getContext('2d', { alpha: false })
-      if (!stillCtx) throw new Error('canvas is not available')
-      let shown: number | null = null
-      const picture: Picture = {
-        width: track.width,
-        height: track.height,
-        draw: (c, ...rect) => c.drawImage(still, ...rect)
-      }
-      return {
-        picture,
-        async next(): Promise<void> {
-          const { value } = await track.frames.next()
-          if (!value) return
-          if (value.timestamp !== shown) value.draw(stillCtx, 0, 0, track.width, track.height)
-          shown = value.timestamp
-          value.close()
-        },
-        ready: () => shown !== null
+    // ---------- finished parts, written in order ----------
+    interface Part {
+      packets: EncodedPacket[]
+      written: number
+      /** how many pictures the part has, once that is known */
+      size: number | null
+    }
+    const parts = segments.map((): Part => ({ packets: [], written: 0, size: null }))
+    let writing = 0
+    let wake: Array<() => void> = []
+    const header: EncodedVideoChunkMetadata = { decoderConfig: encoders[0]!.header! }
+    let queue = Promise.resolve()
+    const flushParts = async (): Promise<void> => {
+      while (writing < segments.length) {
+        const part = parts[writing]!
+        for (let p = part.packets.shift(); p; p = part.packets.shift()) {
+          await video.add(p, header)
+          part.written++
+        }
+        if (part.written !== part.size) return
+        writing++
+        wake.forEach((w) => w())
+        wake = []
       }
     }
-    const screenFrames = follow(screen)
-    const webcamFrames = webcam ? follow(webcam) : null
-    const { folder } = media
-    const image = meta.project.background.image
-    const backdrop = image && meta.project.background.backdrop === 'image' ? await loadBackdrop(folder, image) : null
+    let stop!: (e: Error) => void
+    const broken = new Promise<never>((_, reject) => (stop = reject))
+    broken.catch(() => undefined)
+    const fail = (e: unknown): void => {
+      failed ??= e instanceof Error ? e : new Error(String(e))
+      stop(failed)
+      wake.forEach((w) => w())
+      wake = []
+    }
+
+    // ---------- how it is coming along ----------
     const peek = new OffscreenCanvas(PEEK_WIDTH, Math.max(2, Math.round((PEEK_WIDTH * out.height) / out.width)))
     const peekCtx = peek.getContext('2d', { alpha: false })
     let peeking = false
-    const report = (done: number): void => {
-      bridge.progress(done, total)
-      if (peeking || !peekCtx) return
+    let done = 0
+    let reported = -Infinity
+    let peeked = -Infinity
+    const report = (canvas: OffscreenCanvas, showing: boolean): void => {
+      done++
+      const now = performance.now()
+      if (now - reported > PROGRESS_MS || done === total) {
+        reported = now
+        bridge.progress(done, total)
+      }
+      // the picture follows the part that is written next, or it would jump back and forth
+      if (!showing || peeking || !peekCtx || now - peeked < PROGRESS_MS) return
+      peeked = now
       peeking = true
       peekCtx.drawImage(canvas, 0, 0, peek.width, peek.height)
       // made on the side: the export never waits for it
@@ -138,28 +235,88 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
         .catch(() => undefined)
         .finally(() => (peeking = false))
     }
-    let reported = -Infinity
-    for (let j = 0; j < total; j++) {
-      if (cancelled) throw new Error(CANCELLED)
-      await Promise.all([screenFrames.next(), webcamFrames?.next()])
-      const face = webcamFrames?.ready() ? webcamFrames.picture : null
-      drawScene(ctx, kit, sceneAt(plan, sourceTime(j), screenFrames.picture, face, backdrop))
-      await encoder.add(j / fps, 1 / fps) // waits when the encoder falls behind
-      const now = performance.now()
-      if (now - reported > PROGRESS_MS || j === total - 1) {
-        reported = now
-        report(j + 1)
+
+    // finished parts wait in memory until it is their turn
+    const ahead = 3 * lanes
+    const keyEvery = Math.round(KEY_SEC * fps)
+    // some players and editing programs dislike pictures that stay for long
+    const longest = Math.round(LONGEST_SEC * fps)
+    const lane = async (first: number): Promise<void> => {
+      const mine = segments.map((s, i) => ({ ...s, i })).filter(({ i }) => i % lanes === first)
+      function* times(offset: number): Generator<number> {
+        for (const s of mine) for (let j = s.start; j < s.end; j++) yield Math.max(0, aim(j) - offset)
+      }
+      const canvas = new OffscreenCanvas(out.width, out.height)
+      const ctx = canvas.getContext('2d', { alpha: false })
+      if (!ctx) throw new Error('canvas is not available')
+      const partOf = (j: number): number => mine.find((s) => j < s.end)!.i
+      const { encoder } = encoders[first]!
+      encoders[first]!.onError = fail
+      encoders[first]!.onOutput = (chunk) => {
+        parts[partOf(Math.round((chunk.timestamp * fps) / 1e6))]!.packets.push(EncodedPacket.fromEncodedChunk(chunk))
+        queue = queue.then(flushParts).catch(fail)
+      }
+      const screenFrames = follow(screen, times(0))
+      const webcamFrames = webcam ? follow(webcam, times(meta.manifest.webcamOffsetSec ?? 0), true) : null
+      try {
+        for (const s of mine) {
+          if (s.i >= writing + ahead) {
+            await encoder.flush() // it may be holding back frames that others wait for
+            while (s.i >= writing + ahead) {
+              check()
+              await new Promise<void>((r) => wake.push(r))
+            }
+          }
+          let last: { scene: SceneFrame; screen: number | null; webcam: number | null; j: number } | null = null
+          let size = 0
+          let key = -Infinity
+          for (let j = s.start; j < s.end; j++) {
+            check()
+            await Promise.all([screenFrames.next(), webcamFrames?.next()])
+            const face = webcamFrames?.ready() ? webcamFrames.picture : null
+            const scene = sceneAt(plan, sourceTime(j), screenFrames.picture, face, backdrop)
+            const now = { scene, screen: screenFrames.timestamp(), webcam: webcamFrames?.timestamp() ?? null, j }
+            // the very last picture is always there, so that the video has its full length
+            const repeats = last !== null && j < total - 1 && j - last.j < longest &&
+              last.screen === now.screen && last.webcam === now.webcam && looksSame(last.scene, scene)
+            if (repeats) {
+              report(canvas, s.i === writing)
+              continue
+            }
+            last = now
+            size++
+            const isKey = j - key >= keyEvery
+            if (isKey) key = j
+            drawScene(ctx, kit, scene)
+            const frame = new VideoFrame(canvas, { timestamp: Math.round((j * 1e6) / fps), duration: Math.round(1e6 / fps), alpha: 'discard' })
+            encoder.encode(frame, { keyFrame: isKey })
+            frame.close()
+            while (encoder.encodeQueueSize >= QUEUE) {
+              check()
+              await new Promise((r) => encoder.addEventListener('dequeue', r, { once: true }))
+            }
+            report(canvas, s.i === writing)
+          }
+          parts[s.i]!.size = size
+          queue = queue.then(flushParts).catch(fail)
+        }
+        await encoder.flush()
+      } finally {
+        await Promise.all([screenFrames.close(), webcamFrames?.close()])
       }
     }
+    // an encoder that breaks down stops answering, so its lane would wait forever
+    await Promise.race([Promise.all(Array.from({ length: lanes }, (_, i) => lane(i).catch(fail))), broken])
+    await queue
+    check()
+    if (writing !== segments.length) throw new Error('the encoder did not return every picture')
     await output.finalize()
     return { frames: total }
   } catch (e) {
     if (output && output.state !== 'finalized') await output.cancel().catch(() => undefined)
-    throw e
+    throw cancelled ? new Error(CANCELLED) : (failed ?? e)
   } finally {
-    for (const t of opened) {
-      await t.frames.return(undefined).catch(() => undefined)
-      t.dispose()
-    }
+    closeEncoders(encoders)
+    for (const s of opened) s.dispose()
   }
 }

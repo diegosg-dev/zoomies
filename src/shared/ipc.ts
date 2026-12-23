@@ -123,6 +123,8 @@ export interface PunchinApi {
   onCaptionProgress(cb: (p: CaptionProgress) => void): void
 
   exportVideo(dir: string, options: ExportOptions): Promise<ExportResult>
+  /** the export window is open: get ready, so that the export starts at once */
+  prepareExport(dir: string, options: ExportOptions): Promise<void>
   cancelExport(): Promise<void>
   revealInFolder(path: string): Promise<void>
   playFile(path: string): Promise<void>

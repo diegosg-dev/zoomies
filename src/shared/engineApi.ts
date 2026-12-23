@@ -32,10 +32,19 @@ export interface RenderRequest {
   software: boolean
 }
 
+export interface EncoderFormat {
+  width: number
+  height: number
+  fps: number
+  software: boolean
+}
+
 export interface EngineMethods {
   /** returns the wall clock at which each track started */
   startTracks(req: TrackRequest): Promise<StartedTracks>
   stopTracks(): Promise<void>
+  /** start encoders for an export that will probably come */
+  prepare(format: EncoderFormat): Promise<void>
   render(req: RenderRequest): Promise<{ frames: number }>
   cancelRender(): Promise<void>
 }

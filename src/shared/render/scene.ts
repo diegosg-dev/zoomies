@@ -18,6 +18,8 @@ export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export interface Picture {
   width: number
   height: number
+  /** the picture as a canvas, if it is one: shapes can be filled with that directly */
+  image?: () => CanvasImageSource | null
   draw(ctx: Ctx2D, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void
 }
 
@@ -30,6 +32,7 @@ export interface Layer {
 export class SceneKit {
   private back: { key: string; layer: Layer } | null = null
   private scratch = new Map<string, Layer>()
+  private kept = new Map<string, Layer>()
 
   constructor(readonly createLayer: (w: number, h: number) => Layer) {}
 
@@ -41,6 +44,18 @@ export class SceneKit {
       this.back = { key, layer }
     }
     return this.back.layer
+  }
+
+  /** a small picture that is painted once; only the latest few are kept */
+  keptLayer(key: string, w: number, h: number, paint: (ctx: Ctx2D) => void): Layer {
+    let layer = this.kept.get(key)
+    if (!layer) {
+      layer = this.createLayer(w, h)
+      paint(layer.ctx)
+      this.kept.set(key, layer)
+      if (this.kept.size > 24) this.kept.delete(this.kept.keys().next().value!)
+    }
+    return layer
   }
 
   /** small scratch canvas, reused between frames */
@@ -199,25 +214,35 @@ function fillBackground(ctx: Ctx2D, W: number, H: number, f: SceneFrame): void {
   ctx.fillRect(0, 0, W, H)
 }
 
-/** Everything behind the video. Apart from a blurred frame it never changes, so it is painted once. */
-function drawBehind(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect, radius: number): void {
+/**
+ * What surrounds the video: background and shadow. Apart from a blurred frame
+ * it never changes, so it is painted once, with a hole where the video goes, and
+ * laid over it. That also rounds the corners of the video; clipping every frame
+ * to a rounded shape looks the same and takes much longer.
+ */
+function surroundings(kit: SceneKit, f: SceneFrame, c: Rect, radius: number): Layer {
   const { style, uiScale: k } = f
   const { width: W, height: H } = f.out
   const blur = style.shadowBlurPx * k
   const offY = style.shadowOffsetYPx * k
   const moving = style.backdrop === 'blur'
-  const key = [W, H, c.x, c.y, c.w, c.h, radius, blur, offY, style.shadowAlpha, css(style.shadowColor), style.backdrop, style.wallpaper, f.backdropImage?.key, css(style.background)].join()
-  const layer = kit.backLayer(key, W, H, (s) => {
+  const key = [moving, W, H, c.x, c.y, c.w, c.h, radius, blur, offY, style.shadowAlpha, css(style.shadowColor), style.backdrop, style.wallpaper, f.backdropImage?.key, css(style.background)].join()
+  return kit.backLayer(key, W, H, (s) => {
     if (!moving) fillBackground(s, W, H, f)
-    if (style.shadowAlpha <= 0) return
-    if (blur > 0) s.filter = `blur(${blur}px)`
-    s.fillStyle = css(style.shadowColor, style.shadowAlpha)
-    roundRect(s, c.x, c.y + offY, c.w, c.h, radius)
+    if (style.shadowAlpha > 0) {
+      if (blur > 0) s.filter = `blur(${blur}px)`
+      s.fillStyle = css(style.shadowColor, style.shadowAlpha)
+      roundRect(s, c.x, c.y + offY, c.w, c.h, radius)
+      s.fill()
+      s.filter = 'none'
+    }
+    if (moving) return // laid under the video, see drawScene
+    s.globalCompositeOperation = 'destination-out'
+    s.fillStyle = 'rgb(0, 0, 0)'
+    roundRect(s, c.x, c.y, c.w, c.h, radius)
     s.fill()
-    s.filter = 'none'
+    s.globalCompositeOperation = 'source-over'
   })
-  if (moving) drawBlurredFrame(ctx, kit, f)
-  ctx.drawImage(layer.image, 0, 0)
 }
 
 function drawClicks(ctx: Ctx2D, f: SceneFrame, toX: (x: number) => number, toY: (y: number) => number, k: number): void {
@@ -241,7 +266,30 @@ function drawClicks(ctx: Ctx2D, f: SceneFrame, toX: (x: number) => number, toY: 
   }
 }
 
-function drawWebcam(ctx: Ctx2D, f: SceneFrame, c: Rect): void {
+/** The bubble grows and shrinks all the time; its shadow is painted for steps of this many pixels and stretched. */
+const SHADOW_STEP = 16
+
+function drawWebcamShadow(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, x: number, y: number, w: number, h: number, radius: number): void {
+  const { style, uiScale: k } = f
+  const alpha = 0.64 * style.shadowAlpha
+  if (alpha <= 0) return
+  const sw = Math.max(SHADOW_STEP, Math.round(w / SHADOW_STEP) * SHADOW_STEP)
+  const sh = Math.max(SHADOW_STEP, Math.round((sw * h) / w))
+  const room = Math.ceil(36 * k)
+  const round = style.webcamCircle ? Math.min(sw, sh) / 2 : radius
+  const layer = kit.keptLayer(['webcam shadow', sw, sh, round, k, alpha].join(), sw + 2 * room, sh + 2 * room, (s) => {
+    s.filter = `blur(${9 * k}px)`
+    s.fillStyle = `rgba(0, 0, 0, ${alpha})`
+    roundRect(s, room, room, sw, sh, round)
+    s.fill()
+    s.filter = 'none'
+  })
+  const rx = (room * w) / sw
+  const ry = (room * h) / sh
+  ctx.drawImage(layer.image, x - rx, y - ry + 6 * k, w + 2 * rx, h + 2 * ry)
+}
+
+function drawWebcam(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
   if (!f.webcam) return
   const { picture, rect } = f.webcam
   if (rect.w <= 0 || rect.h <= 0 || picture.width === 0 || picture.height === 0) return
@@ -251,25 +299,30 @@ function drawWebcam(ctx: Ctx2D, f: SceneFrame, c: Rect): void {
   const w = rect.w * c.w
   const h = rect.h * c.h
   const radius = style.webcamCircle ? Math.min(w, h) / 2 : style.webcamCornerRadiusPx * k
+  drawWebcamShadow(ctx, kit, f, x, y, w, h, radius) // lifts it off the picture behind
   ctx.save()
-  // lift it off the picture behind
-  ctx.shadowColor = `rgba(0, 0, 0, ${0.64 * style.shadowAlpha})`
-  ctx.shadowBlur = 18 * k
-  ctx.shadowOffsetY = 6 * k
-  ctx.fillStyle = 'rgb(0, 0, 0)'
-  roundRect(ctx, x + 1, y + 1, w - 2, h - 2, radius)
-  ctx.fill()
-  ctx.restore()
-  ctx.save()
-  roundRect(ctx, x, y, w, h, radius)
-  ctx.clip()
   ctx.imageSmoothingEnabled = true
-  ctx.imageSmoothingQuality = 'medium'
+  // 'medium' first makes a row of smaller copies, which only pays when shrinking a lot
+  ctx.imageSmoothingQuality = h / Math.min(picture.height, (picture.width * h) / w) < 0.5 ? 'medium' : 'low'
   if (style.webcamMirror) {
     ctx.translate(2 * x + w, 0)
     ctx.scale(-1, 1)
   }
-  drawCover(ctx, picture, x, y, w, h)
+  const image = picture.image?.()
+  const fill = image ? ctx.createPattern(image, 'no-repeat') : null
+  if (fill) {
+    // same result as below without a clip, which costs more than all the rest
+    const scale = Math.max(w / picture.width, h / picture.height)
+    ctx.translate(x + (w - picture.width * scale) / 2, y + (h - picture.height * scale) / 2)
+    ctx.scale(scale, scale)
+    ctx.fillStyle = fill
+    roundRect(ctx, (picture.width - w / scale) / 2, (picture.height - h / scale) / 2, w / scale, h / scale, radius / scale)
+    ctx.fill()
+  } else {
+    roundRect(ctx, x, y, w, h, radius)
+    ctx.clip()
+    drawCover(ctx, picture, x, y, w, h)
+  }
   ctx.restore()
   const b = style.webcamBorderPx * k
   if (b > 0) {
@@ -337,14 +390,18 @@ export function drawScene(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
   const radius = style.cornerRadiusPx * k
   const padded = c.w < f.out.width || c.h < f.out.height
 
-  ctx.save()
-  if (padded || radius > 0) {
-    drawBehind(ctx, kit, f, c, radius)
-  }
+  const around = padded || radius > 0 ? surroundings(kit, f, c, radius) : null
+  // a blurred copy of the video changes all the time and has to be under it
+  const under = around !== null && style.backdrop === 'blur'
 
   ctx.save()
-  roundRect(ctx, c.x, c.y, c.w, c.h, radius)
-  ctx.clip()
+  ctx.save()
+  if (under) {
+    drawBlurredFrame(ctx, kit, f)
+    ctx.drawImage(around.image, 0, 0)
+    roundRect(ctx, c.x, c.y, c.w, c.h, radius)
+    ctx.clip()
+  }
   const px = picture.width / f.screen.width
   const py = picture.height / f.screen.height
   ctx.imageSmoothingEnabled = true
@@ -362,8 +419,9 @@ export function drawScene(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
     drawCursor(ctx, f.cursor, toX(f.cursor.x), toY(f.cursor.y), style.cursorScalePx * k * grow, f.t)
   }
   ctx.restore()
+  if (around && !under) ctx.drawImage(around.image, 0, 0)
 
-  drawWebcam(ctx, f, c)
+  drawWebcam(ctx, kit, f, c)
   drawCaption(ctx, f, c)
   ctx.restore()
 }

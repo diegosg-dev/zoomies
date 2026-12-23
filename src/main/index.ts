@@ -9,7 +9,7 @@ import { captionsDownloadBytes, makeCaptions } from './captions'
 import { createCaptureBackend, displayOf, sourcePicture } from './capture/backend'
 import { captureEncoder } from './capture/screenRecorder'
 import { EngineClient } from './engineClient'
-import { cutsOf, exportVideo } from './exporter'
+import { cutsOf, exportFormat, exportVideo } from './exporter'
 import { adoptBackground, IMAGE_TYPES, library, makePoster, savePoster, writeProject } from './library'
 import { mediaFolderUrl, mediaUrlFor, registerMediaScheme, serveMedia } from './media'
 import { Countdown, Hud, OWN_WINDOWS } from './overlays'
@@ -250,6 +250,12 @@ app.whenReady().then(() => {
       exporting = false
       win?.setProgressBar(-1)
     }
+  })
+  ipcMain.handle('export:prepare', async (_e, dir: string, options: ExportOptions) => {
+    // encoders would take computing power away from a recording
+    if (exporting || session.recording) return
+    const { meta } = await recordingAt(dir)
+    await engine.prepare({ ...exportFormat(meta, options), software: false })
   })
   ipcMain.handle('export:cancel', () => engine.cancelRender())
   ipcMain.handle('export:reveal', (_e, path: string) => shell.showItemInFolder(exportedFile(path)))

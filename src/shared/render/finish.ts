@@ -23,15 +23,20 @@ export async function planCuts(ffmpeg: string, recordingDir: string, meta: Recor
   })
 }
 
-export interface FinishOptions {
+export interface SoundOptions {
   ffmpeg: string
   recordingDir: string
   meta: RecordingMeta
+  timeline: TimelineMap | null
+}
+
+export interface FinishOptions extends SoundOptions {
   /** the encoded picture, without sound */
   videoPath: string
   outPath: string
-  timeline: TimelineMap | null
   captions: boolean
+  /** the finished soundtrack if it was made ahead; null = the video has none */
+  sound?: string | null
 }
 
 /** Resolves when the process ends well, rejects with what it printed otherwise. */
@@ -44,6 +49,65 @@ function finished(proc: ChildProcess, what: string): Promise<void> {
   })
 }
 
+const lengthOf = (o: SoundOptions): string => (o.timeline ? o.timeline.durationNew : o.meta.manifest.durationSec).toFixed(3)
+
+/**
+ * Make the soundtrack: mix all tracks, cut what is left out, encode. It does
+ * not need the picture, so the app does it while the picture is being made.
+ * Resolves with the file, or null if the recording has no sound.
+ */
+export async function makeSound(o: SoundOptions, outPath: string, signal?: AbortSignal): Promise<string | null> {
+  const { files, durationSec } = o.meta.manifest
+  const { audio } = o.meta.project
+  const tracks = [
+    { file: files.micAudio, gain: audio?.mic ?? 1 },
+    { file: files.systemAudio, gain: audio?.system ?? 1 }
+  ].flatMap(({ file, gain }) => (file && existsSync(join(o.recordingDir, file)) ? [{ path: join(o.recordingDir, file), gain }] : []))
+  if (tracks.length === 0) return null
+  signal?.throwIfAborted()
+  const mixer = spawn(
+    o.ffmpeg,
+    ['-hide_banner', '-loglevel', 'error', ...tracks.flatMap((t) => ['-i', t.path]),
+      '-filter_complex', audioMixGraph(tracks.length, durationSec, tracks.map((t) => t.gain)), '-map', '[aout]', '-f', 's16le', 'pipe:1'],
+    { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
+  )
+  const encoder = spawn(
+    o.ffmpeg,
+    ['-y', '-hide_banner', '-loglevel', 'error', '-f', 's16le', '-ar', String(MIX_RATE), '-ac', '2', '-i', 'pipe:0',
+      '-c:a', 'aac', '-b:a', '192k', '-t', lengthOf(o), outPath],
+    { windowsHide: true }
+  )
+  const stop = (): void => {
+    mixer.kill()
+    encoder.kill()
+  }
+  signal?.addEventListener('abort', stop, { once: true })
+  const cutter = new PcmCutter(o.timeline)
+  const mixed = finished(mixer, 'mixing the sound')
+  const saved = finished(encoder, 'saving the sound')
+  const feed = pipeline(
+    mixer.stdout,
+    new Transform({ transform: (chunk: Buffer, _enc, done) => done(null, cutter.push(chunk)) }),
+    encoder.stdin
+  ).catch((e: NodeJS.ErrnoException) => {
+    // the encoder stops reading once the sound is long enough; anything that
+    // really went wrong is reported by the processes themselves
+    if (e.code !== 'EPIPE' && e.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw e
+  })
+  try {
+    await Promise.all([saved, feed])
+    // killed by the closed pipe when the encoder had enough: not a failure
+    await mixed.catch((e: Error) => {
+      if (mixer.exitCode !== null && !/pipe/i.test(e.message)) throw e
+    })
+    return outPath
+  } finally {
+    signal?.removeEventListener('abort', stop)
+    stop()
+    await Promise.allSettled([mixed, saved])
+  }
+}
+
 /**
  * Add the soundtrack to a finished picture and write the captions file. The
  * video appears under its final name only once it is complete, so a crash or a
@@ -51,61 +115,17 @@ function finished(proc: ChildProcess, what: string): Promise<void> {
  */
 export async function finishExport(o: FinishOptions): Promise<{ srtPath: string | null }> {
   const { meta } = o
-  const duration = meta.manifest.durationSec
-  const { files } = meta.manifest
-  const tracks = [
-    { file: files.micAudio, gain: meta.project.audio?.mic ?? 1 },
-    { file: files.systemAudio, gain: meta.project.audio?.system ?? 1 }
-  ].flatMap(({ file, gain }) => (file && existsSync(join(o.recordingDir, file)) ? [{ path: join(o.recordingDir, file), gain }] : []))
-  const audio = tracks.map((t) => t.path)
   const partial = `${o.outPath}.partial.mp4`
-  const length = (o.timeline ? o.timeline.durationNew : duration).toFixed(3)
-  const base = ['-y', '-hide_banner', '-loglevel', 'error', '-i', o.videoPath]
-  const tail = ['-c:v', 'copy', '-t', length, '-movflags', '+faststart', partial]
+  const ownSound = `${o.videoPath}.sound.m4a`
   try {
-    if (audio.length === 0) {
-      await finished(spawn(o.ffmpeg, [...base, '-map', '0:v', ...tail], { windowsHide: true }), 'saving the video')
-    } else {
-      // mix all tracks -> cut the silences -> encode next to the finished picture
-      const mixer = spawn(
-        o.ffmpeg,
-        ['-hide_banner', '-loglevel', 'error', ...audio.flatMap((p) => ['-i', p]),
-          '-filter_complex', audioMixGraph(audio.length, duration, tracks.map((t) => t.gain)), '-map', '[aout]', '-f', 's16le', 'pipe:1'],
-        { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
-      )
-      const muxer = spawn(
-        o.ffmpeg,
-        [...base, '-f', 's16le', '-ar', String(MIX_RATE), '-ac', '2', '-i', 'pipe:0',
-          '-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '192k', ...tail],
-        { windowsHide: true }
-      )
-      const cutter = new PcmCutter(o.timeline)
-      const mixed = finished(mixer, 'mixing the sound')
-      const saved = finished(muxer, 'saving the video')
-      const feed = pipeline(
-        mixer.stdout,
-        new Transform({ transform: (chunk: Buffer, _enc, done) => done(null, cutter.push(chunk)) }),
-        muxer.stdin
-      ).catch((e: NodeJS.ErrnoException) => {
-        // the muxer stops reading once the video is complete; anything that
-        // really went wrong is reported by the processes themselves
-        if (e.code !== 'EPIPE' && e.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw e
-      })
-      try {
-        await Promise.all([saved, feed])
-        // killed by the closed pipe when the muxer had enough: not a failure
-        await mixed.catch((e: Error) => {
-          if (mixer.exitCode !== null && !/pipe/i.test(e.message)) throw e
-        })
-      } finally {
-        mixer.kill()
-        muxer.kill()
-        await Promise.allSettled([mixed, saved])
-      }
-    }
+    const sound = o.sound === undefined ? await makeSound(o, ownSound) : o.sound
+    await finished(spawn(o.ffmpeg, [
+      '-y', '-hide_banner', '-loglevel', 'error', '-i', o.videoPath, ...(sound ? ['-i', sound, '-map', '0:v', '-map', '1:a'] : ['-map', '0:v']),
+      '-c', 'copy', '-t', lengthOf(o), '-movflags', '+faststart', partial
+    ], { windowsHide: true }), 'saving the video')
     await rename(partial, o.outPath)
   } finally {
-    await rm(partial, { force: true })
+    await Promise.all([rm(partial, { force: true }), rm(ownSound, { force: true })])
   }
 
   if (!o.captions) return { srtPath: null }

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { CaptureMarks } from '../capture/capture'
 import { addCut } from '../edit/cuts'
+import { REPEAT_SEC } from '../capture/screenArgs'
 import { probeMediaInfo } from '../ffmpeg'
 import { RECORDING_FILES, readRecordingMeta, writeRecordingMeta, type RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
@@ -148,7 +149,10 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
     throw new Error('The screen video of this recording cannot be read.')
   }
   const wanted = info.endAtMs ? (info.endAtMs - info.startedAtMs) / 1000 : Infinity
-  const durationSec = Math.round(Math.min(probe.durationSec, Math.max(0.5, wanted)) * 1000) / 1000
+  // a screen that stands still at the end is written only now and then, so the
+  // file may end a little before the recording did
+  const covered = info.endAtMs ? probe.durationSec + REPEAT_SEC : probe.durationSec
+  const durationSec = Math.round(Math.min(covered, Math.max(0.5, wanted)) * 1000) / 1000
 
   const partials: string[] = [rawVideo, join(dir, CAPTURE_FILES.events), join(dir, CAPTURE_FILES.info)]
   const audio = async (track: CapturedTrack | undefined, name: string): Promise<string | null> => {

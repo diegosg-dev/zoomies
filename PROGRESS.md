@@ -532,3 +532,50 @@ log). The app went on working. Recording uses FFmpeg, not this.
   contains the red it looks for. Same assertions.
 - The default backdrop is expected to be the wallpaper instead of the gradient.
 - "Brings back a silence or a manual cut" passes a range instead of a moment.
+
+## Speed — 2026-12-23 (Diego: "I want 10x performance improvements") — version 0.5.0
+
+**10x was not reached.** Measured on Diego's laptop (i7-1355U, Intel Iris Xe) in
+the real app, made-up 5-minute recordings, 1080p at 60 fps, 2:23 after silence cuts:
+
+| | 0.4.0 | 0.5.0 | |
+|---|---|---|---|
+| Export, no camera | 143 s | 35.5 s | 4.0x |
+| Export, with camera | 149 s | 95.5 s | 1.6x |
+| Opening a recording again | 600-650 ms | 11-16 ms | about 50x |
+| Pictures recorded in 30 s, mostly still screen | 1,798 | 303 | 6x fewer |
+
+Each version used a recording made by its own recorder. Other programs were running.
+With a camera, the renderer alone on one same recording (57 s) was only 1.2x faster.
+
+**What changed**
+- The video is made in parts by three encoders side by side (two above 1440p).
+- A picture that looks like the one before is not drawn or encoded again.
+  **So exported videos have a variable frame rate**; a picture is repeated at
+  least every half second.
+- Encoders start while the export window is open. Sound is made during the
+  picture, not after it. Silences are looked for only once per recording.
+- Drawing: background and shadow are painted once and laid over the video.
+- The recorder leaves out pictures of an unchanged screen, at least four per
+  second stay. A complete picture is recorded every two seconds.
+
+**Why not 10x.** The graphics chip encodes about 205-255 pictures per second
+(Chromium cannot switch on its faster mode), and Chromium does all drawing in one
+thread. A camera changes 30 times per second, so little can be left out there.
+
+**Tried and not used**
+- A second hidden PunchIn process for half of the video: no gain in the real app.
+- Keeping pictures on the chip (`enable-skia-graphite` with
+  `MediaFoundationD3DVideoProcessing`): half the processor load, 12 % less time.
+  Experimental in Chromium and it would also draw the whole interface. Worth
+  another look with a newer Electron.
+- Scarlet (Forward-Future, MIT): its fast encoder needs an NVIDIA card. On Intel it
+  uses FFmpeg's, which here was no faster once it is fed finished pictures.
+
+**Checked:** 267/267 tests, typecheck, build; the app driven by scripted clicks
+(start, editing, export, cancel, vertical); the old and the new
+export have the same length and sound, and made from the same recording their
+pictures match (3,414 compared, camera and cuts included, the worst 52.5 dB). Export without the graphics chip works.
+
+**Not checked:** the new recording command on a real screen (only with a made-up
+one), and other graphics cards than Intel. No existing test was changed.

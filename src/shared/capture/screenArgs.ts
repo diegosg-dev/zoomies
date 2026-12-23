@@ -71,11 +71,14 @@ export function captureMethods(t: ScreenTarget): CaptureMethod[] {
 
 /** H.264 encoders to try for live capture, fastest first, tuned for near-lossless quality. */
 export const CAPTURE_ENCODERS: ReadonlyArray<{ name: string; args: string[] }> = [
-  { name: 'h264_nvenc', args: ['-preset', 'p3', '-rc', 'vbr', '-cq', '18', '-b:v', '0'] },
-  { name: 'h264_qsv', args: ['-preset', 'veryfast', '-global_quality', '19'] },
-  { name: 'h264_amf', args: ['-quality', 'speed', '-rc', 'cqp', '-qp_i', '18', '-qp_p', '20'] },
-  { name: 'libx264', args: ['-preset', 'ultrafast', '-crf', '16'] }
+  { name: 'h264_nvenc', args: ['-preset', 'p3', '-rc', 'vbr', '-cq', '18', '-b:v', '0', '-forced-idr', '1'] },
+  { name: 'h264_qsv', args: ['-preset', 'veryfast', '-global_quality', '19', '-forced_idr', '1'] },
+  { name: 'h264_amf', args: ['-quality', 'speed', '-rc', 'cqp', '-qp_i', '18', '-qp_p', '20', '-forced_idr', '1'] },
+  { name: 'libx264', args: ['-preset', 'ultrafast', '-crf', '16', '-forced-idr', '1'] }
 ]
+
+/** While nothing changes on the screen, a picture is still written this often. */
+export const REPEAT_SEC = 0.25
 
 /** Printed by FFmpeg when the first frame has arrived. */
 export const FIRST_FRAME = /\[Parsed_showinfo.*\bn:\s*0\b/
@@ -101,10 +104,14 @@ export function screenRecordArgs(
     '-y', '-hide_banner', '-nostats', '-loglevel', 'info',
     ...method.input,
     '-filter_complex',
-    // even size for H.264, HD colors, and one frame on the side to announce the start
-    `${method.filter},scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv,format=yuv420p,split[v][first];` +
+    // even size for H.264, HD colors, and one frame on the side to announce the start;
+    // pictures equal to the one before are left out: a screen stands still most of
+    // the time, and what is not written need not be encoded, decoded or exported
+    `${method.filter},scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv,format=yuv420p,mpdecimate=hi=0:lo=0:frac=0:max=${Math.max(1, Math.floor(fps * REPEAT_SEC) - 1)},split[v][first];` +
       '[first]trim=end_frame=1,showinfo[n]',
-    '-map', '[v]', '-c:v', encoder.name, ...encoder.args, '-g', String(fps * 2),
+    '-map', '[v]', '-c:v', encoder.name, ...encoder.args, '-fps_mode:v:0', 'vfr',
+    // complete pictures by time, not by count, because the count varies now
+    '-g', String(fps * 2), '-force_key_frames:v:0', 'expr:gte(t,n_forced*2)',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
     // Matroska stays readable when the program or the computer stops midway
     '-f', 'matroska', '-flush_packets', '1', '-cluster_time_limit', '1000', outPath,

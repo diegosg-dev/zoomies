@@ -5,7 +5,7 @@ has now run on Diego's laptop (Windows 11, Intel Iris Xe): see "Already tried"
 at the end. A test recording shows the real screen, microphone and camera, so it
 waits for Diego. This list is what to check, most important first.
 
-Start `dist\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.4.0-win.zip` and
+Start `dist\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.5.0-win.zip` and
 start `PunchIn.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -28,6 +28,8 @@ app is not signed: "More info", "Run anyway".
      pause
    - PunchIn, its countdown or its recorder bar is visible in the recording
    - a yellow frame around the screen while recording is normal on Windows 10
+   - the picture **freezes or jumps** where the screen did move: since 0.5.0
+     pictures of an unchanged screen are left out
 4. Press **Export**, choose a size, and drag the finished file somewhere or show
    it in its folder.
    *Expected:* the video in `Videos\PunchIn` looks like the preview.
@@ -52,6 +54,8 @@ If recording does not start, the message says why; please copy it.
   a stand-in for the speech program.* If it says that the "Visual C++
   Redistributable" is needed, install it from the link shown.
 - Your own picture as background.
+- Open an exported video in your editing program and upload one to YouTube. Since
+  0.5.0 exports have a variable frame rate; sound and picture must stay together.
 - Dragging the finished file from the export window into a folder or browser.
 
 ## 4. When things go wrong

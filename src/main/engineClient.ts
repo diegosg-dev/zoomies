@@ -1,7 +1,7 @@
 import { BrowserWindow, desktopCapturer, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { appendFile, open, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { EngineMethods, EngineSink, RenderRequest, StartedTracks, TrackName, TrackRequest } from '../shared/engineApi'
+import type { EncoderFormat, EngineMethods, EngineSink, RenderRequest, StartedTracks, TrackName, TrackRequest } from '../shared/engineApi'
 import type { CapturedTrack } from '../shared/recorder/finalize'
 
 const TRACK_FILES: Record<TrackName, string> = {
@@ -155,6 +155,11 @@ export class EngineClient {
       await this.video.close()
       this.video = null
     }
+  }
+
+  /** An export of this format will probably come soon. */
+  async prepare(format: EncoderFormat): Promise<void> {
+    await this.call('prepare', format)
   }
 
   cancelRender(): Promise<void> {

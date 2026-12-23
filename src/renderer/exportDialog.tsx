@@ -16,6 +16,10 @@ function Choose({ session }: { session: EditorSession }) {
   const [fps, setFps] = useState<number>(60)
   const size = sizes.find((s) => s.short === short) ?? sizes[sizes.length - 1]!
   const { duration } = session.time.value
+  useEffect(() => {
+    // only saves time; if it fails, the export itself reports what is wrong
+    void session.flush().then(() => api.prepareExport(session.dir, { size: size.short, fps })).catch(() => undefined)
+  }, [size.short, fps, project.aspect])
   return (
     <>
       <div class="field">
