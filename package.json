@@ -1,6 +1,6 @@
 {
   "name": "punchin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "PunchIn - a Windows screen recorder for YouTubers. Press record, use the computer, press stop, get a finished video. No editing required.",
   "main": "out/main/index.js",
@@ -13,14 +13,31 @@
     "test": "vitest run",
     "plan": "vite-node scripts/plan.ts",
     "ffmpeg:setup": "node scripts/ensure-ffmpeg.mjs",
-    "dist:win": "electron-vite build && electron-builder --win zip --x64"
+    "dist:win": "electron-vite build && electron-builder --win --x64"
   },
   "build": {
     "appId": "app.punchin.desktop",
     "productName": "PunchIn",
-    "files": ["out/**/*", "package.json"],
-    "directories": { "output": "dist" },
-    "win": { "target": ["zip"] }
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "zip",
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "PunchIn"
+    }
   },
   "license": "MIT",
   "devDependencies": {

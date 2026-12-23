@@ -185,6 +185,7 @@ const recordCard = (): string => {
     return `<div class="rec-bar">
         <span class="tally"></span>
         <span class="state">${stopping ? 'Finishing' : 'Recording'}</span>
+        ${selectedSource()?.id.startsWith('demo:') ? '<span class="meta" style="color:var(--accent);font-weight:500">DEMO</span>' : ''}
         <span class="elapsed" id="elapsed">0.0s</span>
       </div>
       <div class="record-row">
@@ -209,6 +210,7 @@ const recordCard = (): string => {
         ? '<p class="muted" style="font-size:13px">No capture sources on this machine. See TRY-ON-WINDOWS.md.</p>'
         : `<div class="sources" role="radiogroup">${sources.map(sourceCard).join('')}</div>`
     }
+    ${selectedSource()?.id.startsWith('demo:') ? `<div class="banner warn" style="margin:12px 0 0">${icon('alert')}<div class="grow">Demo mode — this recording is generated, not your screen. Real Windows capture is not implemented yet (see TRY-ON-WINDOWS.md).</div></div>` : ''}
     <p class="section-label" style="margin-top:20px">Capture</p>
     <div class="toggles">
       ${toggleRow('mic', 'Microphone', 'mic')}

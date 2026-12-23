@@ -1,29 +1,32 @@
 import type { CaptureBackend, CaptureSource, Recorder } from '../shared/capture/capture'
-import type { RecordingMeta } from '../shared/recording/io'
+import { createFakeRecorder } from '../shared/capture/capture'
 
 /**
- * Real Windows capture (screen/window picker via desktopCapturer, mic, system
- * loopback audio, webcam, and global mouse/keyboard events for events.json)
- * is NOT implemented yet. This stub fails loudly instead of silently producing
- * fake recordings. See TRY-ON-WINDOWS.md for what to implement and try.
+ * Windows backend status: REAL screen capture is NOT implemented yet
+ * (see TRY-ON-WINDOWS.md). Until it lands, Windows builds run in clearly
+ * labeled DEMO mode: sources marked "DEMO — generated, not your actual screen"
+ * produce generated recordings so the full record -> export flow can be tried.
+ * Demo sources use demo:* ids so the UI shows a demo-mode banner.
+ *
+ * When real capture is implemented (desktopCapturer + getDisplayMedia + input
+ * hooks), replace listSources/createRecorder here and remove the demo sources.
  */
 export function createWindowsBackend(): CaptureBackend {
-  const notImplemented = (): never => {
-    throw new Error('Windows capture backend is not implemented yet. See TRY-ON-WINDOWS.md.')
-  }
+  const demoSources: CaptureSource[] = [
+    { id: 'demo:screen', kind: 'screen', name: 'DEMO — generated screen (not your actual screen)' },
+    {
+      id: 'demo:window',
+      kind: 'window',
+      name: 'DEMO — generated window (not your actual screen)',
+      rect: { x: 0, y: 0, w: 1280, h: 720 }
+    }
+  ]
   return {
     async listSources(): Promise<CaptureSource[]> {
-      return []
+      return demoSources
     },
     createRecorder(): Recorder {
-      return {
-        async start(): Promise<void> {
-          notImplemented()
-        },
-        async stop(): Promise<RecordingMeta> {
-          return notImplemented()
-        }
-      }
+      return createFakeRecorder()
     }
   }
 }

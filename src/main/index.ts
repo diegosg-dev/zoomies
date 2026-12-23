@@ -14,8 +14,9 @@ import { createWindowsBackend } from './windowsBackend'
 // Recordings live outside the repo. PUNCHIN_RECORDINGS_DIR overrides the location (dev/tests).
 const recordingsRoot = process.env.PUNCHIN_RECORDINGS_DIR ?? join(app.getPath('userData'), 'recordings')
 
-// Live Windows capture is behind the CaptureBackend interface and not implemented
-// yet (see TRY-ON-WINDOWS.md); everywhere else the fake backend is used so the
+// Windows builds currently run in clearly-labeled DEMO mode (generated
+// recordings) until real capture lands — see TRY-ON-WINDOWS.md and
+// src/main/windowsBackend.ts. Other platforms use the fake backend so the
 // whole app flow can be exercised on this headless machine.
 const backend = process.platform === 'win32' ? createWindowsBackend() : createFakeBackend()
 const session = new RecorderSession({ recorderFactory: () => backend.createRecorder(), recordingsRoot })

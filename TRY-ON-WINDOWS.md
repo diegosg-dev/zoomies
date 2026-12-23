@@ -3,9 +3,11 @@
 PunchIn targets Windows 10/11. This dev machine is Linux with no screen, so
 everything except live capture was built and tested here with made-up
 recordings. **Live Windows capture is not implemented yet** — the backend sits
-behind `src/shared/capture/capture.ts` and `src/main/windowsBackend.ts`
-currently fails loudly instead of recording anything fake. Nothing below has
-been run on Windows.
+behind `src/shared/capture/capture.ts`. Windows builds (v0.2.0+) run in clearly
+labeled **DEMO mode**: sources marked "DEMO — generated, not your actual screen"
+produce generated recordings so the full record -> export flow can be tried;
+`src/main/windowsBackend.ts` swaps to real capture when it is implemented.
+Nothing below has been run on Windows.
 
 ## To implement first (the Windows capture backend)
 
