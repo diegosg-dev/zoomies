@@ -121,7 +121,8 @@ app.whenReady().then(() => {
       media: {
         video: mediaUrlFor(join(safe, f.video)),
         micAudio: f.micAudio ? mediaUrlFor(join(safe, f.micAudio)) : null,
-        systemAudio: f.systemAudio ? mediaUrlFor(join(safe, f.systemAudio)) : null
+        systemAudio: f.systemAudio ? mediaUrlFor(join(safe, f.systemAudio)) : null,
+        webcam: f.webcam ? mediaUrlFor(join(safe, f.webcam)) : null
       }
     }
   })

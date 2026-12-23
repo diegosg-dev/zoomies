@@ -318,3 +318,43 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
   texts can overflow the 2-line wrap (kept, not truncated); the caption pill is
   not yet styleable from the review UI; "Reset all edits" does not clear
   captions (they are content, not style — the enable toggle is the undo).
+
+## Run 3 (continued) — milestone 8: webcam bubble
+
+- **Bubble planner** ([src/shared/planner/webcamBubble.ts](src/shared/planner/webcamBubble.ts)):
+  pure `planWebcamBubble(cameraPath, actions, opts)` -> BubblePath, sampled by
+  `bubbleAt`. Rects are stored in CONTENT-FRACTION coordinates so preview,
+  landscape and vertical exports match at any resolution. While the camera is
+  zoomed (zoom > 1.15) the bubble shrinks to 0.62x and moves to the corner
+  FARTHEST from where the action appears in the output (action point mapped
+  through the visible rect — the camera center alone would always map to the
+  output center); idle returns to the bottom-right home corner at full size.
+  Consecutive zoomed samples share one corner choice (mean focus) and x/y/w/h
+  are EMA-smoothed (0.35 s) so moves glide; rects clamped inside the content.
+  `projectEdits` now also exports `effectiveZoomSegments` (shared with
+  `effectiveCameraPath`) so the bubble reacts to the zooms the viewer sees.
+- **Rendering**: `drawWebcamBubble` in
+  [frameRenderer.ts](src/shared/render/frameRenderer.ts) — webcam frame
+  bilinearly scaled into the bubble rect, rounded corners, 2px light border
+  (hard ring; roundedRectAlpha's outside-bbox bleed is gated on the inner
+  bbox). New RenderStyle webcam fields. renderFrame takes an optional
+  WebcamOverlay after the caption param; bubble draws under captions.
+- **Export** decodes the webcam track (own fps) and draws the bubble per
+  frame; `ExportOptions.webcamBubble` / project.json `webcamBubble.enabled`
+  (default true) toggle it. **Preview player**: second hidden video element,
+  clock-synced with the main video, bubble replanned on project edits;
+  `RecordingMedia` gains `webcam`.
+- Checked: 167/167 tests pass (18 new: planner rules incl. farthest-corner,
+  shrink, smoothness bound, on-screen clamp, vertical, determinism; renderer
+  bubble pixels/corners/border/scaling; sanitize; plus a real-ffmpeg
+  integration test — red-webcam bubble measured present at idle, smaller
+  during zoom, absent when toggled off), typecheck and build clean. Visual
+  check on `recordings/sample-06` (script `scripts/webcam-demo.ts`): frames
+  inspected — full-size bubble bottom-right at idle; shrunk and moved to
+  bottom-left for a center-right action and top-right for a bottom-left
+  action; rounded corners + border correct.
+- Known problems: no review-UI toggle for the bubble yet (project.json only);
+  the webcam decode adds a second raw-RGBA temp file (~0.5 GB/min at
+  320x240p30) — same deferred streaming fix as the main video (milestone 10);
+  during a corner transition (~0.35 s) the gliding bubble can briefly cross
+  the output center.

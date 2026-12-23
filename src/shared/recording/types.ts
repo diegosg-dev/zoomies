@@ -114,6 +114,8 @@ export interface ProjectFile {
   zoomStrength?: number
   /** burned-in captions + SRT export; absent means no captions */
   captions?: CaptionsSettings
+  /** webcam bubble overlay (default enabled when a webcam track exists) */
+  webcamBubble?: { enabled: boolean }
 }
 
 export const defaultProjectFile = (): ProjectFile => ({

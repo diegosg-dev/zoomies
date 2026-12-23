@@ -8,8 +8,9 @@ import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
 import { buildTimelineMap, type TimelineMap } from '../audio/silence'
 import { decodeAudioPcm } from '../audio/decode'
 import { captionStateAt, captionsToSrt } from '../captions/captions'
-import { effectiveCameraPath } from '../planner/projectEdits'
+import { effectiveCameraPath, effectiveZoomSegments } from '../planner/projectEdits'
 import { planVerticalCamera } from '../planner/verticalPlanner'
+import { bubbleAt, defaultWebcamBubbleOptions, planWebcamBubble, type BubblePath } from '../planner/webcamBubble'
 import { RECORDING_FILES, readRecordingMeta } from '../recording/io'
 import type { ScreenSize } from '../recording/types'
 import { cursorStateAt, defaultCursorOptions } from './cursor'
@@ -19,7 +20,8 @@ import {
   renderFrame,
   type FrameInput,
   type RenderOptions,
-  type RenderStyle
+  type RenderStyle,
+  type WebcamOverlay
 } from './frameRenderer'
 import { styleFromProject } from './style'
 
@@ -39,6 +41,8 @@ export interface ExportOptions {
   aspect?: '16:9' | '9:16'
   /** burn in captions + write an SRT; defaults to project.json captions.enabled */
   captions?: boolean
+  /** webcam bubble overlay; defaults to project.json webcamBubble.enabled, then true */
+  webcamBubble?: boolean
   onProgress?: (done: number, total: number) => void
 }
 
@@ -105,16 +109,53 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
   const wantCaptions = (opts.captions ?? captionsCfg?.enabled ?? false) && (captionsCfg?.segments.length ?? 0) > 0
   const captionSegments = wantCaptions ? captionsCfg!.segments : []
 
+  // Milestone 8: webcam bubble. Planned from the same effective camera path
+  // (post project edits, post vertical re-centering) in content-fraction
+  // coordinates, so preview and every export aspect match. The bubble shrinks
+  // and moves to the corner farthest from the action while zoomed.
+  const webcamRel = meta.manifest.files.webcam
+  const webcamPath = webcamRel ? join(opts.recordingDir, webcamRel) : null
+  const wantWebcam =
+    (opts.webcamBubble ?? meta.project.webcamBubble?.enabled ?? true) && webcamPath !== null && existsSync(webcamPath)
+  let webcamInfo: { width: number; height: number; fps: number } | null = null
+  let bubblePath: BubblePath | null = null
+  if (wantWebcam && webcamPath) {
+    const probe = probeMediaInfo(ffmpeg, webcamPath)
+    webcamInfo = { width: probe.width, height: probe.height, fps: probe.fps > 0 ? probe.fps : inFps }
+    const scale = outW / screen.width
+    const cx0 = Math.round(style.paddingPx * scale)
+    const cy0 = Math.round(style.paddingPx * scale)
+    const contentAspect = (outW - 2 * cx0) / (outH - 2 * cy0)
+    bubblePath = planWebcamBubble(
+      path,
+      effectiveZoomSegments(meta),
+      {
+        ...defaultWebcamBubbleOptions(screen, durationSec, contentAspect, webcamInfo.width / webcamInfo.height),
+        ...(vertical ? { viewAspect: 9 / 16 } : {})
+      }
+    )
+  }
+
   const tmpDir = await mkdtemp(join(tmpdir(), 'punchin-export-'))
   const rawPath = join(tmpDir, 'in.rgba')
+  const webcamRawPath = join(tmpDir, 'webcam.rgba')
   try {
     await execFileAsync(
       ffmpeg,
       ['-y', '-hide_banner', '-loglevel', 'error', '-i', videoPath, '-f', 'rawvideo', '-pix_fmt', 'rgba', rawPath],
       { maxBuffer: 16 * 1024 * 1024 }
     )
+    if (wantWebcam && webcamPath) {
+      await execFileAsync(
+        ffmpeg,
+        ['-y', '-hide_banner', '-loglevel', 'error', '-i', webcamPath, '-f', 'rawvideo', '-pix_fmt', 'rgba', webcamRawPath],
+        { maxBuffer: 16 * 1024 * 1024 }
+      )
+    }
     const inFrameSize = screen.width * screen.height * 4
     const inFrames = Math.max(1, Math.floor((await stat(rawPath)).size / inFrameSize))
+    const webcamFrameSize = webcamInfo ? webcamInfo.width * webcamInfo.height * 4 : 0
+    const webcamFrames = webcamInfo ? Math.max(1, Math.floor((await stat(webcamRawPath)).size / webcamFrameSize)) : 0
     const totalFrames = Math.max(1, Math.round(effectiveDuration * outFps))
 
     const audioInputs: string[] = [meta.manifest.files.micAudio, meta.manifest.files.systemAudio]
@@ -194,8 +235,10 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
       viewAspect: vertical ? 9 / 16 : undefined
     }
     const inBuf = Buffer.alloc(inFrameSize)
+    const webcamBuf = webcamInfo ? Buffer.alloc(webcamFrameSize) : null
     const outData = new Uint8ClampedArray(outW * outH * 4)
     const fh = await open(rawPath, 'r')
+    const webcamFh = webcamInfo ? await open(webcamRawPath, 'r') : null
     try {
       for (let j = 0; j < totalFrames; j++) {
         const tNew = j / outFps
@@ -209,7 +252,20 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
         }
         const cursor = cursorStateAt(meta.events.events, t, defaultCursorOptions())
         const caption = wantCaptions ? captionStateAt(meta.project.captions, t) : null
-        renderFrame(input, path, t, cursor, renderOpts, { width: outW, height: outH, data: outData }, caption)
+        let webcam: WebcamOverlay | null = null
+        if (webcamInfo && webcamBuf && webcamFh && bubblePath) {
+          const wIdx = Math.min(webcamFrames - 1, Math.floor(t * webcamInfo.fps))
+          await webcamFh.read(webcamBuf, 0, webcamFrameSize, wIdx * webcamFrameSize)
+          webcam = {
+            input: {
+              width: webcamInfo.width,
+              height: webcamInfo.height,
+              data: new Uint8Array(webcamBuf.buffer, webcamBuf.byteOffset, webcamBuf.byteLength)
+            },
+            rect: bubbleAt(bubblePath, t)
+          }
+        }
+        renderFrame(input, path, t, cursor, renderOpts, { width: outW, height: outH, data: outData }, caption, webcam)
         const chunk = Buffer.from(outData.buffer, outData.byteOffset, outData.byteLength)
         if (!encoder.stdin!.write(chunk)) {
           await new Promise<void>((res) => encoder.stdin!.once('drain', res))
@@ -218,6 +274,7 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
       }
     } finally {
       await fh.close()
+      if (webcamFh) await webcamFh.close()
     }
     encoder.stdin!.end()
     const code = await new Promise<number>((res, rej) => {

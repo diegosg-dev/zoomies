@@ -1,7 +1,8 @@
 import { buildTimelineMap, floatToInt16, segmentsToSchedule, type TimelineMap } from '../shared/audio/silence'
 import { captionStateAt } from '../shared/captions/captions'
 import type { RecordingLoad } from '../shared/ipc'
-import { effectiveCameraPath } from '../shared/planner/projectEdits'
+import { effectiveCameraPath, effectiveZoomSegments } from '../shared/planner/projectEdits'
+import { bubbleAt, defaultWebcamBubbleOptions, planWebcamBubble, type BubblePath } from '../shared/planner/webcamBubble'
 import type { RecordingMeta } from '../shared/recording/io'
 import type { ProjectFile } from '../shared/recording/types'
 import { cursorStateAt, defaultCursorOptions } from '../shared/render/cursor'
@@ -11,7 +12,8 @@ import {
   renderFrame,
   type FrameInput,
   type RenderOptions,
-  type RenderStyle
+  type RenderStyle,
+  type WebcamOverlay
 } from '../shared/render/frameRenderer'
 import { styleFromProject } from '../shared/render/style'
 
@@ -120,6 +122,34 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     spring: defaultSpring()
   }
 
+  // ---- webcam bubble (milestone 8): a second hidden video element whose
+  // frames go through the same renderFrame with a bubble rect planned from
+  // the same effective camera path (content-fraction coords, so preview
+  // matches export) ----
+  const webcamEnabled = project.webcamBubble?.enabled ?? true
+  let webcamVideo: HTMLVideoElement | null = null
+  let webcamCtx: CanvasRenderingContext2D | null = null
+  let webcamInW = 256
+  let webcamInH = 192
+  let bubblePath: BubblePath | null = null
+
+  const planBubble = (): void => {
+    if (!webcamVideo || !webcamEnabled || webcamVideo.videoWidth === 0) {
+      bubblePath = null
+      return
+    }
+    const scale = outW / screen.width
+    const cx0 = Math.round(style.paddingPx * scale)
+    const cy0 = Math.round(style.paddingPx * scale)
+    const contentAspect = (outW - 2 * cx0) / (outH - 2 * cy0)
+    const webcamAspect = webcamVideo.videoWidth / webcamVideo.videoHeight
+    bubblePath = planWebcamBubble(
+      path,
+      effectiveZoomSegments({ ...meta, project }),
+      defaultWebcamBubbleOptions(screen, durationSec, contentAspect, webcamAspect)
+    )
+  }
+
   // ---- hidden video element as the frame source ----
   const video = document.createElement('video')
   video.muted = true
@@ -148,6 +178,46 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     onError?.(err instanceof Error ? err.message : String(err))
     throw err
   })
+
+  // webcam element (optional; preview still works without it)
+  if (webcamEnabled && load.media.webcam) {
+    try {
+      const wv = document.createElement('video')
+      wv.muted = true
+      wv.playsInline = true
+      wv.crossOrigin = 'anonymous'
+      wv.preload = 'auto'
+      wv.src = load.media.webcam
+      await new Promise<void>((res, rej) => {
+        const ok = (): void => {
+          cleanup()
+          res()
+        }
+        const fail = (): void => {
+          cleanup()
+          rej(new Error('could not load the webcam track for preview'))
+        }
+        const cleanup = (): void => {
+          wv.removeEventListener('loadeddata', ok)
+          wv.removeEventListener('error', fail)
+        }
+        wv.addEventListener('loadeddata', ok)
+        wv.addEventListener('error', fail)
+        if (wv.readyState >= 2) ok()
+      })
+      webcamInH = even(Math.round((webcamInW * wv.videoHeight) / Math.max(1, wv.videoWidth)))
+      const wc = document.createElement('canvas')
+      wc.width = webcamInW
+      wc.height = webcamInH
+      webcamCtx = wc.getContext('2d', { willReadFrequently: true })
+      webcamVideo = wv
+      planBubble()
+    } catch {
+      webcamVideo = null
+      webcamCtx = null
+      bubblePath = null
+    }
+  }
 
   // ---- transport state ----
   let playing = false
@@ -202,7 +272,20 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     const cursor = cursorStateAt(events, tOld, defaultCursorOptions())
     // captions are timed on the original timeline, same clock as tOld
     const caption = captionStateAt(project.captions, tOld)
-    renderFrame(input, path, tOld, cursor, renderOpts, outFrame, caption)
+    let webcam: WebcamOverlay | null = null
+    if (webcamVideo && webcamCtx && bubblePath && webcamVideo.readyState >= 2 && webcamVideo.videoWidth > 0) {
+      webcamCtx.drawImage(webcamVideo, 0, 0, webcamVideo.videoWidth, webcamVideo.videoHeight, 0, 0, webcamInW, webcamInH)
+      const wimg = webcamCtx.getImageData(0, 0, webcamInW, webcamInH)
+      webcam = {
+        input: {
+          width: webcamInW,
+          height: webcamInH,
+          data: new Uint8Array(wimg.data.buffer, wimg.data.byteOffset, wimg.data.byteLength)
+        },
+        rect: bubbleAt(bubblePath, tOld)
+      }
+    }
+    renderFrame(input, path, tOld, cursor, renderOpts, outFrame, caption, webcam)
     outCtx.putImageData(outImage, 0, 0)
   }
 
@@ -225,6 +308,10 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     // keep the video element on the (cut) timeline; correct drift and cuts
     if (video.paused) void video.play().catch(() => undefined)
     if (Math.abs(video.currentTime - tOld) > 0.15) video.currentTime = tOld
+    if (webcamVideo) {
+      if (webcamVideo.paused) void webcamVideo.play().catch(() => undefined)
+      if (Math.abs(webcamVideo.currentTime - tOld) > 0.15) webcamVideo.currentTime = tOld
+    }
     renderAt(tOld)
     opts.onTime?.(tNew, durationNew)
     rafId = requestAnimationFrame(tick)
@@ -255,6 +342,10 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       scheduleAudio(pausedAt)
       video.currentTime = toOld(pausedAt)
       void video.play().catch(() => undefined)
+      if (webcamVideo) {
+        webcamVideo.currentTime = toOld(pausedAt)
+        void webcamVideo.play().catch(() => undefined)
+      }
       playing = true
       opts.onPlayingChange?.(true)
       rafId = requestAnimationFrame(tick)
@@ -266,6 +357,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       cancelAnimationFrame(rafId)
       stopSources()
       video.pause()
+      webcamVideo?.pause()
       opts.onPlayingChange?.(false)
       renderCurrent()
       opts.onTime?.(pausedAt, durationNew)
@@ -278,6 +370,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
         scheduleAudio(pausedAt)
       }
       video.currentTime = toOld(pausedAt)
+      if (webcamVideo) webcamVideo.currentTime = toOld(pausedAt)
       renderCurrent()
       opts.onTime?.(pausedAt, durationNew)
     },
@@ -286,6 +379,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       path = effectiveCameraPath({ ...meta, project })
       style = { ...defaultRenderStyle(), ...styleFromProject(project) }
       renderOpts.style = style
+      planBubble()
       renderCurrent()
     },
     destroy() {
@@ -296,6 +390,11 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       video.pause()
       video.removeAttribute('src')
       video.load()
+      if (webcamVideo) {
+        webcamVideo.pause()
+        webcamVideo.removeAttribute('src')
+        webcamVideo.load()
+      }
       void audioCtx.close().catch(() => undefined)
     }
   }

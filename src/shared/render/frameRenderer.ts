@@ -37,6 +37,12 @@ export interface RenderStyle {
   captionBgAlpha: number
   /** gap between the caption pill and the bottom edge of the content area, in screen pixels */
   captionBottomMarginPx: number
+  /** webcam bubble corner radius in screen pixels */
+  webcamCornerRadiusPx: number
+  /** webcam bubble border width in screen pixels (0 = no border) */
+  webcamBorderPx: number
+  webcamBorderColor: Rgb
+  webcamBorderAlpha: number
 }
 
 export interface SpringOpts {
@@ -74,7 +80,11 @@ export const defaultRenderStyle = (): RenderStyle => ({
   captionHighlightColor: { r: 255, g: 213, b: 79 },
   captionBgColor: { r: 0, g: 0, b: 0 },
   captionBgAlpha: 0.66,
-  captionBottomMarginPx: 44
+  captionBottomMarginPx: 44,
+  webcamCornerRadiusPx: 16,
+  webcamBorderPx: 2,
+  webcamBorderColor: { r: 255, g: 255, b: 255 },
+  webcamBorderAlpha: 0.35
 })
 
 /**
@@ -351,6 +361,86 @@ export function drawCaption(
 }
 
 /**
+ * One webcam overlay to draw: the webcam frame plus its bubble rect in
+ * CONTENT-FRACTION coordinates (0..1 of the content area), as produced by
+ * planWebcamBubble/bubbleAt. Fractions keep preview, landscape and vertical
+ * exports identical at any resolution.
+ */
+export interface WebcamOverlay {
+  input: FrameInput
+  rect: { x: number; y: number; w: number; h: number }
+}
+
+/**
+ * Draw the webcam bubble: the webcam frame scaled into its rect with rounded
+ * corners and a subtle light border, composited over the content area. The
+ * rect is in content fractions, so the bubble keeps its planned size and
+ * position regardless of camera zoom.
+ */
+export function drawWebcamBubble(
+  out: FrameOutput,
+  overlay: WebcamOverlay,
+  style: RenderStyle,
+  scale: number,
+  cx0: number,
+  cy0: number,
+  cw: number,
+  ch: number
+): void {
+  const { input, rect } = overlay
+  if (rect.w <= 0 || rect.h <= 0 || input.width === 0 || input.height === 0) return
+  const W = out.width
+  const H = out.height
+  const data = out.data
+  const bx = cx0 + rect.x * cw
+  const by = cy0 + rect.y * ch
+  const bw = rect.w * cw
+  const bh = rect.h * ch
+  const radius = Math.min(style.webcamCornerRadiusPx * scale, Math.min(bw, bh) / 2)
+  const border = style.webcamBorderPx * scale
+  const bc = style.webcamBorderColor
+
+  const x0 = Math.max(0, Math.floor(bx))
+  const y0 = Math.max(0, Math.floor(by))
+  const x1 = Math.min(W - 1, Math.ceil(bx + bw))
+  const y1 = Math.min(H - 1, Math.ceil(by + bh))
+  for (let oy = y0; oy <= y1; oy++) {
+    for (let ox = x0; ox <= x1; ox++) {
+      const a = roundedRectAlpha(ox + 0.5, oy + 0.5, bx, by, bw, bh, radius)
+      if (a <= 0.004) continue
+      const p = (oy * W + ox) * 4
+      // border ring: inside the outer rounded rect but outside the inset one.
+      // roundedRectAlpha bleeds partial alpha outside a rect's bbox, so the
+      // inner test is gated on the inner bbox to keep the ring exactly
+      // `border` px wide.
+      let inner = 0
+      if (border > 0) {
+        const ix = ox + 0.5
+        const iy = oy + 0.5
+        if (ix >= bx + border && ix <= bx + bw - border && iy >= by + border && iy <= by + bh - border) {
+          inner = roundedRectAlpha(ix, iy, bx + border, by + border, bw - 2 * border, bh - 2 * border, Math.max(0, radius - border))
+        }
+        if (inner < 1) {
+          const ba = a * style.webcamBorderAlpha * (1 - inner)
+          data[p] = data[p]! * (1 - ba) + bc.r * ba
+          data[p + 1] = data[p + 1]! * (1 - ba) + bc.g * ba
+          data[p + 2] = data[p + 2]! * (1 - ba) + bc.b * ba
+          if (inner <= 0.004) continue
+        }
+      }
+      // webcam pixels, bilinear from the (possibly downscaled) webcam frame
+      const fx = ((ox + 0.5 - bx) / bw) * input.width - 0.5
+      const fy = ((oy + 0.5 - by) / bh) * input.height - 0.5
+      const [r, g, b] = sampleBilinear(input, fx, fy)
+      const m = a * (border > 0 ? inner : 1)
+      data[p] = data[p]! * (1 - m) + r * m
+      data[p + 1] = data[p + 1]! * (1 - m) + g * m
+      data[p + 2] = data[p + 2]! * (1 - m) + b * m
+    }
+  }
+}
+
+/**
  * Render one output frame: background, soft shadow under a rounded-corner
  * content area, the camera-cropped screen content, click ripples and the
  * enlarged smoothed cursor on top. Pure function of (input frame, camera
@@ -363,7 +453,8 @@ export function renderFrame(
   cursor: CursorState,
   opts: RenderOptions,
   out: FrameOutput,
-  caption?: CaptionOverlay | null
+  caption?: CaptionOverlay | null,
+  webcam?: WebcamOverlay | null
 ): void {
   const { screen, style, spring } = opts
   const W = out.width
@@ -528,6 +619,8 @@ export function renderFrame(
     drawPolygon(out, poly, { r: 255, g: 255, b: 255 }, { r: 20, g: 20, b: 20 }, 1.18)
   }
 
-  // burned-in captions on top of everything, inside the content area
+  // webcam bubble overlay (fixed in output space, planned independently of
+  // the camera zoom), then burned-in captions on top of everything
+  if (webcam) drawWebcamBubble(out, webcam, style, scale, cx0, cy0, cw, ch)
   if (caption) drawCaption(out, caption, style, scale, cx0, cy0, cw, ch)
 }

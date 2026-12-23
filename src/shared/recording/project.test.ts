@@ -134,3 +134,17 @@ describe('sanitizeProject captions', () => {
     expect(sanitizeProject(original)).toEqual(original)
   })
 })
+
+describe('sanitizeProject webcamBubble', () => {
+  it('omits webcamBubble when absent or malformed', () => {
+    expect(sanitizeProject({}).webcamBubble).toBeUndefined()
+    expect(sanitizeProject({ webcamBubble: null }).webcamBubble).toBeUndefined()
+    expect(sanitizeProject({ webcamBubble: 'nope' }).webcamBubble).toBeUndefined()
+  })
+
+  it('defaults enabled to true and respects enabled: false', () => {
+    expect(sanitizeProject({ webcamBubble: {} }).webcamBubble).toEqual({ enabled: true })
+    expect(sanitizeProject({ webcamBubble: { enabled: false } }).webcamBubble).toEqual({ enabled: false })
+    expect(sanitizeProject({ webcamBubble: { enabled: true } }).webcamBubble).toEqual({ enabled: true })
+  })
+})

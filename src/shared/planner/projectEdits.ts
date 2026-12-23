@@ -47,18 +47,12 @@ export function autoZoomSegments(meta: RecordingMeta): AutoZoom[] {
 const clampZoom = (z: number): number => Math.min(8, Math.max(1, z))
 
 /**
- * Apply project.json edits to the automatic plan and build the effective
- * camera path. Rules:
- * - a zoom edit with `disabled` removes that zoom (camera stays full screen);
- * - an edit with an explicit `scale`/`center` overrides that zoom;
- * - `zoomStrength` multiplies the zoom of every segment WITHOUT an explicit
- *   scale override (per-zoom overrides always win);
- * - the result never shows outside the screen (clamping happens in
- *   buildPathFromSegments via clampCenter) and still ends at full screen.
- *
- * Preview and export both call this, so what you see is what you export.
+ * The automatic zoom segments after project.json edits (disabled removed,
+ * scale/center overrides applied, zoomStrength on non-overridden zooms,
+ * clamped). Shared by the camera path builder and the webcam bubble planner,
+ * so the bubble reacts to the zooms the viewer actually sees.
  */
-export function effectiveCameraPath(meta: RecordingMeta): CameraPath {
+export function effectiveZoomSegments(meta: RecordingMeta): ZoomSegment[] {
   const opts = plannerOpts(meta)
   const project: ProjectFile = meta.project
   const actions = collectClickActions(meta.events.events, opts)
@@ -84,5 +78,22 @@ export function effectiveCameraPath(meta: RecordingMeta): CameraPath {
     }
     segments.push({ ...s, x, y, zoom: clampZoom(zoom) })
   })
-  return buildPathFromSegments(segments, meta.events.events, opts)
+  return segments
+}
+
+/**
+ * Apply project.json edits to the automatic plan and build the effective
+ * camera path. Rules:
+ * - a zoom edit with `disabled` removes that zoom (camera stays full screen);
+ * - an edit with an explicit `scale`/`center` overrides that zoom;
+ * - `zoomStrength` multiplies the zoom of every segment WITHOUT an explicit
+ *   scale override (per-zoom overrides always win);
+ * - the result never shows outside the screen (clamping happens in
+ *   buildPathFromSegments via clampCenter) and still ends at full screen.
+ *
+ * Preview and export both call this, so what you see is what you export.
+ */
+export function effectiveCameraPath(meta: RecordingMeta): CameraPath {
+  const opts = plannerOpts(meta)
+  return buildPathFromSegments(effectiveZoomSegments(meta), meta.events.events, opts)
 }

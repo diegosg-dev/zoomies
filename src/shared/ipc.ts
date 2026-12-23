@@ -18,6 +18,7 @@ export interface RecordingMedia {
   video: string
   micAudio: string | null
   systemAudio: string | null
+  webcam: string | null
 }
 
 /** Everything the review screen needs: metadata plus playable media URLs. */

@@ -89,6 +89,10 @@ export function sanitizeProject(input: unknown): ProjectFile {
     : []
   const strength = num(p.zoomStrength, 1, 0, 2)
   const captions = sanitizeCaptions(p.captions)
+  const webcamBubble =
+    typeof p.webcamBubble === 'object' && p.webcamBubble !== null
+      ? { enabled: (p.webcamBubble as { enabled?: unknown }).enabled !== false }
+      : undefined
   return {
     version: 1,
     zooms,
@@ -100,6 +104,7 @@ export function sanitizeProject(input: unknown): ProjectFile {
     },
     cutSilences: p.cutSilences === false ? false : true,
     ...(strength !== 1 ? { zoomStrength: strength } : {}),
-    ...(captions ? { captions } : {})
+    ...(captions ? { captions } : {}),
+    ...(webcamBubble ? { webcamBubble } : {})
   }
 }
