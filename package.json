@@ -1,0 +1,23 @@
+{
+  "name": "punchin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PunchIn - a Windows screen recorder for YouTubers. Press record, use the computer, press stop, get a finished video. No editing required.",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.2",
+    "electron-vite": "^6.0.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
