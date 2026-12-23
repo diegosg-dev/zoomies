@@ -17,6 +17,7 @@ import {
   type RenderOptions,
   type RenderStyle
 } from './frameRenderer'
+import { styleFromProject } from './style'
 
 const execFileAsync = promisify(execFile)
 
@@ -58,7 +59,7 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
   const outScale = opts.outScale ?? 1
   const outW = Math.round(screen.width * outScale)
   const outH = Math.round(screen.height * outScale)
-  const style: RenderStyle = { ...defaultRenderStyle(), ...(opts.style ?? {}) }
+  const style: RenderStyle = { ...defaultRenderStyle(), ...styleFromProject(meta.project), ...(opts.style ?? {}) }
 
   const tmpDir = await mkdtemp(join(tmpdir(), 'punchin-export-'))
   const rawPath = join(tmpDir, 'in.rgba')

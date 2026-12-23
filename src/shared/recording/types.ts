@@ -62,6 +62,8 @@ export interface BackgroundStyle {
   color: string
   paddingPx: number
   cornerRadiusPx: number
+  /** 'blur' = darkened blurred copy of the frame behind the video; 'solid' = flat color */
+  backdrop?: 'blur' | 'solid'
 }
 
 /**
@@ -77,5 +79,5 @@ export interface ProjectFile {
 export const defaultProjectFile = (): ProjectFile => ({
   version: 1,
   zooms: [],
-  background: { color: '#0f1115', paddingPx: 48, cornerRadiusPx: 24 }
+  background: { color: '#0f1115', paddingPx: 48, cornerRadiusPx: 24, backdrop: 'blur' }
 })

@@ -46,6 +46,7 @@ const flatPath = (screen: ScreenSize, zoom: number, durationSec = 6): CameraPath
 
 const style = (over: Partial<RenderStyle>): RenderStyle => ({
   ...defaultRenderStyle(),
+  backdrop: 'solid',
   paddingPx: 0,
   cornerRadiusPx: 0,
   shadowBlurPx: 0,
@@ -130,17 +131,50 @@ describe('renderFrame', () => {
     expect(white).toBeGreaterThan(4) // the arrow body is white
   })
 
-  it('draws a fading ring at a recent click', () => {
+  it('draws a soft radial glow at a recent click that fades with distance', () => {
     const screen = { width: 40, height: 40 }
     const input = makeInput(40, 40)
     const out = { width: 40, height: 40, data: new Uint8ClampedArray(40 * 40 * 4) }
-    const st = style({ clickColor: { r: 255, g: 0, b: 0 }, clickEffectSec: 0.45 })
+    const st = style({ clickColor: { r: 0, g: 255, b: 0 }, clickEffectSec: 0.45 })
     const events: RecordedEvent[] = [{ t: 1, type: 'click', x: 20, y: 20, button: 'left' }]
     renderFrame(input, flatPath(screen, 1), 1.1, cursorStateAt(events, 1.1, defaultCursorOptions()), renderOpts(screen, st), out)
-    // ring radius at age 0.1/0.45: ease=0.395, r=(6+26*0.395)=16.3 -> pixel (36,20) is on the ring
-    const ring = px(out, 36, 20)
-    const plain = px({ width: 40, data: input.data }, 36, 20)
-    expect(ring[0]).toBeGreaterThan(plain[0]! + 30) // visibly reddened
+    const plain = { width: 40, data: input.data }
+    const centerGain = px(out, 20, 20)[1]! - px(plain, 20, 20)[1]!
+    const edgeGain = px(out, 34, 20)[1]! - px(plain, 34, 20)[1]!
+    expect(centerGain).toBeGreaterThan(30) // strong at the click point
+    expect(edgeGain).toBeGreaterThan(0) // still visible further out
+    expect(centerGain).toBeGreaterThan(edgeGain) // and falls off with distance
+  })
+
+  it('uses a blurred, darkened copy of the frame as the backdrop', () => {
+    const screen = { width: 128, height: 128 }
+    // left half black, right half white
+    const data = new Uint8Array(128 * 128 * 4)
+    for (let y = 0; y < 128; y++) {
+      for (let x = 0; x < 128; x++) {
+        const p = (y * 128 + x) * 4
+        const v = x < 64 ? 0 : 255
+        data[p] = v
+        data[p + 1] = v
+        data[p + 2] = v
+        data[p + 3] = 255
+      }
+    }
+    const input: FrameInput = { width: 128, height: 128, data }
+    const out = { width: 128, height: 128, data: new Uint8ClampedArray(128 * 128 * 4) }
+    const st = style({
+      backdrop: 'blur',
+      backdropDarken: 0.5,
+      paddingPx: 8,
+      background: { r: 200, g: 0, b: 0 } // would be obvious if a flat fill were used
+    })
+    renderFrame(input, flatPath(screen, 1), 2, cursorStateAt([], 2, defaultCursorOptions()), renderOpts(screen, st), out)
+    const leftPad = px(out, 4, 64)
+    const rightPad = px(out, 123, 64)
+    expect(leftPad[1]).toBeLessThan(40) // dark side stays dark
+    expect(leftPad[0]).toBeLessThan(60) // not the flat red background
+    expect(rightPad[1]).toBeGreaterThan(90) // bright side glows through (green proves blur, flat red has none)
+    expect(rightPad[1]).toBeLessThan(170) // but darkened, never full brightness
   })
 })
 

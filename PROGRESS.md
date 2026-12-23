@@ -99,3 +99,28 @@ Repo: this folder. Local only — commits go to `main`, no remote, no push.
   here); the capture backend inside it is still the loud stub, so recording on
   Windows currently fails with the TRY-ON-WINDOWS.md message. Runtime check on a
   real Windows machine is the next thing to try.
+
+## Design pass — 2026-12-23 (direct user request: "much more like Screen Studio,
+## elegant, professional, reliable" — own name/artwork/copy kept, per job rules)
+
+- Direction: calm, exact, cinematic; world = dark editing suite (cool graphite
+  ramp, one warm amber accent, red only for record/stop/error); moments = the
+  tactile record button (red core morphs to a stop square) and the exported
+  video's blurred backdrop; signature = tally-light dot + keycap shortcut hints.
+- App UI rebuilt ([src/renderer/styles.css](src/renderer/styles.css),
+  [main.ts](src/renderer/main.ts), [icons.ts](src/renderer/icons.ts)): source
+  radio cards, iOS-style switches, 64px record button, countdown ring, tally-dot
+  recording bar, keycaps, lucide-style line icons (no emoji), 4px spacing grid,
+  nested radii, three text roles, tabular numbers, named transitions with a
+  custom ease-out, press scale 0.97, focus rings, reduced-motion support.
+- Export look upgraded ([frameRenderer.ts](src/shared/render/frameRenderer.ts)):
+  signature blurred+darkened backdrop behind the rounded video (project.json
+  `background.backdrop: 'blur' | 'solid'`, applied at export via
+  [style.ts](src/shared/render/style.ts)), soft radial click glow instead of a
+  hard ring, cursor drop shadow. Sample re-exported and frames inspected.
+- App is now end-to-end usable: per-recording "Export MP4" button with live
+  progress bar, "Exported" state + reveal-in-folder (new IPC
+  `export:start` / `export:progress` / `export:reveal`).
+- Checked: 57/57 tests pass (new: blur backdrop, click glow falloff,
+  styleFromProject/hexToRgb), typecheck and build clean; UI preview rendered and
+  reviewed (switch sibling-selector bug found and fixed).

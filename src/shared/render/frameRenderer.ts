@@ -11,6 +11,10 @@ export interface Rgb {
 
 export interface RenderStyle {
   background: Rgb
+  /** 'blur' = darkened blurred copy of the frame behind the video; 'solid' = flat color */
+  backdrop: 'blur' | 'solid'
+  /** fraction of brightness removed from the blurred backdrop (0..1) */
+  backdropDarken: number
   paddingPx: number
   cornerRadiusPx: number
   shadowColor: Rgb
@@ -40,6 +44,8 @@ export interface RenderOptions {
 
 export const defaultRenderStyle = (): RenderStyle => ({
   background: { r: 15, g: 17, b: 21 },
+  backdrop: 'blur',
+  backdropDarken: 0.55,
   paddingPx: 48,
   cornerRadiusPx: 24,
   shadowColor: { r: 0, g: 0, b: 0 },
@@ -153,6 +159,17 @@ function boxBlur(src: Float32Array, w: number, h: number, radius: number): Float
   return out
 }
 
+function blurRgb(src: Float32Array, w: number, h: number, radius: number): Float32Array {
+  const out = new Float32Array(src.length)
+  for (let c = 0; c < 3; c++) {
+    const channel = new Float32Array(w * h)
+    for (let i = 0; i < w * h; i++) channel[i] = src[i * 3 + c]!
+    const blurred = boxBlur(boxBlur(channel, w, h, radius), w, h, radius)
+    for (let i = 0; i < w * h; i++) out[i * 3 + c] = blurred[i]!
+  }
+  return out
+}
+
 // classic arrow cursor outline, tip at (0,0), unit height
 const ARROW: ReadonlyArray<readonly [number, number]> = [
   [0, 0],
@@ -179,7 +196,8 @@ function drawPolygon(
   poly: ReadonlyArray<readonly [number, number]>,
   fill: Rgb,
   outline: Rgb | null,
-  outlineScale: number
+  outlineScale: number,
+  alpha = 1
 ): void {
   const W = out.width
   const H = out.height
@@ -198,18 +216,19 @@ function drawPolygon(
   const y0 = Math.max(0, Math.floor(minY))
   const x1 = Math.min(W - 1, Math.ceil(maxX))
   const y1 = Math.min(H - 1, Math.ceil(maxY))
+  const blend = (p: number, c: Rgb): void => {
+    data[p] = data[p]! * (1 - alpha) + c.r * alpha
+    data[p + 1] = data[p + 1]! * (1 - alpha) + c.g * alpha
+    data[p + 2] = data[p + 2]! * (1 - alpha) + c.b * alpha
+  }
   for (let oy = y0; oy <= y1; oy++) {
     for (let ox = x0; ox <= x1; ox++) {
       const p = (oy * W + ox) * 4
       if (outline && pointInPolygon(ox, oy, poly.map(([x, y]) => [x * outlineScale, y * outlineScale]) as never)) {
-        data[p] = outline.r
-        data[p + 1] = outline.g
-        data[p + 2] = outline.b
+        blend(p, outline)
       }
       if (pointInPolygon(ox, oy, poly)) {
-        data[p] = fill.r
-        data[p + 1] = fill.g
-        data[p + 2] = fill.b
+        blend(p, fill)
       }
     }
   }
@@ -244,11 +263,54 @@ export function renderFrame(
   const radius = style.cornerRadiusPx * scale
 
   const bg = style.background
-  for (let i = 0; i < W * H; i++) {
-    data[i * 4] = bg.r
-    data[i * 4 + 1] = bg.g
-    data[i * 4 + 2] = bg.b
-    data[i * 4 + 3] = 255
+  if (style.backdrop === 'blur') {
+    // Signature look: a small, blurred, darkened copy of the frame fills the
+    // area around the video instead of a flat color.
+    const sw = Math.max(1, Math.round(W / 8))
+    const sh = Math.max(1, Math.round(H / 8))
+    const small = new Float32Array(sw * sh * 3)
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const ix = Math.min(input.width - 1, Math.floor(((x + 0.5) / sw) * input.width))
+        const iy = Math.min(input.height - 1, Math.floor(((y + 0.5) / sh) * input.height))
+        const p = (iy * input.width + ix) * 4
+        small[(y * sw + x) * 3] = input.data[p]!
+        small[(y * sw + x) * 3 + 1] = input.data[p + 1]!
+        small[(y * sw + x) * 3 + 2] = input.data[p + 2]!
+      }
+    }
+    const blurred = blurRgb(small, sw, sh, 2)
+    const keep = 1 - style.backdropDarken
+    for (let oy = 0; oy < H; oy++) {
+      for (let ox = 0; ox < W; ox++) {
+        const fx = Math.max(0, Math.min(sw - 1, ((ox + 0.5) / W) * sw - 0.5))
+        const fy = Math.max(0, Math.min(sh - 1, ((oy + 0.5) / H) * sh - 0.5))
+        const x0 = Math.floor(fx)
+        const y0 = Math.floor(fy)
+        const x1 = Math.min(sw - 1, x0 + 1)
+        const y1 = Math.min(sh - 1, y0 + 1)
+        const tx = fx - x0
+        const ty = fy - y0
+        const i00 = (y0 * sw + x0) * 3
+        const i10 = (y0 * sw + x1) * 3
+        const i01 = (y1 * sw + x0) * 3
+        const i11 = (y1 * sw + x1) * 3
+        const p = (oy * W + ox) * 4
+        for (let c = 0; c < 3; c++) {
+          const top = blurred[i00 + c]! * (1 - tx) + blurred[i10 + c]! * tx
+          const bot = blurred[i01 + c]! * (1 - tx) + blurred[i11 + c]! * tx
+          data[p + c] = (top * (1 - ty) + bot * ty) * keep
+        }
+        data[p + 3] = 255
+      }
+    }
+  } else {
+    for (let i = 0; i < W * H; i++) {
+      data[i * 4] = bg.r
+      data[i * 4 + 1] = bg.g
+      data[i * 4 + 2] = bg.b
+      data[i * 4 + 3] = 255
+    }
   }
 
   // rounded-corner mask of the content area, blurred for the shadow
@@ -293,34 +355,40 @@ export function renderFrame(
   const mapX = (sx: number): number => cx0 + ((sx - vis.x) / vis.w) * cw
   const mapY = (sy: number): number => cy0 + ((sy - vis.y) / vis.h) * ch
 
-  // click ripples
+  // click highlight: a soft radial glow that expands and fades
   for (const c of cursor.clicks) {
     const age = t - c.t
     if (age < 0 || age >= style.clickEffectSec) continue
     const frac = age / style.clickEffectSec
     const ease = 1 - (1 - frac) * (1 - frac)
-    const r = (6 + 26 * ease) * scale
-    const alpha = (1 - frac) * 0.85
+    const r = (10 + 30 * ease) * scale
+    const alpha0 = (1 - frac) * (1 - frac) * 0.5
     const ccx = mapX(c.x)
     const ccy = mapY(c.y)
-    const box = Math.ceil(r + 2)
+    const box = Math.ceil(r)
     for (let oy = Math.max(0, Math.floor(ccy - box)); oy <= Math.min(H - 1, Math.ceil(ccy + box)); oy++) {
       for (let ox = Math.max(0, Math.floor(ccx - box)); ox <= Math.min(W - 1, Math.ceil(ccx + box)); ox++) {
-        const d = Math.hypot(ox - ccx, oy - ccy)
-        if (Math.abs(d - r) > 1.5 * scale) continue
+        const d2 = (ox - ccx) * (ox - ccx) + (oy - ccy) * (oy - ccy)
+        if (d2 > r * r) continue
+        const a = alpha0 * Math.exp(-d2 / (r * r * 0.3))
+        if (a < 0.004) continue
         const p = (oy * W + ox) * 4
-        data[p] = data[p]! * (1 - alpha) + style.clickColor.r * alpha
-        data[p + 1] = data[p + 1]! * (1 - alpha) + style.clickColor.g * alpha
-        data[p + 2] = data[p + 2]! * (1 - alpha) + style.clickColor.b * alpha
+        data[p] = data[p]! * (1 - a) + style.clickColor.r * a
+        data[p + 1] = data[p + 1]! * (1 - a) + style.clickColor.g * a
+        data[p + 2] = data[p + 2]! * (1 - a) + style.clickColor.b * a
       }
     }
   }
 
-  // enlarged smoothed cursor on top
+  // enlarged smoothed cursor on top, with a soft drop shadow
   if (cursor.visible) {
     const h = style.cursorScalePx * scale
     const ox = mapX(cursor.x)
     const oy = mapY(cursor.y)
+    const shadow = ARROW.map(
+      ([x, y]) => [ox + x * h * 1.22 + h * 0.06, oy + y * h * 1.22 + h * 0.1] as const
+    )
+    drawPolygon(out, shadow, { r: 0, g: 0, b: 0 }, null, 1, 0.22)
     const poly = ARROW.map(([x, y]) => [ox + x * h, oy + y * h] as const)
     drawPolygon(out, poly, { r: 255, g: 255, b: 255 }, { r: 20, g: 20, b: 20 }, 1.18)
   }

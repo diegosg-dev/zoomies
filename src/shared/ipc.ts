@@ -6,6 +6,12 @@ export interface RecordingInfo {
   manifest: RecordingManifest
 }
 
+export interface ExportProgress {
+  dir: string
+  done: number
+  total: number
+}
+
 /** Typed API exposed by the preload bridge and consumed by the renderer. */
 export interface PunchinApi {
   version: string
@@ -15,5 +21,8 @@ export interface PunchinApi {
   listRecordings(): Promise<RecordingInfo[]>
   listRecoverable(): Promise<RecordingInfo[]>
   markComplete(dir: string): Promise<void>
+  exportVideo(dir: string): Promise<{ outPath: string }>
+  revealInFolder(path: string): Promise<void>
   onStopShortcut(cb: () => void): void
+  onExportProgress(cb: (p: ExportProgress) => void): void
 }

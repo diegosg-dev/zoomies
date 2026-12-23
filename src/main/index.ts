@@ -1,7 +1,8 @@
-import { app, BrowserWindow, globalShortcut, ipcMain } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import type { CaptureSettings } from '../shared/capture/capture'
 import { createFakeBackend } from '../shared/capture/capture'
+import { exportRecording } from '../shared/render/export'
 import {
   findRecoverableRecordings,
   listRecordings,
@@ -25,8 +26,11 @@ let win: BrowserWindow | null = null
 
 const createWindow = (): void => {
   win = new BrowserWindow({
-    width: 1100,
-    height: 780,
+    width: 720,
+    height: 880,
+    minWidth: 600,
+    minHeight: 640,
+    backgroundColor: '#0b0d10',
     title: 'PunchIn',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -55,6 +59,18 @@ app.whenReady().then(() => {
   ipcMain.handle('recordings:list', () => listRecordings(recordingsRoot))
   ipcMain.handle('recordings:recoverable', () => findRecoverableRecordings(recordingsRoot))
   ipcMain.handle('recordings:markComplete', (_e, dir: string) => markRecordingComplete(dir))
+  ipcMain.handle('export:start', async (e, dir: string) => {
+    const outPath = join(dir, 'export.mp4')
+    const result = await exportRecording({
+      recordingDir: dir,
+      outPath,
+      onProgress: (done, total) => e.sender.send('export:progress', { dir, done, total })
+    })
+    return { outPath: result.outPath }
+  })
+  ipcMain.handle('export:reveal', (_e, path: string) => {
+    shell.showItemInFolder(path)
+  })
 
   globalShortcut.register(STOP_SHORTCUT, () => {
     if (session.recording) win?.webContents.send('record:stop-shortcut')
