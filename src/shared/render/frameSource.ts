@@ -138,13 +138,23 @@ export function openPipedFrameSource(ffmpeg: string, inputPath: string, frameSiz
       return true
     },
     async close(): Promise<void> {
-      // drain/terminate the decoder and surface real failures
+      // The loop may stop before the decoder finishes (e.g. outFps < inFps
+      // leaves tail frames unread). A decoder blocked writing to a full pipe
+      // will not exit on SIGTERM alone, so destroy the stream first (the
+      // decoder gets EPIPE and exits), then kill, and never wait forever.
+      const exitedOnItsOwn = proc.exitCode !== null
+      stream.destroy()
       if (proc.exitCode === null && !proc.killed) proc.kill()
-      const code = await new Promise<number>((res) => {
-        if (proc.exitCode !== null) res(proc.exitCode)
-        else proc.once('close', (c) => res(c ?? 1))
-      })
-      if (code !== 0 && code !== null && err.trim().length > 0) {
+      const code = await Promise.race([
+        new Promise<number>((res) => {
+          if (proc.exitCode !== null) res(proc.exitCode)
+          else proc.once('close', (c) => res(c ?? 1))
+        }),
+        new Promise<number>((res) => setTimeout(() => res(-1), 5000))
+      ])
+      // only surface failures the decoder hit on its own (exit before we
+      // touched it); our own kill/timeout is deliberate and never an error
+      if (exitedOnItsOwn && code > 0) {
         throw new Error(`ffmpeg decode failed (exit ${code}): ${err.trim()}`)
       }
     }
