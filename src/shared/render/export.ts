@@ -1,0 +1,162 @@
+import { execFile, spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdtemp, open, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
+import { planRecording } from '../pipeline'
+import { RECORDING_FILES, readRecordingMeta } from '../recording/io'
+import type { ScreenSize } from '../recording/types'
+import { cursorStateAt, defaultCursorOptions } from './cursor'
+import {
+  defaultRenderStyle,
+  defaultSpring,
+  renderFrame,
+  type FrameInput,
+  type RenderOptions,
+  type RenderStyle
+} from './frameRenderer'
+
+const execFileAsync = promisify(execFile)
+
+export interface ExportOptions {
+  recordingDir: string
+  outPath: string
+  outFps?: number
+  /** output canvas as a fraction of the screen size, default 1 */
+  outScale?: number
+  ffmpegPath?: string
+  style?: Partial<RenderStyle>
+  onProgress?: (done: number, total: number) => void
+}
+
+export interface ExportResult {
+  outPath: string
+  frames: number
+  durationSec: number
+  width: number
+  height: number
+}
+
+/**
+ * Export a recording to MP4: the raw video is decoded once to raw RGBA,
+ * every output frame goes through the same renderFrame the preview uses, and
+ * the frames are piped into a single ffmpeg encode with the separate mic and
+ * system audio mixed in. Memory stays flat (one input + one output frame).
+ */
+export async function exportRecording(opts: ExportOptions): Promise<ExportResult> {
+  const meta = await readRecordingMeta(opts.recordingDir)
+  const path = planRecording(meta)
+  const ffmpeg = opts.ffmpegPath ?? resolveFfmpegPath()
+  const screen: ScreenSize = { width: meta.manifest.screen.width, height: meta.manifest.screen.height }
+  const videoPath = join(opts.recordingDir, meta.manifest.files.video)
+  const info = probeMediaInfo(ffmpeg, videoPath)
+  const durationSec = meta.manifest.durationSec
+  const inFps = info.fps > 0 ? info.fps : 30
+  const outFps = opts.outFps ?? 30
+  const outScale = opts.outScale ?? 1
+  const outW = Math.round(screen.width * outScale)
+  const outH = Math.round(screen.height * outScale)
+  const style: RenderStyle = { ...defaultRenderStyle(), ...(opts.style ?? {}) }
+
+  const tmpDir = await mkdtemp(join(tmpdir(), 'punchin-export-'))
+  const rawPath = join(tmpDir, 'in.rgba')
+  try {
+    await execFileAsync(
+      ffmpeg,
+      ['-y', '-hide_banner', '-loglevel', 'error', '-i', videoPath, '-f', 'rawvideo', '-pix_fmt', 'rgba', rawPath],
+      { maxBuffer: 16 * 1024 * 1024 }
+    )
+    const inFrameSize = screen.width * screen.height * 4
+    const inFrames = Math.max(1, Math.floor((await stat(rawPath)).size / inFrameSize))
+    const totalFrames = Math.max(1, Math.round(durationSec * outFps))
+
+    const audioInputs: string[] = [meta.manifest.files.micAudio, meta.manifest.files.systemAudio]
+      .filter((f): f is string => !!f)
+      .map((f) => join(opts.recordingDir, f))
+      .filter((p) => existsSync(p))
+    const audioArgs: string[] = []
+    for (const p of audioInputs) audioArgs.push('-i', p)
+    let tailArgs: string[]
+    if (audioInputs.length === 2) {
+      tailArgs = ['-filter_complex', '[1:a][2:a]amix=inputs=2:duration=first[a]', '-map', '0:v', '-map', '[a]', '-c:a', 'aac']
+    } else if (audioInputs.length === 1) {
+      tailArgs = ['-map', '0:v', '-map', '1:a', '-c:a', 'aac']
+    } else {
+      tailArgs = ['-map', '0:v']
+    }
+
+    const encoder = spawn(ffmpeg, [
+      '-y',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgba',
+      '-s',
+      `${outW}x${outH}`,
+      '-r',
+      String(outFps),
+      '-i',
+      'pipe:0',
+      ...audioArgs,
+      ...tailArgs,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '23',
+      '-pix_fmt',
+      'yuv420p',
+      opts.outPath
+    ])
+    let encErr = ''
+    encoder.stderr?.on('data', (d: Buffer) => {
+      encErr += d.toString()
+    })
+
+    const renderOpts: RenderOptions = {
+      screen,
+      out: { width: outW, height: outH },
+      style,
+      spring: defaultSpring()
+    }
+    const inBuf = Buffer.alloc(inFrameSize)
+    const outData = new Uint8ClampedArray(outW * outH * 4)
+    const fh = await open(rawPath, 'r')
+    try {
+      for (let j = 0; j < totalFrames; j++) {
+        const t = j / outFps
+        const inIdx = Math.min(inFrames - 1, Math.floor(t * inFps))
+        await fh.read(inBuf, 0, inFrameSize, inIdx * inFrameSize)
+        const input: FrameInput = {
+          width: screen.width,
+          height: screen.height,
+          data: new Uint8Array(inBuf.buffer, inBuf.byteOffset, inBuf.byteLength)
+        }
+        const cursor = cursorStateAt(meta.events.events, t, defaultCursorOptions())
+        renderFrame(input, path, t, cursor, renderOpts, { width: outW, height: outH, data: outData })
+        const chunk = Buffer.from(outData.buffer, outData.byteOffset, outData.byteLength)
+        if (!encoder.stdin!.write(chunk)) {
+          await new Promise<void>((res) => encoder.stdin!.once('drain', res))
+        }
+        opts.onProgress?.(j + 1, totalFrames)
+      }
+    } finally {
+      await fh.close()
+    }
+    encoder.stdin!.end()
+    const code = await new Promise<number>((res, rej) => {
+      encoder.on('error', rej)
+      encoder.on('close', (c) => res(c ?? 1))
+    })
+    if (code !== 0) throw new Error(`ffmpeg encoder failed (exit ${code}): ${encErr}`)
+    return { outPath: opts.outPath, frames: totalFrames, durationSec, width: outW, height: outH }
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+}

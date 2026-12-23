@@ -49,6 +49,7 @@ export interface MediaInfo {
   width: number
   height: number
   hasAudio: boolean
+  fps: number
 }
 
 export function probeMediaInfo(bin: string, file: string): MediaInfo {
@@ -57,10 +58,12 @@ export function probeMediaInfo(bin: string, file: string): MediaInfo {
   const dur = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text)
   const durationSec = dur ? Number(dur[1]) * 3600 + Number(dur[2]) * 60 + Number(dur[3]) : 0
   const vs = /Stream .*Video:.*?(\d{2,5})x(\d{2,5})/.exec(text)
+  const fpsM = /(\d+(?:\.\d+)?) fps/.exec(text)
   return {
     durationSec,
     width: vs ? Number(vs[1]) : 0,
     height: vs ? Number(vs[2]) : 0,
-    hasAudio: /Stream .*Audio:/.test(text)
+    hasAudio: /Stream .*Audio:/.test(text),
+    fps: fpsM ? Number(fpsM[1]) : 0
   }
 }

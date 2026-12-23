@@ -35,4 +35,25 @@ Repo: this folder. Local only — commits go to `main`, no remote, no push.
   `camera.json` planned (3 zoom segments from 4 scripted clicks).
 - Known problems / edges: a zoom that would run into the last 0.35 s of the video
   is compressed so the path still ends at full screen. Windows capture untested —
-  see `TRY-ON-WINDOWS.md`. No renderer/export yet (milestone 2).
+  see `TRY-ON-WINDOWS.md`.
+
+## Run 1 (continued) — milestone 2
+
+- Renderer (`src/shared/render/frameRenderer.ts`): pure `renderFrame(input,
+  cameraPath, t, cursor)` — background, padding, rounded corners, soft shadow,
+  camera-cropped content (bilinear), click ripple, enlarged smoothed cursor.
+  Zoom gets a small damped-spring overshoot (`renderZoom`, clamped >= 1 so the
+  rect never leaves the screen). Preview and export both call this one renderer.
+- Export (`src/shared/render/export.ts`): decodes raw video once, renders every
+  frame, pipes into a single ffmpeg encode with mic+system audio mixed (amix).
+  Flat memory: one input + one output frame.
+- Checked: 42/42 tests pass (new: cursor smoothing, identity/crop mapping,
+  padding/background, corner mask, shadow, cursor draw, click ring, spring
+  bounds, plus a real end-to-end export test that probes the MP4), typecheck and
+  build clean. Sample `recordings/sample-02/export.mp4` (1280x720, 8 s, 24 fps,
+  192 frames) made from a generated recording; frames at t=2.2 (zoomed),
+  t=4.2 (idle, full screen) and t=5.5 (zoomed + click ripple) inspected and
+  correct; audio stream present, duration 8.00 s.
+- Known problems: export renders ~3.4 fps at 720p (56 s for an 8 s clip) — the
+  per-pixel JS loop is the bottleneck; milestone 10 is the speed milestone.
+  Webcam overlay not rendered yet (milestone 8).

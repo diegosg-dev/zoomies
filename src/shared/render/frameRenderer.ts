@@ -1,0 +1,327 @@
+import type { ScreenSize } from '../recording/types'
+import type { CameraPath, CameraState } from '../planner/zoomPlanner'
+import { cameraAt, visibleRect } from '../planner/zoomPlanner'
+import type { CursorState } from './cursor'
+
+export interface Rgb {
+  r: number
+  g: number
+  b: number
+}
+
+export interface RenderStyle {
+  background: Rgb
+  paddingPx: number
+  cornerRadiusPx: number
+  shadowColor: Rgb
+  shadowAlpha: number
+  shadowBlurPx: number
+  shadowOffsetYPx: number
+  /** rendered cursor height in screen pixels (the cursor is enlarged) */
+  cursorScalePx: number
+  clickColor: Rgb
+  clickEffectSec: number
+}
+
+export interface SpringOpts {
+  amplitude: number
+  decay: number
+  freq: number
+}
+
+export const defaultSpring = (): SpringOpts => ({ amplitude: 0.35, decay: 6, freq: 14 })
+
+export interface RenderOptions {
+  screen: ScreenSize
+  out: ScreenSize
+  style: RenderStyle
+  spring: SpringOpts
+}
+
+export const defaultRenderStyle = (): RenderStyle => ({
+  background: { r: 15, g: 17, b: 21 },
+  paddingPx: 48,
+  cornerRadiusPx: 24,
+  shadowColor: { r: 0, g: 0, b: 0 },
+  shadowAlpha: 0.4,
+  shadowBlurPx: 24,
+  shadowOffsetYPx: 12,
+  cursorScalePx: 30,
+  clickColor: { r: 255, g: 213, b: 79 },
+  clickEffectSec: 0.45
+})
+
+/**
+ * Zoom with a small damped-spring overshoot on top of the planned camera path.
+ * Never below 1, so the visible rect can never leave the screen. Preview and
+ * export both go through renderFrame, so they match.
+ */
+export function renderZoom(path: CameraPath, t: number, spring: SpringOpts): number {
+  let z = cameraAt(path, t).zoom
+  const kfs = path.keyframes
+  for (let i = 1; i < kfs.length; i++) {
+    const k = kfs[i]!
+    const p = kfs[i - 1]!
+    const dz = k.zoom - p.zoom
+    const u = t - k.t
+    if (dz === 0 || u <= 0) continue
+    z += dz * spring.amplitude * Math.exp(-spring.decay * u) * Math.sin(spring.freq * u)
+  }
+  return Math.max(1, z)
+}
+
+export interface FrameInput {
+  width: number
+  height: number
+  data: Uint8Array
+}
+
+export interface FrameOutput {
+  width: number
+  height: number
+  data: Uint8ClampedArray
+}
+
+function sampleBilinear(input: FrameInput, x: number, y: number): [number, number, number] {
+  const W = input.width
+  const H = input.height
+  const d = input.data
+  const x0 = Math.max(0, Math.min(W - 1, Math.floor(x)))
+  const y0 = Math.max(0, Math.min(H - 1, Math.floor(y)))
+  const x1 = Math.min(W - 1, x0 + 1)
+  const y1 = Math.min(H - 1, y0 + 1)
+  const fx = Math.max(0, Math.min(1, x - x0))
+  const fy = Math.max(0, Math.min(1, y - y0))
+  const i00 = (y0 * W + x0) * 4
+  const i10 = (y0 * W + x1) * 4
+  const i01 = (y1 * W + x0) * 4
+  const i11 = (y1 * W + x1) * 4
+  const top0 = d[i00]! * (1 - fx) + d[i10]! * fx
+  const top1 = d[i00 + 1]! * (1 - fx) + d[i10 + 1]! * fx
+  const top2 = d[i00 + 2]! * (1 - fx) + d[i10 + 2]! * fx
+  const bot0 = d[i01]! * (1 - fx) + d[i11]! * fx
+  const bot1 = d[i01 + 1]! * (1 - fx) + d[i11 + 1]! * fx
+  const bot2 = d[i01 + 2]! * (1 - fx) + d[i11 + 2]! * fx
+  return [top0 * (1 - fy) + bot0 * fy, top1 * (1 - fy) + bot1 * fy, top2 * (1 - fy) + bot2 * fy]
+}
+
+/** Alpha of a rounded rectangle at pixel (px, py): 1 inside, 0 outside, soft 1px edge. */
+export function roundedRectAlpha(
+  px: number,
+  py: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): number {
+  const qx = Math.max(x, Math.min(px, x + w))
+  const qy = Math.max(y, Math.min(py, y + h))
+  const d = Math.hypot(px - qx, py - qy)
+  if (d > 0) return d >= r ? 0 : 1 - d / r
+  const cx = Math.max(x + r, Math.min(px, x + w - r))
+  const cy = Math.max(y + r, Math.min(py, y + h - r))
+  const dc = Math.hypot(px - cx, py - cy)
+  return dc <= r ? 1 : 0
+}
+
+function boxBlur(src: Float32Array, w: number, h: number, radius: number): Float32Array {
+  if (radius <= 0) return src
+  const tmp = new Float32Array(src.length)
+  const out = new Float32Array(src.length)
+  const n = 2 * radius + 1
+  for (let y = 0; y < h; y++) {
+    let acc = 0
+    for (let x = -radius; x <= radius; x++) acc += src[y * w + Math.max(0, Math.min(w - 1, x))]!
+    for (let x = 0; x < w; x++) {
+      tmp[y * w + x] = acc / n
+      const xa = Math.max(0, x - radius)
+      const xb = Math.min(w - 1, x + radius + 1)
+      acc += src[y * w + xb]! - src[y * w + xa]!
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let acc = 0
+    for (let y = -radius; y <= radius; y++) acc += tmp[Math.max(0, Math.min(h - 1, y)) * w + x]!
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = acc / n
+      const ya = Math.max(0, y - radius)
+      const yb = Math.min(h - 1, y + radius + 1)
+      acc += tmp[yb * w + x]! - tmp[ya * w + x]!
+    }
+  }
+  return out
+}
+
+// classic arrow cursor outline, tip at (0,0), unit height
+const ARROW: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [0, 0.75],
+  [0.18, 0.58],
+  [0.32, 0.9],
+  [0.42, 0.85],
+  [0.28, 0.53],
+  [0.5, 0.53]
+]
+
+function pointInPolygon(px: number, py: number, poly: ReadonlyArray<readonly [number, number]>): boolean {
+  let inside = false
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i]!
+    const [xj, yj] = poly[j]!
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside
+  }
+  return inside
+}
+
+function drawPolygon(
+  out: FrameOutput,
+  poly: ReadonlyArray<readonly [number, number]>,
+  fill: Rgb,
+  outline: Rgb | null,
+  outlineScale: number
+): void {
+  const W = out.width
+  const H = out.height
+  const data = out.data
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [x, y] of poly) {
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+  }
+  const x0 = Math.max(0, Math.floor(minX))
+  const y0 = Math.max(0, Math.floor(minY))
+  const x1 = Math.min(W - 1, Math.ceil(maxX))
+  const y1 = Math.min(H - 1, Math.ceil(maxY))
+  for (let oy = y0; oy <= y1; oy++) {
+    for (let ox = x0; ox <= x1; ox++) {
+      const p = (oy * W + ox) * 4
+      if (outline && pointInPolygon(ox, oy, poly.map(([x, y]) => [x * outlineScale, y * outlineScale]) as never)) {
+        data[p] = outline.r
+        data[p + 1] = outline.g
+        data[p + 2] = outline.b
+      }
+      if (pointInPolygon(ox, oy, poly)) {
+        data[p] = fill.r
+        data[p + 1] = fill.g
+        data[p + 2] = fill.b
+      }
+    }
+  }
+}
+
+/**
+ * Render one output frame: background, soft shadow under a rounded-corner
+ * content area, the camera-cropped screen content, click ripples and the
+ * enlarged smoothed cursor on top. Pure function of (input frame, camera
+ * path, time, cursor) — the same renderer backs preview and export.
+ */
+export function renderFrame(
+  input: FrameInput,
+  path: CameraPath,
+  t: number,
+  cursor: CursorState,
+  opts: RenderOptions,
+  out: FrameOutput
+): void {
+  const { screen, style, spring } = opts
+  const W = out.width
+  const H = out.height
+  const data = out.data
+  const zoom = renderZoom(path, t, spring)
+  const cam: CameraState = { ...cameraAt(path, t), zoom }
+  const vis = visibleRect(cam, screen)
+  const scale = W / screen.width
+  const cx0 = Math.round(style.paddingPx * scale)
+  const cy0 = Math.round(style.paddingPx * scale)
+  const cw = W - 2 * cx0
+  const ch = H - 2 * cy0
+  const radius = style.cornerRadiusPx * scale
+
+  const bg = style.background
+  for (let i = 0; i < W * H; i++) {
+    data[i * 4] = bg.r
+    data[i * 4 + 1] = bg.g
+    data[i * 4 + 2] = bg.b
+    data[i * 4 + 3] = 255
+  }
+
+  // rounded-corner mask of the content area, blurred for the shadow
+  const mask = new Float32Array(cw * ch)
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      mask[y * cw + x] = roundedRectAlpha(x + 0.5, y + 0.5, 0, 0, cw, ch, radius)
+    }
+  }
+  const blurred = boxBlur(boxBlur(mask, cw, ch, Math.round(style.shadowBlurPx * scale)), cw, ch, Math.round(style.shadowBlurPx * scale))
+  const sc = style.shadowColor
+  const offY = Math.round(style.shadowOffsetYPx * scale)
+  for (let oy = 0; oy < H; oy++) {
+    for (let ox = 0; ox < W; ox++) {
+      const mx = ox - cx0
+      const my = oy - cy0 - offY
+      if (mx < 0 || mx >= cw || my < 0 || my >= ch) continue
+      const a = blurred[my * cw + mx]! * style.shadowAlpha
+      if (a <= 0) continue
+      const p = (oy * W + ox) * 4
+      data[p] = data[p]! * (1 - a) + sc.r * a
+      data[p + 1] = data[p + 1]! * (1 - a) + sc.g * a
+      data[p + 2] = data[p + 2]! * (1 - a) + sc.b * a
+    }
+  }
+
+  // screen content, camera-cropped, mapped into the content rect
+  for (let oy = cy0; oy < cy0 + ch; oy++) {
+    for (let ox = cx0; ox < cx0 + cw; ox++) {
+      const m = mask[(oy - cy0) * cw + (ox - cx0)]!
+      if (m <= 0) continue
+      const ix = vis.x + ((ox - cx0) / cw) * vis.w
+      const iy = vis.y + ((oy - cy0) / ch) * vis.h
+      const [r, g, b] = sampleBilinear(input, ix, iy)
+      const p = (oy * W + ox) * 4
+      data[p] = data[p]! * (1 - m) + r * m
+      data[p + 1] = data[p + 1]! * (1 - m) + g * m
+      data[p + 2] = data[p + 2]! * (1 - m) + b * m
+    }
+  }
+
+  const mapX = (sx: number): number => cx0 + ((sx - vis.x) / vis.w) * cw
+  const mapY = (sy: number): number => cy0 + ((sy - vis.y) / vis.h) * ch
+
+  // click ripples
+  for (const c of cursor.clicks) {
+    const age = t - c.t
+    if (age < 0 || age >= style.clickEffectSec) continue
+    const frac = age / style.clickEffectSec
+    const ease = 1 - (1 - frac) * (1 - frac)
+    const r = (6 + 26 * ease) * scale
+    const alpha = (1 - frac) * 0.85
+    const ccx = mapX(c.x)
+    const ccy = mapY(c.y)
+    const box = Math.ceil(r + 2)
+    for (let oy = Math.max(0, Math.floor(ccy - box)); oy <= Math.min(H - 1, Math.ceil(ccy + box)); oy++) {
+      for (let ox = Math.max(0, Math.floor(ccx - box)); ox <= Math.min(W - 1, Math.ceil(ccx + box)); ox++) {
+        const d = Math.hypot(ox - ccx, oy - ccy)
+        if (Math.abs(d - r) > 1.5 * scale) continue
+        const p = (oy * W + ox) * 4
+        data[p] = data[p]! * (1 - alpha) + style.clickColor.r * alpha
+        data[p + 1] = data[p + 1]! * (1 - alpha) + style.clickColor.g * alpha
+        data[p + 2] = data[p + 2]! * (1 - alpha) + style.clickColor.b * alpha
+      }
+    }
+  }
+
+  // enlarged smoothed cursor on top
+  if (cursor.visible) {
+    const h = style.cursorScalePx * scale
+    const ox = mapX(cursor.x)
+    const oy = mapY(cursor.y)
+    const poly = ARROW.map(([x, y]) => [ox + x * h, oy + y * h] as const)
+    drawPolygon(out, poly, { r: 255, g: 255, b: 255 }, { r: 20, g: 20, b: 20 }, 1.18)
+  }
+}
