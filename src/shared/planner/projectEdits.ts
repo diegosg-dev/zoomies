@@ -6,6 +6,7 @@ import {
   collectClickActions,
   defaultPlannerOptions,
   planZoomSegments,
+  stayZoomed,
   type CameraPath,
   type ZoomSegment
 } from './zoomPlanner'
@@ -79,7 +80,7 @@ function plannedZooms(meta: RecordingMeta): Planned[] {
   const add = (id: string, s: ZoomSegment, edit: ZoomEdit | undefined): void => {
     const center = edit?.center && Number.isFinite(edit.center.x) && Number.isFinite(edit.center.y) ? edit.center : { x: s.x, y: s.y }
     const scale = clampZoom(edit && Number.isFinite(edit.scale) ? edit.scale : s.zoom * strength)
-    let segment: ZoomSegment = { ...s, x: center.x, y: center.y, zoom: scale, ...(edit?.still ? { still: true } : {}) }
+    let segment: ZoomSegment = { ...s, x: center.x, y: center.y, zoom: scale, ...(edit?.still ? { still: true } : {}), loose: edit === undefined }
     if (edit?.moved || edit?.added) {
       const start = Math.min(Math.max(0, edit.startSec), Math.max(0, lastEnd - MIN_ZOOM_SEC))
       const end = Math.min(Math.max(start + MIN_ZOOM_SEC, edit.endSec), Math.max(start + 0.05, lastEnd))
@@ -187,18 +188,21 @@ export function freeSpan(meta: RecordingMeta, t: number, except?: string): { sta
 export function finishedZooms(meta: RecordingMeta, timeline: TimelineMap | null): ZoomSegment[] {
   const zooms = effectiveZoomSegments(meta)
   if (!timeline) return zooms
-  const { rampSec } = plannerOpts(meta)
+  const opts = plannerOpts(meta)
+  const { rampSec } = opts
   const lastEnd = Math.max(0, timeline.durationNew - rampSec)
   const out: ZoomSegment[] = []
   for (const z of zooms) {
     const actionT0 = timeline.toNew(z.actionT0)
     const actionT1 = timeline.toNew(z.actionT1)
-    if (timeline.toNew(z.end) - timeline.toNew(z.start) < 0.2) continue // its action was cut out
+    // a zoom may stay long after its action; that part alone is no reason for it
+    if (timeline.toNew(Math.min(z.end, z.actionT1 + opts.holdSec)) - timeline.toNew(z.start) < 0.2) continue // its action was cut out
     const start = Math.min(Math.max(0, actionT0 - (z.actionT0 - z.start)), lastEnd)
     const seen = actionT1 + Math.min(MIN_ZOOM_SEC, z.end - z.actionT1)
     out.push({ ...z, start, actionT0, actionT1, end: Math.max(start + 0.05, Math.min(lastEnd, Math.max(seen, timeline.toNew(z.end)))) })
   }
-  return out
+  // zooms that were far apart can be close now
+  return stayZoomed(out, opts)
 }
 
 /** The way of the pointer in seconds of the finished video. */

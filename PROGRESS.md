@@ -661,3 +661,28 @@ result in the editor. The live view costs the recording nothing (59.8 pictures p
 with it, 59.3 without).
 **Not checked:** pressing Ctrl+Alt+Z on a real keyboard, and automatic zooms in the live view
 with a real mouse (only their logic is tested).
+
+## A calm camera — 2026-12-23 (Diego: "it's zooming in and zooming out, so broken") — version 0.6.1
+
+**What was wrong:** the camera left 1.2 s after every click. Someone who clicks every few
+seconds got in, out, in, out; the live view of 0.6.0 showed it at its worst, because it
+cannot know that another click is coming. Also, zooms next to each other were differently
+strong, and on long ways the camera widened and closed again.
+
+**Now**
+- With at most 4 s between two automatic zooms the camera stays in and moves across. This
+  is also decided on the finished video, where cut pauses bring zooms together.
+- Automatic zooms that belong together are equally strong (the widest one counts).
+- With nothing to do it leaves 2.5 s after the last click, later while typing or scrolling.
+- The live view stays in for 5 s after the last click.
+- Zooms changed or made by hand keep their own strength and end where they were put.
+
+**Measured** on Diego's six recordings (mouse data and cuts only): changes between in and
+out 2, 6, 6, 4, 6, 8 -> 2, 2, 2, 2, 2, 4. Two is the least a video with a zoom can have.
+The recordings already made get this too, as nothing is stored about automatic zooms.
+
+**Tests whose old expectation changed on purpose:** four in `zoomPlanner.test.ts` (when it is out
+again; which gap counts as "far apart") and two for the live view. New: 20 random click
+sequences must give exactly one way in and one way out.
+**Checked:** 304/304 tests, typecheck, package (it starts). **Not checked:** how it feels to Diego,
+and the calmer live view with a real mouse.

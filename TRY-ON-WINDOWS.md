@@ -4,7 +4,7 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Start `dist\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.6.0-win.zip` and
+Start `dist\0.6.1\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.6.1-win.zip` and
 start `PunchIn.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 

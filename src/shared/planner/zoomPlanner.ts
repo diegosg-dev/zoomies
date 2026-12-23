@@ -10,6 +10,10 @@ export interface PlannerOptions {
   anticipationSec: number
   /** Hold at full zoom this long after the last click of an action. */
   holdSec: number
+  /** With nothing to do soon after, the camera stays this much longer before it leaves. */
+  lingerSec: number
+  /** With no more than this between two planned zooms the camera stays in, instead of going out and in again. */
+  staySec: number
   /** No zoom is ever shorter than this. */
   minZoomSec: number
   /** Clicks within this time window group into one action. */
@@ -38,6 +42,8 @@ export const defaultPlannerOptions = (screen: ScreenSize, durationSec: number): 
   maxZoom: 2,
   anticipationSec: 1.15,
   holdSec: 1.2,
+  lingerSec: 1.3,
+  staySec: 4,
   minZoomSec: 1.0,
   groupTimeSec: 1.0,
   // 220 px on a 1080p screen; the same physical distance on a 4K one
@@ -112,6 +118,8 @@ export interface ZoomSegment {
   clicks: number
   /** the camera does not follow the pointer */
   still?: boolean
+  /** planned and not changed by hand, so its end and strength may be matched to its neighbours */
+  loose?: boolean
 }
 
 /** Below this a zoom no longer reads as one; follow the cursor instead of widening further. */
@@ -188,7 +196,35 @@ export function planZoomSegments(
       })
     }
   }
-  return segments.map(({ box: _box, ...s }) => s)
+  const busy = events.filter((e) => e.type === 'typing' || e.type === 'scroll').map((e) => e.t)
+  const calm = segments.map(({ box: _box, ...s }, i): ZoomSegment => {
+    // typing and scrolling go on with what was clicked
+    const until = typingUntil(s.end - opts.holdSec, busy, opts.typingHoldSec) + opts.holdSec + opts.lingerSec
+    const next = segments[i + 1]
+    const last = next ? next.start - opts.mergeSec : Math.max(s.start + 0.05, opts.durationSec - opts.rampSec)
+    return { ...s, end: Math.max(s.end, Math.min(until, last)), loose: true }
+  })
+  return stayZoomed(calm, opts)
+}
+
+/**
+ * Keep the camera calm: between planned zooms that follow each other closely it
+ * stays zoomed in, all of them equally close. Going out and in again for every
+ * click is what makes a video hard to watch.
+ */
+export function stayZoomed(segments: ZoomSegment[], opts: PlannerOptions): ZoomSegment[] {
+  const out = segments.map((s) => ({ ...s }))
+  for (let i = 0; i < out.length; ) {
+    let last = i
+    while (out[last]!.loose && out[last + 1]?.loose && out[last + 1]!.start - out[last]!.end <= opts.staySec) last++
+    const zoom = Math.min(...out.slice(i, last + 1).map((s) => s.zoom))
+    for (let k = i; k <= last; k++) {
+      out[k]!.zoom = zoom
+      if (k < last) out[k]!.end = Math.max(out[k]!.end, out[k + 1]!.start - opts.mergeSec)
+    }
+    i = last + 1
+  }
+  return out
 }
 
 export interface CameraKeyframe {
@@ -272,20 +308,13 @@ const TRAVEL_FAR_SEC = 0.5
 /**
  * The way from one position to another. The size changes by equal factors, which
  * the eye sees as an even speed, and the picture moves in a straight line to
- * where it is going. On a long way between two zooms the camera rises a little,
- * so that one can see where it goes.
+ * where it is going. It stays equally close on the way: widening in between
+ * looks like zooming out and in again.
  */
-function between(a: Pose, b: Pose, e: number, direct: boolean): Pose {
-  let w = a.w * Math.pow(b.w / a.w, e)
+function between(a: Pose, b: Pose, e: number): Pose {
+  const w = a.w * Math.pow(b.w / a.w, e)
   const q = Math.abs(a.w - b.w) < a.w * 1e-3 ? e : (a.w - w) / (a.w - b.w)
-  const x = a.x + (b.x - a.x) * q
-  const y = a.y + (b.y - a.y) * q
-  if (direct) {
-    const way = Math.hypot(b.x - a.x, b.y - a.y) / Math.min(a.w, b.w)
-    const bell = 4 * e * (1 - e)
-    w *= 1 + Math.min(0.5, 0.4 * Math.max(0, way - 0.3)) * bell * bell
-  }
-  return { x, y, w }
+  return { x: a.x + (b.x - a.x) * q, y: a.y + (b.y - a.y) * q, w }
 }
 
 /** The camera while zoomed in: still, until the cursor leaves the middle of the picture. */
@@ -357,11 +386,11 @@ export function buildPathFromSegments(
     .sort((a, b) => a.t - b.t)
 
   // ---------- when the camera goes from where to where ----------
-  const moves: Array<{ from: number; to: number; a: Hold; b: Hold; direct: boolean }> = []
+  const moves: Array<{ from: number; to: number; a: Hold; b: Hold }> = []
   let prev: { seg: ZoomSegment; hold: Hold; arrived: number } | null = null
   const leave = (p: NonNullable<typeof prev>): void => {
     const from = Math.max(p.arrived, p.seg.end)
-    moves.push({ from, to: Math.max(from + 1 / sampleHz, Math.min(durationSec, from + opts.rampSec)), a: p.hold, b: atHome, direct: false })
+    moves.push({ from, to: Math.max(from + 1 / sampleHz, Math.min(durationSec, from + opts.rampSec)), a: p.hold, b: atHome })
   }
   for (const seg of segments) {
     const start = Math.max(0, seg.start)
@@ -373,14 +402,15 @@ export function buildPathFromSegments(
       const travel = TRAVEL_SEC + TRAVEL_FAR_SEC * Math.min(1, Math.hypot(seg.x - prev.seg.x, seg.y - prev.seg.y) / W)
       // not before the last action has been seen, unless there is no time for that
       const seen = Math.min(prev.seg.actionT1 + 0.2, arrived - 0.5)
-      const from = Math.max(prev.arrived, seen, arrived - travel)
+      // nor before the end of that zoom, if the way is not too short then
+      const from = Math.max(prev.arrived, seen, arrived - travel, Math.min(prev.seg.end + 3 * FINISH_SEC, arrived - TRAVEL_SEC))
       arrived = Math.max(arrived, from + 0.3)
-      moves.push({ from, to: arrived, a: prev.hold, b: hold, direct: true })
+      moves.push({ from, to: arrived, a: prev.hold, b: hold })
     } else {
       if (prev) leave(prev)
       const from = Math.max(start, moves[moves.length - 1]?.to ?? 0) // very short videos leave no room
       arrived = Math.max(arrived, from + (from > start ? 0.3 : 0))
-      moves.push({ from, to: arrived, a: atHome, b: hold, direct: false })
+      moves.push({ from, to: arrived, a: atHome, b: hold })
     }
     prev = { seg, hold, arrived }
   }
@@ -397,7 +427,7 @@ export function buildPathFromSegments(
     while (m < moves.length && moves[m]!.to <= t) m++
     const move = moves[m]
     let p: Pose
-    if (move && t > move.from) p = between(move.a(k), move.b(k), glide((t - move.from) / (move.to - move.from)), move.direct)
+    if (move && t > move.from) p = between(move.a(k), move.b(k), glide((t - move.from) / (move.to - move.from)))
     else p = move ? move.a(k) : home
     const c = clampCenter(p.x, p.y, W / p.w, screen)
     xs[k] = c.cx

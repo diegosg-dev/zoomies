@@ -74,8 +74,8 @@ const backend = createCaptureBackend({
   busyWithApp,
   onInput: (e) => {
     // reaching for PunchIn's own buttons is not part of what is filmed
-    if (e.type !== 'typing' && busyWithApp()) return
-    if (e.type !== 'typing') pointer = { x: e.x, y: e.y }
+    if (e.type !== 'active' && busyWithApp()) return
+    if (e.type !== 'active') pointer = { x: e.x, y: e.y }
     liveView.input(e)
   },
   isOwnWindow: (name) => OWN_WINDOWS.includes(name),

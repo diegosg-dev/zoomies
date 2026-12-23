@@ -87,7 +87,7 @@ describe('buildCameraPath', () => {
     const o = opts()
     const path = buildCameraPath([click(4, 500, 400)], o)
     expect(cameraAt(path, o.durationSec).zoom).toBe(1)
-    const after = 4 + o.holdSec + o.rampSec + 0.2
+    const after = 4 + o.holdSec + o.lingerSec + o.rampSec + 0.2
     expect(cameraAt(path, after).zoom).toBe(1)
   })
 
@@ -131,14 +131,14 @@ describe('buildCameraPath', () => {
   })
 
   it('never makes a zoom shorter than about a second (sampled)', () => {
-    const o = opts(12)
-    const path = buildCameraPath([click(2, 100, 100), click(6, 1500, 900)], o)
+    const o = opts(18)
+    const path = buildCameraPath([click(2, 100, 100), click(12, 1500, 900)], o)
     let spans = 0
     let inSpan = false
     let spanLen = 0
     let maxSpan = 0
     const dt = 1 / 240
-    for (let t = 0; t <= 12; t += dt) {
+    for (let t = 0; t <= 18; t += dt) {
       if (cameraAt(path, t).zoom > 1.05) {
         if (!inSpan) {
           inSpan = true
@@ -268,7 +268,7 @@ describe('camera motion', () => {
     const typing = Array.from({ length: 12 }, (_, i): RecordedEvent => ({ t: 3.4 + i * 0.4, type: 'typing' }))
     const path = buildCameraPath([click(3, 500, 400), ...typing], opts(15))
     expect(cameraAt(path, 7.5).zoom).toBeCloseTo(opts().maxZoom, 6) // last key at 7.8
-    expect(cameraAt(path, 11).zoom).toBe(1)
+    expect(cameraAt(path, 11.6).zoom).toBe(1)
   })
 
   it('zooms less when that is what it takes to show clicks that belong together', () => {
@@ -336,7 +336,32 @@ describe('camera motion', () => {
     expect(least).toBeGreaterThan(1.25)
     expect(cameraAt(path, 7.6).cx).toBeCloseTo(clampCenter(1600, 800, 2, screen).cx, 3)
     // with more time between them it does return to the full screen
-    const apart = buildCameraPath([click(4, 300, 300), click(9, 1600, 800)], opts(14))
-    expect(cameraAt(apart, 6.5).zoom).toBe(1)
+    const apart = buildCameraPath([click(4, 300, 300), click(14, 1600, 800)], opts(20))
+    expect(cameraAt(apart, 9).zoom).toBe(1)
+  })
+
+  /** how often the camera changes between going in and going out */
+  const turns = (path: ReturnType<typeof buildCameraPath>, until: number): number => {
+    let count = 0
+    let going = 0
+    let far = 1
+    for (let t = 0; t <= until; t += 1 / 60) {
+      const z = cameraAt(path, t).zoom
+      if (Math.abs(z - far) > 0.1) {
+        if (Math.sign(z - far) !== going) count++
+        going = Math.sign(z - far)
+        far = z
+      } else if ((z - far) * going > 0) far = z
+    }
+    return count
+  }
+
+  it('goes in once and out once while the user keeps clicking, near or far, slowly or fast', () => {
+    const rnd = mulberry32(3)
+    for (let trial = 0; trial < 20; trial++) {
+      const clicks: RecordedEvent[] = []
+      for (let t = 3; t < 40; t += 0.5 + rnd() * 5) clicks.push(click(t, rnd() * 1920, rnd() * 1080))
+      expect(turns(buildCameraPath(clicks, opts(50)), 50)).toBe(2)
+    }
   })
 })

@@ -1,7 +1,7 @@
 import { clampCenter, defaultPlannerOptions, type CameraState } from './zoomPlanner'
 
 /** What the user does in the filmed area; places as parts (0..1) of its width and height. */
-export type LiveInput = { type: 'move' | 'click'; x: number; y: number } | { type: 'typing' }
+export type LiveInput = { type: 'move' | 'click'; x: number; y: number } | { type: 'active' }
 
 /** A zoom the user holds while recording. */
 export interface HeldZoom {
@@ -12,7 +12,9 @@ export interface HeldZoom {
 }
 
 const WHOLE = { width: 1, height: 1 }
-const { maxZoom, holdSec, typingHoldSec, followDeadZone } = defaultPlannerOptions(WHOLE, 0)
+const { maxZoom, followDeadZone } = defaultPlannerOptions(WHOLE, 0)
+/** With nothing more to do the camera leaves after this. The finished video knows what comes next and can leave sooner. */
+const HOLD_SEC = 5
 /** speed of the movement; a zoom takes about a second, as in the finished video */
 const PULL = 5.2
 /** longer pauses between two pictures would make the camera jump */
@@ -30,7 +32,6 @@ export class LiveCamera {
   private target = { x: 0.5, y: 0.5 }
   /** an automatic zoom lasts until then */
   private until = -Infinity
-  private lastAction = -Infinity
   private last: number | null = null
   private at = { cx: 0.5, cy: 0.5, zoom: 0 } // zoom as a logarithm, which the eye sees as an even speed
   private speed = { cx: 0, cy: 0, zoom: 0 }
@@ -42,18 +43,15 @@ export class LiveCamera {
   }
 
   input(e: LiveInput, now: number): void {
-    if (e.type === 'typing') {
-      // typing keeps a zoom going but never starts one
-      if (now - this.lastAction > typingHoldSec) return
-      this.lastAction = now
-      this.until = now + holdSec
+    if (e.type === 'active') {
+      // typing and scrolling keep a zoom going but never start one
+      if (now < this.until) this.until = now + HOLD_SEC
       return
     }
     this.pointer = { x: e.x, y: e.y }
     if (e.type === 'click') {
       if (!this.held && now > this.until) this.target = { ...this.pointer }
-      this.lastAction = now
-      this.until = now + holdSec
+      this.until = now + HOLD_SEC
     }
     this.follow(now)
   }

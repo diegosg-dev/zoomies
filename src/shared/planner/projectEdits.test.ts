@@ -164,6 +164,35 @@ describe('zooms edited by hand', () => {
   })
 })
 
+describe('staying zoomed in', () => {
+  const least = (path: ReturnType<typeof effectiveCameraPath>, t0: number, t1: number): number => {
+    let m = 9
+    for (let t = t0; t <= t1; t += 0.05) m = Math.min(m, cameraAt(path, t).zoom)
+    return m
+  }
+  const apart = [click(3, 300, 300), click(13, 1500, 800)]
+
+  it('stays between planned zooms, but leaves where the user made a zoom end', () => {
+    expect(least(effectiveCameraPath(meta(twoClicks, {}, 14)), 2, 8)).toBeGreaterThan(1.7)
+    const [first] = zoomBlocks(meta(twoClicks, {}, 14))
+    const project = editZoom(defaultProjectFile(), first!, { startSec: 1, endSec: 3, moved: true })
+    expect(least(effectiveCameraPath(meta(twoClicks, project, 14)), 4.5, 6)).toBe(1)
+  })
+  it('stays when a cut brings two zooms close together', () => {
+    const m = meta(apart, {}, 20)
+    expect(least(effectiveCameraPath(m), 3, 13)).toBe(1)
+    const timeline = makeTimelineMap([{ start: 5, end: 10 }], 20)
+    expect(least(effectiveCameraPath(m, timeline), 3, timeline.toNew(13))).toBeGreaterThan(1.7)
+  })
+  it('does not change the strength from zoom to zoom, unless the user did', () => {
+    const wide = [click(3, 300, 300), click(3.8, 1500, 800), click(8, 400, 400)]
+    const [a, b] = effectiveZoomSegments(meta(wide, {}, 14))
+    expect(b!.zoom).toBe(a!.zoom)
+    const own = editZoom(defaultProjectFile(), zoomBlocks(meta(wide, {}, 14))[1]!, { scale: 3 })
+    expect(effectiveZoomSegments(meta(wide, own, 14)).map((z) => z.zoom)).toEqual([a!.zoom, 3])
+  })
+})
+
 describe('camera in a video with cuts', () => {
   const screen = { width: 1920, height: 1080 }
   const viewsAt = (m: RecordingMeta, cuts: Array<{ start: number; end: number }>) => {

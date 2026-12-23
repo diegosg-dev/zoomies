@@ -13,7 +13,7 @@ describe('LiveCamera', () => {
     const zoomed = run(c, 0.5, 1.15).at(-1)!
     expect(zoomed.zoom).toBeGreaterThan(1.9)
     expect(zoomed.cx).toBeCloseTo(0.7, 1)
-    expect(run(c, 1.7, 3).at(-1)!.zoom).toBeCloseTo(1, 2)
+    expect(run(c, 1.7, 7).at(-1)!.zoom).toBeCloseTo(1, 2)
   })
 
   it('does nothing by itself when automatic zooms are off', () => {
@@ -43,14 +43,23 @@ describe('LiveCamera', () => {
     expect(run(c, 2, 2).at(-1)!.cx).toBeCloseTo(0.63, 2)
   })
 
+  it('does not go out between clicks that follow each other', () => {
+    const c = new LiveCamera()
+    for (let i = 0; i < 8; i++) {
+      c.input({ type: 'click', x: 0.2 + 0.07 * i, y: 0.5 }, i * 4)
+      const way = run(c, i * 4, 4)
+      if (i > 0) expect(Math.min(...way.map((p) => p.zoom))).toBeGreaterThan(1.95)
+    }
+  })
+
   it('goes on while the user types, but typing alone starts nothing', () => {
     const c = new LiveCamera()
-    c.input({ type: 'typing' }, 0)
+    c.input({ type: 'active' }, 0)
     expect(c.zoomed(0.1)).toBe(false)
     c.input({ type: 'click', x: 0.5, y: 0.5 }, 5)
-    for (let t = 5.5; t < 12; t += 0.5) c.input({ type: 'typing' }, t)
+    for (let t = 5.5; t < 12; t += 0.5) c.input({ type: 'active' }, t)
     expect(c.zoomed(12)).toBe(true)
-    expect(c.zoomed(14)).toBe(false)
+    expect(c.zoomed(17)).toBe(false)
   })
 
   it('never jumps and never shows more than the screen', () => {
