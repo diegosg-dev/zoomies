@@ -207,6 +207,67 @@ describe('renderFrame', () => {
     expect(rightPad[1]).toBeGreaterThan(90) // bright side glows through (green proves blur, flat red has none)
     expect(rightPad[1]).toBeLessThan(170) // but darkened, never full brightness
   })
+
+  it('maps a downscaled input frame correctly (live preview path)', () => {
+    // 64x36 screen in four solid quadrants; camera zoomed 2x at (24,13) shows
+    // vis = [8,4,32,18], straddling all four quadrants.
+    const screen = { width: 64, height: 36 }
+    const quadrant = (x: number, y: number): [number, number, number] =>
+      x < 32 ? (y < 18 ? [255, 0, 0] : [0, 0, 255]) : y < 18 ? [0, 255, 0] : [255, 255, 0]
+    const full = new Uint8Array(64 * 36 * 4)
+    for (let y = 0; y < 36; y++) {
+      for (let x = 0; x < 64; x++) {
+        const [r, g, b] = quadrant(x, y)
+        const p = (y * 64 + x) * 4
+        full[p] = r
+        full[p + 1] = g
+        full[p + 2] = b
+        full[p + 3] = 255
+      }
+    }
+    // half-resolution copy: pixel (hx,hy) = full pixel (2hx,2hy); exact inside quadrants
+    const half = new Uint8Array(32 * 18 * 4)
+    for (let y = 0; y < 18; y++) {
+      for (let x = 0; x < 32; x++) {
+        const sp = (y * 2 * 64 + x * 2) * 4
+        const p = (y * 32 + x) * 4
+        half[p] = full[sp]!
+        half[p + 1] = full[sp + 1]!
+        half[p + 2] = full[sp + 2]!
+        half[p + 3] = 255
+      }
+    }
+    const path: CameraPath = {
+      version: 1,
+      screen,
+      durationSec: 6,
+      keyframes: [
+        { t: 0, cx: 32, cy: 18, zoom: 1 },
+        { t: 0.5, cx: 24, cy: 13, zoom: 2 },
+        { t: 6, cx: 24, cy: 13, zoom: 2 }
+      ]
+    }
+    const render = (input: FrameInput) => {
+      const out = { width: 64, height: 36, data: new Uint8ClampedArray(64 * 36 * 4) }
+      renderFrame(input, path, 2, cursorStateAt([], 2, defaultCursorOptions()), renderOpts(screen, style({})), out)
+      return out
+    }
+    const fullOut = render({ width: 64, height: 36, data: full })
+    const halfOut = render({ width: 32, height: 18, data: half })
+    // output (ox,oy) shows screen (8 + ox/2, 4 + oy/2); vis covers screen
+    // x 8..40, y 4..22, so all four quadrants are partially visible.
+    // Sample deep inside each visible quadrant part.
+    const samples: Array<[number, number, [number, number, number]]> = [
+      [16, 10, [255, 0, 0]], // screen (16,9) top-left
+      [56, 10, [0, 255, 0]], // screen (36,9) top-right
+      [16, 34, [0, 0, 255]], // screen (16,21) bottom-left
+      [56, 34, [255, 255, 0]] // screen (36,21) bottom-right
+    ]
+    for (const [ox, oy, expected] of samples) {
+      expect(px(fullOut, ox, oy)).toEqual(expected)
+      expect(px(halfOut, ox, oy)).toEqual(expected) // downscaled input maps identically
+    }
+  })
 })
 
 describe('roundedRectAlpha', () => {

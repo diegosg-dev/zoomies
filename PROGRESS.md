@@ -210,3 +210,56 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
 - Export on the user's Windows machine needs FFmpeg on PATH (or PUNCHIN_FFMPEG) —
   stated in the release notes. Installer is unsigned (SmartScreen warning) — also noted.
 - 77/77 tests pass (new: windows demo backend test), typecheck/build clean.
+
+## Run 2 — 2026-12-23 (nightly) — milestone 5: review screen
+
+- **Review screen** (new view per recording, opened with a Review button):
+  live preview player, zoom list with delete (toggle) and resize (scale
+  slider) per automatic zoom, global zoom-strength slider, background
+  controls (color swatches + custom color, padding, corner radius,
+  blur/solid backdrop), reset-all-edits, and export — nothing more, per
+  the milestone.
+- **One camera path for preview and export**: new pure
+  `src/shared/planner/projectEdits.ts` — `autoZoomSegments` lists the
+  automatic zooms with stable ids (`auto-0`…); `effectiveCameraPath`
+  applies project.json edits (disabled zooms removed, per-zoom
+  scale/center overrides, `zoomStrength` multiplying only non-overridden
+  zooms, everything clamped on-screen, path still ends at full screen).
+  Export now uses it, so what the preview shows is what exports.
+  `buildCameraPath` was refactored to share `buildPathFromSegments`.
+- **Preview player** (`src/renderer/player.ts`): hidden `<video>` element
+  as frame source, each animation frame drawn through the SAME
+  `renderFrame` at reduced resolution (new downscaled-input support in
+  `renderFrame`; full-res export output unchanged), audio tracks
+  scheduled on the WebAudio clock with the shared cut map
+  (`segmentsToSchedule`), master clock with drift correction. New
+  `punchin-media://` privileged scheme in main serves recording files to
+  the renderer (CORS-enabled, confined to the recordings root) so media
+  plays and canvas readback stays untainted. New IPC `recording:load` /
+  `project:save`; all renderer-supplied paths are now validated against
+  the recordings root. `project.json` is sanitized on read and on save
+  (`src/shared/recording/project.ts`); it gains optional `zoomStrength`.
+- **Shared pure audio helpers** (`src/shared/audio/silence.ts`, now
+  node-free so the renderer can import it; ffmpeg decode moved to
+  `audio/decode.ts`): `floatToInt16`, `quantizeCutsToFrameGrid`,
+  `buildTimelineMap` (detect+quantize+map in one call, used by export
+  and preview), `segmentsToSchedule`.
+- Checked: 105/105 tests pass (new: projectEdits rules incl. override
+  wins over strength, strength never zooms past full screen, center
+  override stays on-screen, sanitize clamps, float/quantize/timeline/
+  scheduling helpers, downscaled-input frame mapping, plus a real-ffmpeg
+  integration test proving project.json background + deleted zooms reach
+  the exported MP4), typecheck and build clean. Visual check on a copy of
+  recordings/sample-02 with edits (zoom 0 deleted, zoom 1 at 3.5x,
+  strength 1.2, solid #1a1023 background, padding 64): exported frames
+  inspected — deleted zoom full screen, 3.5x zoom visibly stronger,
+  strength-scaled zoom at 3.0x, background/padding/radius correct.
+- Known problems: the Electron app was NOT launched here (no display) —
+  the preview player's runtime glue (media scheme, WebAudio scheduling,
+  video-element sync) is covered only by the pure-function tests; try
+  steps 4-5 in TRY-ON-WINDOWS.md. Preview renders below full resolution
+  and may drop frames on long recordings (milestone 10). Preview cut
+  detection decodes via WebAudio, so cut points can differ from export by
+  a few ms (both snap to the 30 fps grid). The cut-silences toggle is not
+  in the review UI (out of milestone scope). Preload still reports version
+  0.1.0 (pre-existing staleness).

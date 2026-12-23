@@ -1,5 +1,6 @@
 import type { CaptureSettings, CaptureSource } from './capture/capture'
-import type { RecordingManifest } from './recording/types'
+import type { RecordingMeta } from './recording/io'
+import type { ProjectFile, RecordingManifest } from './recording/types'
 
 export interface RecordingInfo {
   dir: string
@@ -12,6 +13,19 @@ export interface ExportProgress {
   total: number
 }
 
+/** Playable media URLs (punchin-media:// scheme) for a recording's files. */
+export interface RecordingMedia {
+  video: string
+  micAudio: string | null
+  systemAudio: string | null
+}
+
+/** Everything the review screen needs: metadata plus playable media URLs. */
+export interface RecordingLoad {
+  meta: RecordingMeta
+  media: RecordingMedia
+}
+
 /** Typed API exposed by the preload bridge and consumed by the renderer. */
 export interface PunchinApi {
   version: string
@@ -21,6 +35,8 @@ export interface PunchinApi {
   listRecordings(): Promise<RecordingInfo[]>
   listRecoverable(): Promise<RecordingInfo[]>
   markComplete(dir: string): Promise<void>
+  loadRecording(dir: string): Promise<RecordingLoad>
+  saveProject(dir: string, project: ProjectFile): Promise<ProjectFile>
   exportVideo(dir: string): Promise<{ outPath: string }>
   revealInFolder(path: string): Promise<void>
   onStopShortcut(cb: () => void): void

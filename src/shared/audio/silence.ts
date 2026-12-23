@@ -1,5 +1,3 @@
-import { spawn } from 'node:child_process'
-
 export interface CutRange {
   start: number
   end: number
@@ -146,40 +144,84 @@ export function makeTimelineMap(cuts: CutRange[], durationSec: number): Timeline
   return { cuts: sorted, kept, durationNew, timeSaved, toOld, toNew }
 }
 
-export interface PcmAudio {
-  samples: Int16Array
-  sampleRate: number
+/** Convert float samples (-1..1, e.g. from WebAudio decodeAudioData) to s16. */
+export function floatToInt16(samples: Float32Array): Int16Array {
+  const out = new Int16Array(samples.length)
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]!))
+    out[i] = Math.round(s * 32767)
+  }
+  return out
 }
 
-/** Decode any audio file to mono s16le PCM via ffmpeg (separate program). */
-export async function decodeAudioPcm(ffmpeg: string, file: string, sampleRate = 44100): Promise<PcmAudio> {
-  const proc = spawn(ffmpeg, [
-    '-hide_banner',
-    '-loglevel',
-    'error',
-    '-i',
-    file,
-    '-f',
-    's16le',
-    '-ac',
-    '1',
-    '-ar',
-    String(sampleRate),
-    'pipe:1'
-  ])
-  if (!proc.stdout) throw new Error('ffmpeg stdout unavailable')
-  const chunks: Buffer[] = []
-  let err = ''
-  proc.stderr?.on('data', (d: Buffer) => {
-    err += d.toString()
-  })
-  for await (const chunk of proc.stdout) chunks.push(chunk as Buffer)
-  const code = await new Promise<number>((res, rej) => {
-    proc.on('error', rej)
-    proc.on('close', (c) => res(c ?? 1))
-  })
-  if (code !== 0) throw new Error(`ffmpeg decode failed (exit ${code}): ${err}`)
-  const buf = Buffer.concat(chunks)
-  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) as ArrayBuffer
-  return { samples: new Int16Array(ab), sampleRate }
+/**
+ * Snap cut points to the output frame grid so audio trims and video frames
+ * share boundaries (no half-frame drift per cut). Sub-frame cuts are dropped.
+ */
+export function quantizeCutsToFrameGrid(cuts: CutRange[], fps: number): CutRange[] {
+  const safeFps = fps > 0 ? fps : 30
+  return cuts
+    .map((c) => ({
+      start: Math.round(c.start * safeFps) / safeFps,
+      end: Math.round(c.end * safeFps) / safeFps
+    }))
+    .filter((c) => c.end - c.start >= 1 / safeFps)
+}
+
+/**
+ * Full silence-cut pipeline as one pure function: PCM in, timeline map out.
+ * Used by export AND the preview player so both cut identically. Returns
+ * null when cutting is disabled or nothing worth cutting was found.
+ */
+export function buildTimelineMap(
+  samples: Int16Array,
+  sampleRate: number,
+  durationSec: number,
+  opts: { enabled?: boolean; fps?: number; silence?: SilenceOptions } = {}
+): TimelineMap | null {
+  if (opts.enabled === false) return null
+  const raw = detectSilences(samples, sampleRate, durationSec, opts.silence ?? defaultSilenceOptions())
+  const cuts = quantizeCutsToFrameGrid(raw, opts.fps ?? 30)
+  if (cuts.length === 0) return null
+  return makeTimelineMap(cuts, durationSec)
+}
+
+/** One audio segment to schedule on the WebAudio clock during preview. */
+export interface ScheduledSegment {
+  /** seconds from now (new timeline) when this segment starts playing */
+  atSec: number
+  /** offset into the source buffer (old timeline seconds) */
+  offsetSec: number
+  durationSec: number
+}
+
+/**
+ * Which source-buffer segments to schedule when (re)starting playback at
+ * new-timeline time `fromTNew`. Pure function; the preview player schedules
+ * every audio track with the same list so tracks stay in sync.
+ */
+export function segmentsToSchedule(
+  timeline: TimelineMap | null,
+  durationSec: number,
+  fromTNew: number
+): ScheduledSegment[] {
+  const kept = timeline ? timeline.kept : [{ start: 0, end: durationSec }]
+  const durationNew = timeline ? timeline.durationNew : durationSec
+  const from = Math.max(0, Math.min(fromTNew, durationNew))
+  const out: ScheduledSegment[] = []
+  let acc = 0
+  for (const k of kept) {
+    const len = k.end - k.start
+    const n0 = acc
+    const n1 = acc + len
+    acc = n1
+    if (n1 <= from) continue
+    const skip = Math.max(0, from - n0)
+    out.push({
+      atSec: Math.max(0, n0 - from),
+      offsetSec: k.start + skip,
+      durationSec: len - skip
+    })
+  }
+  return out
 }

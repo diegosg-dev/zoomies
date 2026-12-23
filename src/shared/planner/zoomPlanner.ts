@@ -161,10 +161,16 @@ export function visibleRect(cam: CameraState, screen: ScreenSize): Rect {
 type PositionedEvent = Extract<RecordedEvent, { x: number; y: number }>
 
 /**
- * Pure function: events in, camera path out. The same function is used for
- * preview and export so they match.
+ * Build the camera keyframes for a set of zoom segments: zoom in just before
+ * the action, hold, follow the mouse gently, zoom out when idle. Pure
+ * function; shared by the automatic planner and the project-edit pipeline so
+ * preview and export always match.
  */
-export function buildCameraPath(events: RecordedEvent[], opts: PlannerOptions): CameraPath {
+export function buildPathFromSegments(
+  segments: ZoomSegment[],
+  events: RecordedEvent[],
+  opts: PlannerOptions
+): CameraPath {
   const { screen } = opts
   const center0: CameraState = { cx: screen.width / 2, cy: screen.height / 2, zoom: 1 }
   const keyframes: CameraKeyframe[] = [{ t: 0, ...center0 }]
@@ -173,9 +179,6 @@ export function buildCameraPath(events: RecordedEvent[], opts: PlannerOptions): 
     if (last && k.t - last.t < opts.minKeyframeGapSec) return
     keyframes.push(k)
   }
-
-  const actions = collectClickActions(events, opts)
-  const segments = planZoomSegments(actions, opts)
 
   for (const seg of segments) {
     const s = Math.max(0, seg.start)
@@ -205,6 +208,16 @@ export function buildCameraPath(events: RecordedEvent[], opts: PlannerOptions): 
 
   push({ t: opts.durationSec, cx: center0.cx, cy: center0.cy, zoom: 1 })
   return { version: 1, screen, durationSec: opts.durationSec, keyframes }
+}
+
+/**
+ * Pure function: events in, camera path out. The same function is used for
+ * preview and export so they match.
+ */
+export function buildCameraPath(events: RecordedEvent[], opts: PlannerOptions): CameraPath {
+  const actions = collectClickActions(events, opts)
+  const segments = planZoomSegments(actions, opts)
+  return buildPathFromSegments(segments, events, opts)
 }
 
 const smootherstep = (u: number): number => u * u * u * (u * (u * 6 - 15) + 10)

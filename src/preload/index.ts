@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { CaptureSettings, CaptureSource } from '../shared/capture/capture'
-import type { ExportProgress, PunchinApi, RecordingInfo } from '../shared/ipc'
+import type { ExportProgress, PunchinApi, RecordingInfo, RecordingLoad } from '../shared/ipc'
+import type { ProjectFile } from '../shared/recording/types'
 
 const api: PunchinApi = {
   version: '0.1.0',
@@ -11,6 +12,9 @@ const api: PunchinApi = {
   listRecordings: () => ipcRenderer.invoke('recordings:list') as Promise<RecordingInfo[]>,
   listRecoverable: () => ipcRenderer.invoke('recordings:recoverable') as Promise<RecordingInfo[]>,
   markComplete: (dir: string) => ipcRenderer.invoke('recordings:markComplete', dir) as Promise<void>,
+  loadRecording: (dir: string) => ipcRenderer.invoke('recording:load', dir) as Promise<RecordingLoad>,
+  saveProject: (dir: string, project: ProjectFile) =>
+    ipcRenderer.invoke('project:save', dir, project) as Promise<ProjectFile>,
   exportVideo: (dir: string) => ipcRenderer.invoke('export:start', dir) as Promise<{ outPath: string }>,
   revealInFolder: (path: string) => ipcRenderer.invoke('export:reveal', path) as Promise<void>,
   onStopShortcut: (cb: () => void) => {

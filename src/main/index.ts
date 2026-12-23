@@ -1,7 +1,11 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, shell } from 'electron'
-import { join } from 'node:path'
+import { app, BrowserWindow, globalShortcut, ipcMain, net, protocol, shell } from 'electron'
+import { writeFile } from 'node:fs/promises'
+import { join, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { CaptureSettings } from '../shared/capture/capture'
 import { createFakeBackend } from '../shared/capture/capture'
+import { RECORDING_FILES, readRecordingMeta } from '../shared/recording/io'
+import { sanitizeProject } from '../shared/recording/project'
 import { exportRecording } from '../shared/render/export'
 import {
   findRecoverableRecordings,
@@ -12,7 +16,7 @@ import {
 import { createWindowsBackend } from './windowsBackend'
 
 // Recordings live outside the repo. PUNCHIN_RECORDINGS_DIR overrides the location (dev/tests).
-const recordingsRoot = process.env.PUNCHIN_RECORDINGS_DIR ?? join(app.getPath('userData'), 'recordings')
+const recordingsRoot = resolve(process.env.PUNCHIN_RECORDINGS_DIR ?? join(app.getPath('userData'), 'recordings'))
 
 // Windows builds currently run in clearly-labeled DEMO mode (generated
 // recordings) until real capture lands — see TRY-ON-WINDOWS.md and
@@ -22,6 +26,31 @@ const backend = process.platform === 'win32' ? createWindowsBackend() : createFa
 const session = new RecorderSession({ recorderFactory: () => backend.createRecorder(), recordingsRoot })
 
 const STOP_SHORTCUT = 'CommandOrControl+Shift+X'
+
+// punchin-media:// serves recording files to the renderer (preview player).
+// Registered as a secure, standard scheme with fetch + streaming so media
+// elements can play it and canvas readback stays untainted. Requests are
+// confined to the recordings root — this must never become a general file
+// server.
+const MEDIA_SCHEME = 'punchin-media'
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: MEDIA_SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true }
+  }
+])
+
+const mediaUrlFor = (absPath: string): string =>
+  `${MEDIA_SCHEME}://media/${encodeURIComponent(absPath)}`
+
+/** Resolve a renderer-supplied path, refusing anything outside the recordings root. */
+const insideRecordings = (p: string): string => {
+  const abs = resolve(p)
+  if (abs !== recordingsRoot && !abs.startsWith(recordingsRoot + sep)) {
+    throw new Error('path outside the recordings folder')
+  }
+  return abs
+}
 
 let win: BrowserWindow | null = null
 
@@ -50,6 +79,20 @@ const createWindow = (): void => {
 }
 
 app.whenReady().then(() => {
+  protocol.handle(MEDIA_SCHEME, async (request) => {
+    try {
+      const url = new URL(request.url)
+      if (url.host !== 'media') return new Response('not found', { status: 404 })
+      const abs = insideRecordings(decodeURIComponent(url.pathname.replace(/^\//, '')))
+      const res = await net.fetch(pathToFileURL(abs).toString())
+      const headers = new Headers(res.headers)
+      headers.set('Access-Control-Allow-Origin', '*')
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
+    } catch (err) {
+      return new Response(err instanceof Error ? err.message : String(err), { status: 403 })
+    }
+  })
+
   ipcMain.handle('sources:list', () => backend.listSources())
   ipcMain.handle('record:start', (_e, settings: Omit<CaptureSettings, 'outDir'>) => session.start(settings))
   ipcMain.handle('record:stop', async () => {
@@ -59,18 +102,39 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('recordings:list', () => listRecordings(recordingsRoot))
   ipcMain.handle('recordings:recoverable', () => findRecoverableRecordings(recordingsRoot))
-  ipcMain.handle('recordings:markComplete', (_e, dir: string) => markRecordingComplete(dir))
+  ipcMain.handle('recordings:markComplete', (_e, dir: string) => markRecordingComplete(insideRecordings(dir)))
+  ipcMain.handle('recording:load', async (_e, dir: string) => {
+    const safe = insideRecordings(dir)
+    const meta = await readRecordingMeta(safe)
+    const f = meta.manifest.files
+    return {
+      meta,
+      media: {
+        video: mediaUrlFor(join(safe, f.video)),
+        micAudio: f.micAudio ? mediaUrlFor(join(safe, f.micAudio)) : null,
+        systemAudio: f.systemAudio ? mediaUrlFor(join(safe, f.systemAudio)) : null
+      }
+    }
+  })
+  ipcMain.handle('project:save', async (_e, dir: string, project: unknown) => {
+    const safe = insideRecordings(dir)
+    await readRecordingMeta(safe) // must be a real recording folder
+    const clean = sanitizeProject(project)
+    await writeFile(join(safe, RECORDING_FILES.project), JSON.stringify(clean, null, 2) + '\n', 'utf8')
+    return clean
+  })
   ipcMain.handle('export:start', async (e, dir: string) => {
-    const outPath = join(dir, 'export.mp4')
+    const safe = insideRecordings(dir)
+    const outPath = join(safe, 'export.mp4')
     const result = await exportRecording({
-      recordingDir: dir,
+      recordingDir: safe,
       outPath,
-      onProgress: (done, total) => e.sender.send('export:progress', { dir, done, total })
+      onProgress: (done, total) => e.sender.send('export:progress', { dir: safe, done, total })
     })
     return { outPath: result.outPath }
   })
   ipcMain.handle('export:reveal', (_e, path: string) => {
-    shell.showItemInFolder(path)
+    shell.showItemInFolder(insideRecordings(path))
   })
 
   globalShortcut.register(STOP_SHORTCUT, () => {

@@ -76,6 +76,11 @@ export interface ProjectFile {
   background: BackgroundStyle
   /** automatic silence cutting at export (default true) */
   cutSilences?: boolean
+  /**
+   * Global multiplier on the automatic zoom level (default 1). Applies only
+   * to zooms without an explicit per-zoom scale override.
+   */
+  zoomStrength?: number
 }
 
 export const defaultProjectFile = (): ProjectFile => ({

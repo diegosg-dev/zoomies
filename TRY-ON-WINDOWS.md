@@ -40,3 +40,18 @@ Nothing below has been run on Windows.
 3. Export a recording to MP4 (renderer from milestone 2).
    Expected: smooth zooms on clicks, enlarged cursor with click ripple,
    rounded-corner background with shadow, mic+system audio in sync.
+4. Review screen: click **Review** on a recording.
+   Expected: the preview plays the automatic result — zooms, enlarged
+   cursor, click glow, silences cut — with mic/system audio in sync;
+   play/pause and the seek bar work; a "Silences cut — Xs saved" note
+   appears when cutting removed time.
+5. Review edits: toggle a zoom off (delete), drag its scale slider
+   (resize), move the zoom-strength slider, change background color,
+   padding, corner radius and backdrop, then Export.
+   Expected: the preview updates live to match every edit; the exported
+   MP4 shows them (deleted zoom stays full screen, resized zoom is
+   stronger, new background) and the recording's `project.json` contains
+   the edits. "Reset all edits" restores the automatic result.
+   Note: the preview renders below full resolution for speed, so it can
+   look softer than the export, and on long recordings it may drop frames
+   (milestone 10 speed work) — audio must stay in sync regardless.

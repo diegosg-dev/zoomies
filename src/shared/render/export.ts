@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
-import { decodeAudioPcm, detectSilences, makeTimelineMap, type TimelineMap } from '../audio/silence'
-import { planRecording } from '../pipeline'
+import { buildTimelineMap, type TimelineMap } from '../audio/silence'
+import { decodeAudioPcm } from '../audio/decode'
+import { effectiveCameraPath } from '../planner/projectEdits'
 import { planVerticalCamera } from '../planner/verticalPlanner'
 import { RECORDING_FILES, readRecordingMeta } from '../recording/io'
 import type { ScreenSize } from '../recording/types'
@@ -56,7 +57,9 @@ export interface ExportResult {
  */
 export async function exportRecording(opts: ExportOptions): Promise<ExportResult> {
   const meta = await readRecordingMeta(opts.recordingDir)
-  const basePath = planRecording(meta)
+  // Preview and export share this one path: project.json edits (disabled
+  // zooms, per-zoom scale/center, zoom strength) apply to both.
+  const basePath = effectiveCameraPath(meta)
   const ffmpeg = opts.ffmpegPath ?? resolveFfmpegPath()
   const screen: ScreenSize = { width: meta.manifest.screen.width, height: meta.manifest.screen.height }
   const videoPath = join(opts.recordingDir, meta.manifest.files.video)
@@ -84,16 +87,7 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
     const detectPath = join(opts.recordingDir, detectFile)
     if (existsSync(detectPath)) {
       const pcm = await decodeAudioPcm(ffmpeg, detectPath)
-      const rawCuts = detectSilences(pcm.samples, pcm.sampleRate, durationSec)
-      // quantize cut points to the output frame grid so audio trims and video
-      // frames land on the same boundaries (no half-frame drift per cut)
-      const cuts = rawCuts
-        .map((c) => ({
-          start: Math.round(c.start * outFps) / outFps,
-          end: Math.round(c.end * outFps) / outFps
-        }))
-        .filter((c) => c.end - c.start >= 1 / outFps)
-      if (cuts.length > 0) timeline = makeTimelineMap(cuts, durationSec)
+      timeline = buildTimelineMap(pcm.samples, pcm.sampleRate, durationSec, { fps: outFps })
     }
   }
   const effectiveDuration = timeline ? timeline.durationNew : durationSec

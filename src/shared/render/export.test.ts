@@ -1,12 +1,16 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
 import { generateTestRecording } from '../generator/generate'
+import { autoZoomSegments } from '../planner/projectEdits'
+import { RECORDING_FILES, readRecordingMeta } from '../recording/io'
+import { sanitizeProject } from '../recording/project'
+import { defaultProjectFile } from '../recording/types'
 import { exportRecording } from './export'
 
 const execFileAsync = promisify(execFile)
@@ -101,4 +105,76 @@ describe('exportRecording (integration, real ffmpeg)', () => {
     expect(result.width).toBe(info.width)
     expect(result.height).toBe(info.height)
   }, 120000)
+
+  it('applies project.json edits (background color, deleted zooms) to the export', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'punchin-export-edits-'))
+    const recDir = join(dir, 'rec')
+    await generateTestRecording({
+      outDir: recDir,
+      screen: { width: 640, height: 360 },
+      durationSec: 4,
+      fps: 10,
+      seed: 3,
+      webcam: false
+    })
+    const meta = await readRecordingMeta(recDir)
+    const zooms = autoZoomSegments(meta)
+    expect(zooms.length).toBeGreaterThan(0) // the scripted scene clicks
+
+    // project: solid red background + every automatic zoom deleted
+    const edited = sanitizeProject({
+      ...defaultProjectFile(),
+      background: { color: '#ff0000', paddingPx: 48, cornerRadiusPx: 24, backdrop: 'solid' },
+      zooms: zooms.map((z) => ({
+        id: z.id,
+        startSec: z.startSec,
+        endSec: z.endSec,
+        center: z.center,
+        scale: z.scale,
+        disabled: true
+      }))
+    })
+    await writeFile(join(recDir, RECORDING_FILES.project), JSON.stringify(edited, null, 2), 'utf8')
+    const ffmpeg = resolveFfmpegPath()
+    const editedResult = await exportRecording({
+      recordingDir: recDir,
+      outPath: join(dir, 'edited.mp4'),
+      outFps: 10,
+      outScale: 0.5,
+      cutSilences: false
+    })
+
+    // same recording, default project, for comparison
+    await writeFile(join(recDir, RECORDING_FILES.project), JSON.stringify(defaultProjectFile(), null, 2), 'utf8')
+    const plainResult = await exportRecording({
+      recordingDir: recDir,
+      outPath: join(dir, 'plain.mp4'),
+      outFps: 10,
+      outScale: 0.5,
+      cutSilences: false
+    })
+    expect(editedResult.frames).toBe(plainResult.frames)
+
+    const frameAt = async (file: string, t: number): Promise<Buffer> => {
+      const { stdout } = await execFileAsync(
+        ffmpeg,
+        ['-ss', String(t), '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'],
+        { maxBuffer: 64 * 1024 * 1024, encoding: 'buffer' }
+      )
+      return stdout
+    }
+    // sample inside the first zoom window: automatic export is zoomed there,
+    // the edited export must not be
+    const t = (zooms[0]!.startSec + zooms[0]!.endSec) / 2
+    const editedFrame = await frameAt(join(dir, 'edited.mp4'), t)
+    const plainFrame = await frameAt(join(dir, 'plain.mp4'), t)
+
+    // top-left corner sits in the padding: solid red background proves the
+    // project.json background reached the renderer
+    expect(editedFrame[0]!).toBeGreaterThan(200)
+    expect(editedFrame[1]!).toBeLessThan(60)
+    expect(editedFrame[2]!).toBeLessThan(60)
+    // and the picture itself differs (zoom deleted vs automatic zoom)
+    expect(Buffer.compare(editedFrame, plainFrame)).not.toBe(0)
+  }, 240000)
 })

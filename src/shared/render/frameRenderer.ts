@@ -362,13 +362,18 @@ export function renderFrame(
     }
   }
 
-  // screen content, camera-cropped, mapped into the content rect
+  // screen content, camera-cropped, mapped into the content rect.
+  // The input may be a downscaled copy of the screen frame (live preview);
+  // screen coordinates are mapped into input pixels. Full-resolution input
+  // (export) keeps scale 1, so export output is unchanged.
+  const inScaleX = input.width / screen.width
+  const inScaleY = input.height / screen.height
   for (let oy = cy0; oy < cy0 + ch; oy++) {
     for (let ox = cx0; ox < cx0 + cw; ox++) {
       const m = mask[(oy - cy0) * cw + (ox - cx0)]!
       if (m <= 0) continue
-      const ix = vis.x + ((ox - cx0) / cw) * vis.w
-      const iy = vis.y + ((oy - cy0) / ch) * vis.h
+      const ix = (vis.x + ((ox - cx0) / cw) * vis.w) * inScaleX
+      const iy = (vis.y + ((oy - cy0) / ch) * vis.h) * inScaleY
       const [r, g, b] = sampleBilinear(input, ix, iy)
       const p = (oy * W + ox) * 4
       data[p] = data[p]! * (1 - m) + r * m

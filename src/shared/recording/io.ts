@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { validateEvents } from './events'
+import { sanitizeProject } from './project'
 import type { EventsFile, ProjectFile, RecordingManifest } from './types'
 
 /**
@@ -39,8 +40,10 @@ const readJson = async <T>(path: string): Promise<T> => JSON.parse(await readFil
 export async function readRecordingMeta(dir: string): Promise<RecordingMeta> {
   const manifest = await readJson<RecordingManifest>(join(dir, RECORDING_FILES.manifest))
   const events = await readJson<EventsFile>(join(dir, RECORDING_FILES.events))
-  const project = await readJson<ProjectFile>(join(dir, RECORDING_FILES.project))
+  const rawProject = await readJson<unknown>(join(dir, RECORDING_FILES.project))
   const errors = validateEvents(events.events, manifest.durationSec)
   if (errors.length > 0) throw new Error(`invalid ${RECORDING_FILES.events}: ${errors.join('; ')}`)
-  return { manifest, events, project }
+  // project.json is user-editable; sanitize on read so bad values can never
+  // reach the planner or renderer
+  return { manifest, events, project: sanitizeProject(rawProject) }
 }
