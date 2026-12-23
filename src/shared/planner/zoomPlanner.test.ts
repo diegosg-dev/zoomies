@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'vitest'
+import type { RecordedEvent, ScreenSize } from '../recording/types'
+import { mulberry32 } from '../generator/prng'
+import {
+  buildCameraPath,
+  cameraAt,
+  clampCenter,
+  collectClickActions,
+  defaultPlannerOptions,
+  planZoomSegments,
+  visibleRect
+} from './zoomPlanner'
+
+const screen: ScreenSize = { width: 1920, height: 1080 }
+const click = (t: number, x: number, y: number): RecordedEvent => ({ t, type: 'click', x, y, button: 'left' })
+const move = (t: number, x: number, y: number): RecordedEvent => ({ t, type: 'move', x, y })
+const opts = (durationSec = 12) => defaultPlannerOptions(screen, durationSec)
+
+describe('collectClickActions', () => {
+  it('groups nearby clicks in time and space into one action', () => {
+    const actions = collectClickActions([click(2, 100, 100), click(2.3, 150, 120), click(2.6, 120, 90)], opts())
+    expect(actions).toHaveLength(1)
+    expect(actions[0]?.clicks).toBe(3)
+  })
+
+  it('separates clicks that are far apart in time', () => {
+    const actions = collectClickActions([click(2, 100, 100), click(5, 100, 100)], opts())
+    expect(actions).toHaveLength(2)
+  })
+
+  it('separates clicks that are far apart in space even at nearly the same time', () => {
+    const actions = collectClickActions([click(2, 100, 100), click(2.1, 1500, 900)], opts())
+    expect(actions).toHaveLength(2)
+  })
+})
+
+describe('planZoomSegments', () => {
+  it('starts before the first click (anticipation) and holds after the last', () => {
+    const o = opts()
+    const segs = planZoomSegments(collectClickActions([click(3, 500, 400), click(3.4, 520, 420)], o), o)
+    expect(segs).toHaveLength(1)
+    expect(segs[0]!.start).toBeLessThan(3)
+    expect(segs[0]!.end).toBeGreaterThan(3.4)
+  })
+
+  it('never makes a zoom shorter than minZoomSec', () => {
+    const o = opts()
+    for (const t of [2, 5.5, 9]) {
+      const segs = planZoomSegments(collectClickActions([click(t, 500, 400)], o), o)
+      for (const s of segs) expect(s.end - s.start).toBeGreaterThanOrEqual(o.minZoomSec - 1e-9)
+    }
+  })
+
+  it('merges zoom windows whose transitions overlap', () => {
+    const o = opts()
+    // far apart in space -> two actions, but their zoom windows overlap in time
+    const segs = planZoomSegments(collectClickActions([click(2, 100, 100), click(2.8, 900, 700)], o), o)
+    expect(segs).toHaveLength(1)
+  })
+})
+
+describe('buildCameraPath', () => {
+  it('produces strictly increasing keyframes starting at t=0 with zoom 1', () => {
+    const path = buildCameraPath([click(3, 500, 400), move(3.2, 520, 420)], opts())
+    expect(path.keyframes[0]).toMatchObject({ t: 0, zoom: 1 })
+    for (let i = 1; i < path.keyframes.length; i++) {
+      expect(path.keyframes[i]!.t).toBeGreaterThan(path.keyframes[i - 1]!.t)
+    }
+  })
+
+  it('is fully zoomed in at the moment of the click', () => {
+    const o = opts()
+    const path = buildCameraPath([click(4, 500, 400)], o)
+    expect(cameraAt(path, 4).zoom).toBeCloseTo(o.maxZoom, 6)
+  })
+
+  it('starts zooming in just before the action', () => {
+    const o = opts()
+    const path = buildCameraPath([click(4, 500, 400)], o)
+    const mid = cameraAt(path, 4 - o.anticipationSec / 2)
+    expect(mid.zoom).toBeGreaterThan(1.05)
+    expect(mid.zoom).toBeLessThan(o.maxZoom)
+  })
+
+  it('zooms back out when idle and ends at zoom 1', () => {
+    const o = opts()
+    const path = buildCameraPath([click(4, 500, 400)], o)
+    expect(cameraAt(path, o.durationSec).zoom).toBe(1)
+    const after = 4 + o.holdSec + o.rampSec + 0.2
+    expect(cameraAt(path, after).zoom).toBe(1)
+  })
+
+  it('keeps every visible rectangle inside the screen, including corner clicks', () => {
+    const o = opts(12)
+    const events: RecordedEvent[] = [
+      click(1, 0, 0),
+      click(4, 1919, 1079),
+      click(7, 960, 0),
+      move(5, 100, 100),
+      move(5.2, 1800, 1000),
+      ...Array.from({ length: 20 }, (_, i) => move(8 + i * 0.05, (i * 97) % 1920, (i * 61) % 1080))
+    ]
+    const path = buildCameraPath(events, o)
+    for (let t = 0; t <= o.durationSec; t += 1 / 120) {
+      const r = visibleRect(cameraAt(path, t), screen)
+      expect(r.x).toBeGreaterThanOrEqual(-1e-6)
+      expect(r.y).toBeGreaterThanOrEqual(-1e-6)
+      expect(r.x + r.w).toBeLessThanOrEqual(screen.width + 1e-6)
+      expect(r.y + r.h).toBeLessThanOrEqual(screen.height + 1e-6)
+    }
+  })
+
+  it('never shows outside the screen for random event streams', () => {
+    const rnd = mulberry32(42)
+    for (let trial = 0; trial < 5; trial++) {
+      const events: RecordedEvent[] = Array.from({ length: 30 }, () => {
+        const t = rnd() * 12
+        return rnd() < 0.4 ? click(t, rnd() * 1920, rnd() * 1080) : move(t, rnd() * 1920, rnd() * 1080)
+      }).sort((a, b) => a.t - b.t)
+      const o = opts(12)
+      const path = buildCameraPath(events, o)
+      for (let t = 0; t <= 12; t += 1 / 60) {
+        const r = visibleRect(cameraAt(path, t), screen)
+        expect(r.x).toBeGreaterThanOrEqual(-1e-6)
+        expect(r.y).toBeGreaterThanOrEqual(-1e-6)
+        expect(r.x + r.w).toBeLessThanOrEqual(screen.width + 1e-6)
+        expect(r.y + r.h).toBeLessThanOrEqual(screen.height + 1e-6)
+      }
+    }
+  })
+
+  it('never makes a zoom shorter than about a second (sampled)', () => {
+    const o = opts(12)
+    const path = buildCameraPath([click(2, 100, 100), click(6, 1500, 900)], o)
+    let spans = 0
+    let inSpan = false
+    let spanLen = 0
+    let maxSpan = 0
+    const dt = 1 / 240
+    for (let t = 0; t <= 12; t += dt) {
+      if (cameraAt(path, t).zoom > 1.05) {
+        if (!inSpan) {
+          inSpan = true
+          spanLen = 0
+          spans++
+        }
+        spanLen += dt
+        maxSpan = Math.max(maxSpan, spanLen)
+      } else {
+        inSpan = false
+      }
+    }
+    expect(spans).toBe(2)
+    expect(maxSpan).toBeGreaterThanOrEqual(o.minZoomSec)
+  })
+
+  it('does not jitter: camera is exactly still during a hold with no mouse movement', () => {
+    const path = buildCameraPath([click(4, 500, 400)], opts(12))
+    const a = cameraAt(path, 4.2)
+    const b = cameraAt(path, 4.5)
+    const c = cameraAt(path, 4.7)
+    expect(a).toEqual(b)
+    expect(b).toEqual(c)
+  })
+
+  it('is continuous: no jumps between dense samples', () => {
+    const o = opts(12)
+    const events: RecordedEvent[] = [
+      click(3, 300, 300),
+      ...Array.from({ length: 40 }, (_, i) => move(3 + i * 0.05, 300 + i * 20, 300 + (i % 7) * 30)),
+      click(8, 1500, 800)
+    ]
+    const path = buildCameraPath(events, o)
+    const dt = 1 / 240
+    let prev = cameraAt(path, 0)
+    for (let t = dt; t <= 12; t += dt) {
+      const cur = cameraAt(path, t)
+      expect(Math.abs(cur.zoom - prev.zoom)).toBeLessThan(0.05)
+      expect(Math.hypot(cur.cx - prev.cx, cur.cy - prev.cy)).toBeLessThan(40)
+      prev = cur
+    }
+  })
+
+  it('follows the mouse gently during a zoom (moves toward it, does not snap)', () => {
+    const o = opts(12)
+    const events: RecordedEvent[] = [
+      click(3, 300, 300),
+      ...Array.from({ length: 7 }, (_, i) => move(3.1 + i * 0.1, 300 + (i + 1) * 60, 300 + (i + 1) * 20))
+    ]
+    const path = buildCameraPath(events, o)
+    const cam = cameraAt(path, 3.7)
+    expect(cam.cx).toBeGreaterThan(500) // moved substantially toward the mouse
+    expect(cam.cx).toBeLessThan(690) // but did not snap to the last mouse position (720)
+    expect(cam.zoom).toBeCloseTo(o.maxZoom, 6)
+  })
+
+  it('stays at zoom 1 for the whole video when there are no clicks', () => {
+    const o = opts(6)
+    const path = buildCameraPath([move(1, 100, 100), move(2, 200, 200)], o)
+    for (let t = 0; t <= 6; t += 0.1) expect(cameraAt(path, t).zoom).toBe(1)
+    expect(visibleRect(cameraAt(path, 3), screen)).toEqual({ x: 0, y: 0, w: screen.width, h: screen.height })
+  })
+})
+
+describe('clampCenter', () => {
+  it('clamps a corner target so the visible rect stays on screen', () => {
+    const c = clampCenter(0, 0, 2.5, screen)
+    const r = visibleRect(c, screen)
+    expect(r.x).toBeGreaterThanOrEqual(0)
+    expect(r.y).toBeGreaterThanOrEqual(0)
+    expect(r.x + r.w).toBeLessThanOrEqual(screen.width)
+    expect(r.y + r.h).toBeLessThanOrEqual(screen.height)
+  })
+})

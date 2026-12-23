@@ -70,6 +70,7 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | nanoid@3.3.20 | MIT |
 | node-releases@2.0.70 | MIT |
 | obug@3.0.0 | MIT |
+| pathe@2.0.3 | MIT |
 | picocolors@1.1.1 | ISC |
 | picomatch@4.0.7 | MIT |
 | postcss@8.5.35 | MIT |
@@ -86,9 +87,10 @@ All dependencies of PunchIn, with their license as declared in their package.jso
 | undici-types@8.9.0 | MIT |
 | undici@7.30.5 | MIT |
 | update-browserslist-db@1.4.0 | MIT |
+| vite-node@6.0.0 | MIT |
 | vite@8.4.5 | MIT |
 | vitest@5.1.2 | MIT |
 | why-is-node-running@3.2.1 | MIT |
 | yallist@3.1.1 | ISC |
 
-Total: 86 packages.
+Total: 88 packages.
