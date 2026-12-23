@@ -73,7 +73,26 @@ export interface ZoomEdit {
   moved?: boolean
   /** the camera stays on `center` instead of following the pointer */
   still?: boolean
+  /** the camera cuts there and back instead of moving */
+  instant?: boolean
+  /** a magnifying glass over the spot; the camera itself does not move */
+  glass?: boolean
 }
+
+export const ZOOM_SPEEDS = ['calm', 'normal', 'quick', 'instant'] as const
+export type ZoomSpeed = (typeof ZOOM_SPEEDS)[number]
+
+/** How the camera moves. Everything absent means the normal value. */
+export interface MotionSettings {
+  speed?: ZoomSpeed
+  /** motion blur, 0 = none, 1 = normal */
+  blur?: number
+  /** automatic zooms: seconds the camera is there before the click (normally 0) */
+  leadSec?: number
+  /** automatic zooms: seconds it stays after the last click (normally NORMAL_STAY_SEC) */
+  staySec?: number
+}
+export const NORMAL_STAY_SEC = 2.5
 
 export interface BackgroundStyle {
   color: string
@@ -163,6 +182,7 @@ export interface ProjectFile {
    * to zooms without an explicit per-zoom scale override.
    */
   zoomStrength?: number
+  motion?: MotionSettings
   /** burned-in captions + SRT export; absent means no captions */
   captions?: CaptionsSettings
   /** shape of the exported video (default '16:9', the whole screen) */

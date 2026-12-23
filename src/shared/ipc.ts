@@ -1,7 +1,7 @@
 import type { CaptureSettings, CaptureSource } from './capture/capture'
 import type { CutRange } from './audio/silence'
 import type { RecordingMeta } from './recording/io'
-import type { ProjectFile, RecordingManifest } from './recording/types'
+import type { MotionSettings, ProjectFile, RecordingManifest } from './recording/types'
 import type { UiAction } from './recorder/uiState'
 import type { HeldZoom, LiveInput } from './planner/liveCamera'
 
@@ -72,6 +72,8 @@ export interface AppSettings {
   countdown: (typeof COUNTDOWNS)[number]
   /** zoom in where the user clicks */
   autoZoom: boolean
+  /** how the camera moves in new recordings */
+  motion: MotionSettings
   /** show what is filmed on another screen while recording */
   liveView: boolean
   exportsFolder: string

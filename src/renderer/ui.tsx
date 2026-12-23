@@ -30,6 +30,7 @@ const ICONS = {
   export: '<path d="M12 15V3M7 8l5-5 5 5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',
   look: '<rect width="18" height="18" x="3" y="3" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
   zoom: '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><rect x="8" y="9" width="8" height="6" rx="1"/>',
+  glass: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m21 21-5.7-5.7"/>',
   cursor: '<path d="m4 4 6.5 16 2.3-6.8 6.7-2.4z"/>',
   captions: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M6 14.5h5M14.5 14.5H18M6 11h2.500M11.5 11H18"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.900M14.5 14.5 20 20M8.1 8.1 12 12"/>',

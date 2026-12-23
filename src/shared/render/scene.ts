@@ -1,6 +1,8 @@
 import type { CaptionOverlay } from '../captions/captions'
 import type { Rect } from '../recording/types'
+import { GLASS_SIZE, type GlassState } from '../planner/magnifier'
 import type { CursorState } from './cursor'
+import { sweep, type Optics, type Shot, type Texture } from './optics'
 import { drawWallpaper, wallpaperOf } from './wallpapers'
 import { gradientOf, type RenderStyle, type Rgb } from './style'
 
@@ -20,6 +22,8 @@ export interface Picture {
   height: number
   /** the picture as a canvas, if it is one: shapes can be filled with that directly */
   image?: () => CanvasImageSource | null
+  /** the picture for the graphics card; null when there is none yet */
+  texture?: () => Texture | null
   draw(ctx: Ctx2D, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void
 }
 
@@ -34,7 +38,12 @@ export class SceneKit {
   private scratch = new Map<string, Layer>()
   private kept = new Map<string, Layer>()
 
-  constructor(readonly createLayer: (w: number, h: number) => Layer) {}
+  /** `optics`: enlarging and motion blur on the graphics card, where there is one */
+  constructor(readonly createLayer: (w: number, h: number) => Layer, readonly optics: Optics | null = null) {}
+
+  dispose(): void {
+    this.optics?.dispose()
+  }
 
   /** what lies behind the content (background, drop shadow): painted once, then reused */
   backLayer(key: string, w: number, h: number, paint: (ctx: Ctx2D) => void): Layer {
@@ -74,6 +83,11 @@ export interface SceneFrame {
   screen: { width: number; height: number }
   /** part of the screen the camera shows */
   view: Rect
+  /** what it shows when the shutter opens and when it closes; absent = no motion blur */
+  motion?: { from: Rect; to: Rect } | null
+  /** where the pointer is at those two moments */
+  trail?: { from: Point; to: Point } | null
+  glass?: GlassState | null
   style: RenderStyle
   /** output pixels per style pixel (style sizes are meant for a 1080p video) */
   uiScale: number
@@ -86,6 +100,11 @@ export interface SceneFrame {
   webcam: { picture: Picture; rect: Rect } | null
   /** the user's own background picture; `key` names it */
   backdropImage?: (Picture & { key: string }) | null
+}
+
+export interface Point {
+  x: number
+  y: number
 }
 
 export const CAPTION_FONT = 'PunchIn Caption'
@@ -245,6 +264,83 @@ function surroundings(kit: SceneKit, f: SceneFrame, c: Rect, radius: number): La
   })
 }
 
+/** Movements shorter than this many pixels do not blur anything. */
+const SHARP_PX = 0.6
+
+/** without the graphics card every step of the blur is a whole picture */
+const PLAIN_STEP_PX = 3
+const PLAIN_SAMPLES = 10
+
+/** Draw the part of the recorded picture that `shot` describes, in pixels of the picture, to (x, y). */
+function drawPicture(ctx: Ctx2D, kit: SceneKit, p: Picture, shot: Shot, x: number, y: number): void {
+  const { view, from, to, width, height } = shot
+  const scale = width / view.w
+  const way = sweep(shot)
+  if (kit.optics && p.texture && (way > SHARP_PX / 2 || scale > 1.01)) {
+    const texture = p.texture()
+    const image = texture && kit.optics.draw(texture, shot)
+    if (image) return ctx.drawImage(image, 0, 0, width, height, x, y, width, height)
+  }
+  ctx.imageSmoothingEnabled = true
+  // 'medium' adds mipmaps, which only matter when shrinking a lot (preview)
+  ctx.imageSmoothingQuality = scale < 0.7 ? 'medium' : 'low'
+  const n = way > SHARP_PX ? Math.min(PLAIN_SAMPLES, Math.max(2, Math.ceil(way / PLAIN_STEP_PX))) : 1
+  if (n === 1) return p.draw(ctx, view.x, view.y, view.w, view.h, x, y, width, height)
+  const step = kit.scratchLayer(width, height)
+  step.ctx.imageSmoothingQuality = ctx.imageSmoothingQuality
+  ctx.save()
+  for (let i = 0; i < n; i++) {
+    const u = (i + 0.5) / n
+    const at = (key: keyof Rect): number => from[key] + (to[key] - from[key]) * u
+    // on the way over another canvas: mixing while scaling rounds down each time and would darken the picture
+    p.draw(step.ctx, at('x'), at('y'), at('w'), at('h'), 0, 0, width, height)
+    ctx.globalAlpha = 1 / (i + 1) // each one counts the same in the end
+    ctx.drawImage(step.image, 0, 0, width, height, x, y, width, height)
+  }
+  ctx.restore()
+}
+
+/** Copies the smeared pointer is made of. A canvas counts in 255ths, and these divide them almost evenly. */
+const POINTER_COPIES = [2, 3, 4, 5, 6, 8, 10, 12, 15, 17, 23, 28, 32, 36, 42, 51]
+const POINTER_STEP_PX = 1.5
+/** The pointer is smeared less than the picture: it has to be found again after a quick move. */
+const POINTER_SHARE = 0.6
+/** layers are made in steps of this size, so that only a few different ones exist */
+const LAYER_STEP = 128
+
+/** The pointer, smeared along its way (points in pixels of the video) if it is fast. */
+function drawPointer(ctx: Ctx2D, kit: SceneKit, cursor: CursorState, way: [Point, Point, Point], size: number, t: number): void {
+  const m = way[1]
+  const short = (p: Point): Point => ({ x: m.x + (p.x - m.x) * POINTER_SHARE, y: m.y + (p.y - m.y) * POINTER_SHARE })
+  const [a, b] = [short(way[0]), short(way[2])]
+  const first = Math.hypot(m.x - a.x, m.y - a.y)
+  const length = first + Math.hypot(b.x - m.x, b.y - m.y)
+  if (length < POINTER_STEP_PX) return drawCursor(ctx, cursor, m.x, m.y, size, t)
+  const n = POINTER_COPIES.find((c) => c >= length / POINTER_STEP_PX) ?? POINTER_COPIES.at(-1)!
+  const room = Math.ceil(size * 1.2)
+  const round = (v: number): number => Math.ceil(v / LAYER_STEP) * LAYER_STEP
+  const side = round(2 * room)
+  const one = kit.keptLayer(`pointer ${side}`, side, side, () => undefined)
+  one.ctx.clearRect(0, 0, side, side)
+  drawCursor(one.ctx, cursor, room, room, size, t)
+  const x = Math.floor(Math.min(a.x, m.x, b.x)) - room
+  const y = Math.floor(Math.min(a.y, m.y, b.y)) - room
+  const w = round(Math.max(a.x, m.x, b.x) - x + room)
+  const h = round(Math.max(a.y, m.y, b.y) - y + room)
+  const sum = kit.scratchLayer(w, h)
+  sum.ctx.clearRect(0, 0, w, h)
+  sum.ctx.save()
+  sum.ctx.globalCompositeOperation = 'lighter' // add up the copies
+  sum.ctx.globalAlpha = 1 / n
+  for (let i = 0; i < n; i++) {
+    const s = ((i + 0.5) / n) * length
+    const [p, q, u] = s < first ? [a, m, s / first] : [m, b, (s - first) / Math.max(1e-6, length - first)]
+    sum.ctx.drawImage(one.image, p.x + (q.x - p.x) * u - x - room, p.y + (q.y - p.y) * u - y - room)
+  }
+  sum.ctx.restore()
+  ctx.drawImage(sum.image, x, y)
+}
+
 function drawClicks(ctx: Ctx2D, f: SceneFrame, toX: (x: number) => number, toY: (y: number) => number, k: number): void {
   const { style, t } = f
   for (const c of f.cursor?.clicks ?? []) {
@@ -269,14 +365,15 @@ function drawClicks(ctx: Ctx2D, f: SceneFrame, toX: (x: number) => number, toY: 
 /** The bubble grows and shrinks all the time; its shadow is painted for steps of this many pixels and stretched. */
 const SHADOW_STEP = 16
 
-function drawWebcamShadow(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, x: number, y: number, w: number, h: number, radius: number): void {
+/** The shadow that lifts something round or rounded off the picture behind it. */
+function drawShadow(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, x: number, y: number, w: number, h: number, radius: number, circle: boolean): void {
   const { style, uiScale: k } = f
   const alpha = 0.64 * style.shadowAlpha
   if (alpha <= 0) return
   const sw = Math.max(SHADOW_STEP, Math.round(w / SHADOW_STEP) * SHADOW_STEP)
   const sh = Math.max(SHADOW_STEP, Math.round((sw * h) / w))
   const room = Math.ceil(36 * k)
-  const round = style.webcamCircle ? Math.min(sw, sh) / 2 : radius
+  const round = circle ? Math.min(sw, sh) / 2 : radius
   const layer = kit.keptLayer(['webcam shadow', sw, sh, round, k, alpha].join(), sw + 2 * room, sh + 2 * room, (s) => {
     s.filter = `blur(${9 * k}px)`
     s.fillStyle = `rgba(0, 0, 0, ${alpha})`
@@ -299,7 +396,7 @@ function drawWebcam(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
   const w = rect.w * c.w
   const h = rect.h * c.h
   const radius = style.webcamCircle ? Math.min(w, h) / 2 : style.webcamCornerRadiusPx * k
-  drawWebcamShadow(ctx, kit, f, x, y, w, h, radius) // lifts it off the picture behind
+  drawShadow(ctx, kit, f, x, y, w, h, radius, style.webcamCircle)
   ctx.save()
   ctx.imageSmoothingEnabled = true
   // 'medium' first makes a row of smaller copies, which only pays when shrinking a lot
@@ -331,6 +428,62 @@ function drawWebcam(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
     roundRect(ctx, x + b / 2, y + b / 2, w - b, h - b, radius - b / 2)
     ctx.stroke()
   }
+}
+
+/** A round magnifying glass over the spot, with the pointer in it. */
+function drawGlass(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
+  const { glass, view, screen, picture, uiScale: k } = f
+  if (!glass) return
+  const scale = c.w / view.w // pixels of the video per pixel of the screen
+  const size = 2 * Math.round((GLASS_SIZE * Math.min(c.w, c.h) * (0.6 + 0.4 * glass.open)) / 2)
+  const r = size / 2
+  // what it shows stays on the screen, and it stays inside the video
+  const w = size / (scale * glass.zoom)
+  const inside = (v: number, lo: number, hi: number): number => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)))
+  const sx = inside(glass.x, w / 2, screen.width - w / 2)
+  const sy = inside(glass.y, w / 2, screen.height - w / 2)
+  const edge = r + 10 * k
+  const mx = Math.round(inside(c.x + (glass.x - view.x) * scale, c.x + edge, c.x + c.w - edge))
+  const my = Math.round(inside(c.y + (glass.y - view.y) * scale, c.y + edge, c.y + c.h - edge))
+  const x = mx - r
+  const y = my - r
+  const circle = (radius: number): void => {
+    ctx.beginPath()
+    ctx.arc(mx, my, radius, 0, Math.PI * 2)
+  }
+  ctx.save()
+  ctx.globalAlpha = Math.min(1, glass.open * 2.5)
+  drawShadow(ctx, kit, f, x, y, size, size, r, true)
+  ctx.save()
+  circle(r)
+  ctx.clip()
+  const px = picture.width / screen.width
+  const py = picture.height / screen.height
+  const part: Rect = { x: (sx - w / 2) * px, y: (sy - w / 2) * py, w: w * px, h: w * py }
+  drawPicture(ctx, kit, picture, { view: part, from: part, to: part, width: size, height: size }, x, y)
+  const toX = (v: number): number => mx + (v - sx) * scale * glass.zoom
+  const toY = (v: number): number => my + (v - sy) * scale * glass.zoom
+  const grow = Math.sqrt(Math.max(1, (screen.height / view.h) * glass.zoom))
+  drawClicks(ctx, f, toX, toY, k * grow)
+  if (f.cursor?.visible) {
+    drawCursor(ctx, f.cursor, toX(f.cursor.x), toY(f.cursor.y), f.style.cursorScalePx * k * grow, f.t)
+  }
+  // light falls on it from the top left
+  const shine = ctx.createLinearGradient(x, y, x + size, y + size)
+  shine.addColorStop(0, 'rgba(255, 255, 255, 0.13)')
+  shine.addColorStop(0.32, 'rgba(255, 255, 255, 0)')
+  ctx.fillStyle = shine
+  ctx.fillRect(x, y, size, size)
+  ctx.restore()
+  ctx.lineWidth = 1.5 * k
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)'
+  circle(r + 0.5 * k)
+  ctx.stroke()
+  ctx.lineWidth = 3 * k
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)'
+  circle(r - 1.5 * k)
+  ctx.stroke()
+  ctx.restore()
 }
 
 function drawCaption(ctx: Ctx2D, f: SceneFrame, c: Rect): void {
@@ -404,10 +557,10 @@ export function drawScene(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
   }
   const px = picture.width / f.screen.width
   const py = picture.height / f.screen.height
-  ctx.imageSmoothingEnabled = true
-  // 'medium' adds mipmaps, which only matter when shrinking a lot (preview)
-  ctx.imageSmoothingQuality = c.w / (view.w * px) < 0.7 ? 'medium' : 'low'
-  picture.draw(ctx, view.x * px, view.y * py, view.w * px, view.h * py, c.x, c.y, c.w, c.h)
+  const part = (r: Rect): Rect => ({ x: r.x * px, y: r.y * py, w: r.w * px, h: r.h * py })
+  const from = f.motion?.from ?? view
+  const to = f.motion?.to ?? view
+  drawPicture(ctx, kit, picture, { view: part(view), from: part(from), to: part(to), width: c.w, height: c.h }, c.x, c.y)
 
   // the pointer belongs to the screen, so it is clipped with it
   const toX = (x: number): number => c.x + ((x - view.x) / view.w) * c.w
@@ -416,8 +569,12 @@ export function drawScene(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
   const grow = Math.sqrt(Math.max(1, f.screen.height / view.h))
   drawClicks(ctx, f, toX, toY, k * grow)
   if (f.cursor?.visible) {
-    drawCursor(ctx, f.cursor, toX(f.cursor.x), toY(f.cursor.y), style.cursorScalePx * k * grow, f.t)
+    const seen = (v: Rect, p: Point): Point => ({ x: c.x + ((p.x - v.x) / v.w) * c.w, y: c.y + ((p.y - v.y) / v.h) * c.h })
+    const now = seen(view, f.cursor)
+    const { trail } = f
+    drawPointer(ctx, kit, f.cursor, trail ? [seen(from, trail.from), now, seen(to, trail.to)] : [now, now, now], style.cursorScalePx * k * grow, f.t)
   }
+  drawGlass(ctx, kit, f, c)
   ctx.restore()
   if (around && !under) ctx.drawImage(around.image, 0, 0)
 

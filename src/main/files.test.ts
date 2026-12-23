@@ -3,7 +3,7 @@ import type { AppSettings } from '../shared/ipc'
 import { exportPath, safeFileName } from './exporter'
 import { mergeSettings } from './settings'
 
-const base: AppSettings = { countdown: 3, autoZoom: true, liveView: true, exportsFolder: process.cwd(), mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null }
+const base: AppSettings = { countdown: 3, autoZoom: true, motion: {}, liveView: true, exportsFolder: process.cwd(), mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null }
 
 describe('names of finished videos', () => {
   it('removes what Windows does not allow', () => {
@@ -24,5 +24,10 @@ describe('mergeSettings', () => {
     expect(mergeSettings(base, { countdown: 5, mic: 'yes', webcam: true, micId: 'abc', exportsFolder: 'relative' })).toEqual({ ...base, countdown: 5, webcam: true, micId: 'abc' })
     expect(mergeSettings(base, null)).toEqual(base)
     expect(mergeSettings({ ...base, micId: 'abc' }, { micId: null }).micId).toBeNull()
+    expect(mergeSettings(base, { motion: { speed: 'quick', blur: 'x' } }).motion).toEqual({ speed: 'quick' })
+    // going back to normal has to be possible, and other changes leave it alone
+    const quick: AppSettings = { ...base, motion: { speed: 'quick' } }
+    expect(mergeSettings(quick, { motion: {} }).motion).toEqual({})
+    expect(mergeSettings(quick, { countdown: 0 }).motion).toEqual({ speed: 'quick' })
   })
 })

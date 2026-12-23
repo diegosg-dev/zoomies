@@ -104,7 +104,7 @@ function ZoomPill({ session, block, scale }: { session: EditorSession; block: Zo
       onClick={(e) => e.detail === 0 && session.selectZoom(block.id)}
     >
       <i class="grip start" onPointerDown={(e) => begin(e, 'start')} />
-      {wide > 34 && <Icon name="zoom" size={14} />}
+      {wide > 34 && <Icon name={block.glass ? 'glass' : 'zoom'} size={14} />}
       {wide > 70 && <span class="tabular">{block.scale.toFixed(1)}×</span>}
       <i class="grip end" onPointerDown={(e) => begin(e, 'end')} />
     </button>

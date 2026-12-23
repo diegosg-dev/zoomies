@@ -2,15 +2,18 @@ import { useComputed } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { clock } from '../shared/edit/timeAxis'
+import { GLASS_SIZE } from '../shared/planner/magnifier'
 import type { ZoomBlock } from '../shared/planner/projectEdits'
 import {
-  ASPECTS, CORNERS, DEFAULT_BACKGROUND_COLOR, type BackgroundStyle, type CaptionSegment, type Corner, type ProjectFile, type VideoAspect
+  ASPECTS, CORNERS, DEFAULT_BACKGROUND_COLOR, NORMAL_STAY_SEC, type BackgroundStyle, type CaptionSegment, type Corner, type MotionSettings,
+  type ProjectFile, type VideoAspect
 } from '../shared/recording/types'
 import { gradientOf, hexToRgb } from '../shared/render/style'
 import { viewAspectOf } from '../shared/render/scenePlan'
 import { WALLPAPERS, wallpaperCss } from '../shared/render/wallpapers'
 import type { EditorSession, Panel } from './editorSession'
-import { api, failed } from './store'
+import { sanitizeMotion } from '../shared/recording/project'
+import { api, failed, remember, settings, toast } from './store'
 import { Brackets, drag, Icon, Segmented, Slider, Switch, type IconName } from './ui'
 
 const TABS: Array<{ id: Panel; name: string; icon: IconName }> = [
@@ -149,8 +152,10 @@ function FocusPad({ session, block }: P & { block: ZoomBlock }) {
     return () => window.clearTimeout(later)
   }, [player, session.playing.value ? 0 : moment])
   const view = viewAspectOf(session.project.value.aspect)
-  const h = 1 / block.scale
-  const w = view ? (h * screen.height * view) / screen.width : h
+  // the glass covers a part of the shorter side of what the camera shows
+  const short = screen.height * Math.min(1, view ?? 1)
+  const h = (block.glass ? (GLASS_SIZE * short) / screen.height : 1) / block.scale
+  const w = block.glass ? (h * screen.height) / screen.width : view ? (h * screen.height * view) / screen.width : h
   const clamp = (v: number, size: number): number => Math.min(1 - size / 2, Math.max(size / 2, v))
   const cx = clamp(block.center.x / screen.width, w)
   const cy = clamp(block.center.y / screen.height, h)
@@ -179,12 +184,53 @@ function FocusPad({ session, block }: P & { block: ZoomBlock }) {
     <div class="focus-pad" ref={pad} style={{ aspectRatio: `${screen.width} / ${screen.height}` }} onPointerDown={begin}>
       <canvas ref={canvas} width={560} height={Math.round((560 * screen.height) / screen.width)} aria-hidden="true" />
       <div
-        class="finder" tabIndex={0} role="application" aria-label="Where the zoom looks. Move it with the arrow keys." onKeyDown={nudge}
+        class={`finder ${block.glass ? 'round' : ''}`} tabIndex={0} role="application" aria-label="Where the zoom looks. Move it with the arrow keys." onKeyDown={nudge}
         style={{ left: `${(cx - w / 2) * 100}%`, top: `${(cy - h / 2) * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}
       >
-        <Brackets />
+        {!block.glass && <Brackets />}
       </div>
     </div>
+  )
+}
+
+const seconds = (v: number): string => (v < 0.05 ? 'On time' : `${v.toFixed(1)} s`)
+const blurName = (v: number): string => (v === 0 ? 'Off' : `${Math.round(v * 100)}%`)
+
+/** How the camera moves, for all zooms of the video. */
+function Movement({ session }: P) {
+  const { motion = {}, autoZoom } = session.project.value
+  const set = (change: MotionSettings, key: string | null = null): void => session.edit((p) => ({ ...p, motion: { ...p.motion, ...change } }), key)
+  const same = JSON.stringify(sanitizeMotion(motion)) === JSON.stringify(sanitizeMotion(settings.value?.motion))
+  return (
+    <Group title="Movement">
+      <Segmented
+        label="Speed of the camera" value={motion.speed ?? 'normal'} onChange={(speed) => set({ speed })}
+        options={[
+          { value: 'calm', label: 'Calm', title: 'Slow and soft, for things to look at' },
+          { value: 'normal', label: 'Normal' },
+          { value: 'quick', label: 'Quick', title: 'There in half a second' },
+          { value: 'instant', label: 'Instant', title: 'Cuts to the place without moving' }
+        ]}
+      />
+      <Slider label="Motion blur" value={motion.blur ?? 1} min={0} max={2} step={0.05} normal={1} show={blurName} onChange={(blur) => set({ blur }, 'blur')} />
+      {autoZoom !== false && (
+        <>
+          <Slider label="Early for a click" value={motion.leadSec ?? 0} min={0} max={1.5} step={0.1} normal={0} show={seconds} onChange={(leadSec) => set({ leadSec }, 'lead')} />
+          <Slider label="Stays afterwards" value={motion.staySec ?? NORMAL_STAY_SEC} min={0.5} max={6} step={0.1} normal={NORMAL_STAY_SEC} show={seconds} onChange={(staySec) => set({ staySec }, 'stay')} />
+        </>
+      )}
+      {!same && (
+        <button
+          type="button" class="button wide" title="Every new recording will move like this one"
+          onClick={() => {
+            remember({ motion: sanitizeMotion(motion) })
+            toast('info', 'New recordings will move like this one.')
+          }}
+        >
+          <Icon name="check" />Use for new recordings
+        </button>
+      )}
+    </Group>
   )
 }
 
@@ -198,9 +244,19 @@ function Zoom({ session }: P) {
     return (
       <>
         <Group title={block.added ? 'Your own zoom' : 'Where it looks'}>
+          <Segmented
+            label="Kind of zoom" value={block.glass ? 'glass' : 'camera'} onChange={(v) => session.changeZoom(block, { glass: v === 'glass' })}
+            options={[
+              { value: 'camera', label: 'Whole picture' },
+              { value: 'glass', label: 'Magnifying glass', title: 'Enlarges one spot, everything around it stays visible' }
+            ]}
+          />
           <FocusPad session={session} block={block} />
           <Slider label="Closeness" value={block.scale} min={1.1} max={4} step={0.05} normal={2} show={(v) => `${v.toFixed(2)}×`} onChange={(scale) => session.changeZoom(block, { scale }, 'scale')} />
-          <Switch on={!block.still} label="Follow the pointer" hint="Off: the camera stays put" onChange={(on) => session.changeZoom(block, { still: !on })} />
+          <Switch on={!block.still} label="Follow the pointer" hint={`Off: the ${block.glass ? 'glass' : 'camera'} stays put`} onChange={(on) => session.changeZoom(block, { still: !on })} />
+          {session.project.value.motion?.speed !== 'instant' && (
+            <Switch on={block.instant} label="Instant" hint={block.glass ? 'It pops up without growing' : 'Cuts there and back without moving'} onChange={(instant) => session.changeZoom(block, { instant })} />
+          )}
         </Group>
         <div class="row">
           {edited && (
@@ -215,25 +271,28 @@ function Zoom({ session }: P) {
     )
   }
   return (
-    <Group title="All zooms">
-      <Switch
-        on={autoZoom !== false} label="Automatic zooms" hint="Off: only the zooms you make yourself"
-        onChange={(on) => session.edit(({ autoZoom: _, ...p }) => (on ? p : { ...p, autoZoom: false }))}
-      />
-      <Slider label="Strength" value={zoomStrength ?? 1} min={0.5} max={1.8} normal={1} onChange={(v) => session.edit((p) => ({ ...p, zoomStrength: v }), 'strength')} />
-      <p class="fine">
-        {count === 0 ? 'There are no zooms in this video.' : `${count} ${count === 1 ? 'zoom' : 'zooms'}. Click one below to change it.`}
-      </p>
-      <button type="button" class="button wide" onClick={() => session.addZoom(session.time.value.moment)}><Icon name="plus" />Add a zoom here</button>
-      {off.length > 0 && (
-        <button
-          type="button" class="button wide"
-          onClick={() => session.edit((p) => ({ ...p, zooms: p.zooms.map(({ disabled: _, ...z }) => z) }))}
-        >
-          <Icon name="restore" />Bring back {off.length} removed
-        </button>
-      )}
-    </Group>
+    <>
+      <Group title="All zooms">
+        <Switch
+          on={autoZoom !== false} label="Automatic zooms" hint="Off: only the zooms you make yourself"
+          onChange={(on) => session.edit(({ autoZoom: _, ...p }) => (on ? p : { ...p, autoZoom: false }))}
+        />
+        <Slider label="Strength" value={zoomStrength ?? 1} min={0.5} max={1.8} normal={1} onChange={(v) => session.edit((p) => ({ ...p, zoomStrength: v }), 'strength')} />
+        <p class="fine">
+          {count === 0 ? 'There are no zooms in this video.' : `${count} ${count === 1 ? 'zoom' : 'zooms'}. Click one below to change it.`}
+        </p>
+        <button type="button" class="button wide" onClick={() => session.addZoom(session.time.value.moment)}><Icon name="plus" />Add a zoom here</button>
+        {off.length > 0 && (
+          <button
+            type="button" class="button wide"
+            onClick={() => session.edit((p) => ({ ...p, zooms: p.zooms.map(({ disabled: _, ...z }) => z) }))}
+          >
+            <Icon name="restore" />Bring back {off.length} removed
+          </button>
+        )}
+      </Group>
+      {(count > 0 || autoZoom !== false) && <Movement session={session} />}
+    </>
   )
 }
 

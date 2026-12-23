@@ -7,7 +7,7 @@ import type { EngineBridge, RenderRequest } from '../shared/engineApi'
 import { browserKit } from '../shared/render/browserKit'
 import { loadBackdrop } from '../shared/render/backdropImage'
 import { loadCaptionFont } from '../shared/render/captionFont'
-import { drawScene, type Picture, type SceneFrame } from '../shared/render/scene'
+import { drawScene, type Picture, type SceneFrame, type SceneKit } from '../shared/render/scene'
 import { planScene, sceneAt } from '../shared/render/scenePlan'
 import { KEY_SEC, planSegments } from '../shared/render/segments'
 import { closeEncoders, takeEncoders, type LaneEncoder } from './encoders'
@@ -87,6 +87,18 @@ function follow(source: Source, times: Iterable<number>, keepAll = false) {
     width: source.width,
     height: source.height,
     ...(keepAll ? { image: kept } : {}),
+    texture: () => {
+      if (!shown) return null
+      const sample = shown
+      return {
+        width: source.width, height: source.height, key: String(sample.timestamp),
+        send: (take) => {
+          const frame = sample.toVideoFrame()
+          take(frame)
+          frame.close()
+        }
+      }
+    },
     draw: (c, ...rect) => {
       if (!shown) return
       if (keepAll || drawn === shown.timestamp) c.drawImage(kept()!, ...rect)
@@ -141,6 +153,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
   const opened: Source[] = []
   let encoders: LaneEncoder[] = []
   let output: Output | null = null
+  let kit: SceneKit | null = null
   /** the first thing that went wrong stops every lane */
   let failed: Error | null = null
   const check = (): void => {
@@ -161,7 +174,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     const { folder } = media
     const image = meta.project.background.image
     const backdrop = image && meta.project.background.backdrop === 'image' ? await loadBackdrop(folder, image) : null
-    const kit = browserKit() // drawing one frame is never interrupted, so all lanes can share its helper canvases
+    kit = browserKit(req.software) // drawing one frame is never interrupted, so all lanes can share its helper canvases
 
     output = new Output({
       format: new Mp4OutputFormat({ fastStart: false }),
@@ -287,7 +300,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
             size++
             const isKey = j - key >= keyEvery
             if (isKey) key = j
-            drawScene(ctx, kit, scene)
+            drawScene(ctx, kit!, scene)
             const frame = new VideoFrame(canvas, { timestamp: Math.round((j * 1e6) / fps), duration: Math.round(1e6 / fps), alpha: 'discard' })
             encoder.encode(frame, { keyFrame: isKey })
             frame.close()
@@ -317,6 +330,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     throw cancelled ? new Error(CANCELLED) : (failed ?? e)
   } finally {
     closeEncoders(encoders)
+    kit?.dispose()
     for (const s of opened) s.dispose()
   }
 }

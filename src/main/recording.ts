@@ -103,7 +103,8 @@ export class RecordingController {
       if (seconds > 0) await deps.session.mark({ beginAtMs: now })
       this.pauses = []
       this.state = { startedAtMs: now, pausedMs: 0, pausedSinceMs: null, mic: request.mic, finishing: false, zoomed: false }
-      if (!this.autoZoom) void this.note({ autoZoom: false })
+      const motion = request.motion && Object.keys(request.motion).length > 0 ? request.motion : null
+      if (!this.autoZoom || motion) void this.note({ ...(this.autoZoom ? {} : { autoZoom: false }), ...(motion ? { motion } : {}) })
       deps.live?.update(this.liveState())
       deps.onZoomKey?.(() => this.toggleZoom())
       deps.report({ type: 'started', dir })

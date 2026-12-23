@@ -40,6 +40,8 @@ export interface BubbleAction {
   end: number
   x: number
   y: number
+  /** shown in a magnifying glass, which needs the same room */
+  glass?: boolean
 }
 
 export interface WebcamBubbleOptions {
@@ -136,7 +138,7 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
       : visibleRect(cam, opts.screen)
     while (ai < sortedActions.length && sortedActions[ai]!.end < t) ai++
     const action = ai < sortedActions.length && sortedActions[ai]!.start <= t ? sortedActions[ai]! : null
-    const zoomed = cam.zoom > opts.zoomThreshold
+    const zoomed = cam.zoom > opts.zoomThreshold || action?.glass === true
     // the action point if there is one, else the camera center
     const px = action ? action.x : cam.cx
     const py = action ? action.y : cam.cy

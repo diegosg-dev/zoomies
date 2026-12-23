@@ -75,7 +75,10 @@ export function followVertically(path: CameraPath, events: RecordedEvent[], aspe
     xs[k] = cx
   })
   const soft = smooth(xs, FOLLOW_SMOOTH_SEC * SAMPLE_HZ)
-  const keyframes = view.map(({ t, zoom, w, cy }, k): CameraKeyframe =>
-    ({ t, cx: Math.min(Math.max(soft[k]!, w / 2), screen.width - w / 2), cy, zoom }))
-  return { version: 1, screen, durationSec, keyframes, sampled: true }
+  const place = ({ t, zoom, w, cy }: (typeof view)[number], k: number): CameraKeyframe =>
+    ({ t, cx: Math.min(Math.max(soft[k]!, w / 2), screen.width - w / 2), cy, zoom })
+  const cuts = new Set((path.cuts ?? []).map((t) => Math.round(t * SAMPLE_HZ)))
+  // at a cut the camera is still where it was, and then somewhere else
+  const keyframes = view.flatMap((v, k) => (cuts.has(k) && k > 0 ? [{ ...place(view[k - 1]!, k), t: v.t }, place(v, k)] : [place(v, k)]))
+  return { version: 1, screen, durationSec, keyframes, sampled: true, ...(path.cuts ? { cuts: path.cuts } : {}) }
 }

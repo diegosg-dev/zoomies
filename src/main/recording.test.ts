@@ -144,6 +144,12 @@ describe('RecordingController', () => {
     await vi.waitFor(() => expect(t.marks.at(-1)).toEqual({ autoZoom: true }))
   })
 
+  it('notes how the camera should move, for the finished video', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start({ ...request, motion: { speed: 'quick' } })
+    await vi.waitFor(() => expect(t.marks).toEqual([{ motion: { speed: 'quick' } }]))
+  })
+
   it('records although the live view cannot be opened', async () => {
     const t = setup({ countdown: 0, liveFails: true })
     await t.c.start(request)

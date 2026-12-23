@@ -1,4 +1,4 @@
-import type { RecordedEvent, Rect, ScreenSize } from '../recording/types'
+import { NORMAL_STAY_SEC, type MotionSettings, type RecordedEvent, type Rect, type ScreenSize, type ZoomSpeed } from '../recording/types'
 import { smooth } from './smooth'
 
 export interface PlannerOptions {
@@ -8,6 +8,10 @@ export interface PlannerOptions {
   maxZoom: number
   /** Zoom-in starts this long before the first click of an action. */
   anticipationSec: number
+  /** The camera is there this much earlier than it has to be. */
+  leadSec: number
+  /** The camera cuts to every place instead of moving. */
+  instant: boolean
   /** Hold at full zoom this long after the last click of an action. */
   holdSec: number
   /** With nothing to do soon after, the camera stays this much longer before it leaves. */
@@ -41,6 +45,8 @@ export const defaultPlannerOptions = (screen: ScreenSize, durationSec: number): 
   durationSec,
   maxZoom: 2,
   anticipationSec: 1.15,
+  leadSec: 0,
+  instant: false,
   holdSec: 1.2,
   lingerSec: 1.3,
   staySec: 4,
@@ -56,6 +62,27 @@ export const defaultPlannerOptions = (screen: ScreenSize, durationSec: number): 
   typingHoldSec: 1.6,
   sampleHz: 60
 })
+
+/** Length of a movement compared with the normal one. */
+const PACE: Record<ZoomSpeed, number> = { calm: 1.5, normal: 1, quick: 0.6, instant: 0.3 }
+
+/** The options for how the user wants the camera to move. */
+export function withMotion(opts: PlannerOptions, motion: MotionSettings = {}): PlannerOptions {
+  const pace = PACE[motion.speed ?? 'normal']
+  const stay = motion.staySec ?? NORMAL_STAY_SEC
+  const holdSec = Math.min(opts.holdSec, stay)
+  return {
+    ...opts,
+    rampSec: opts.rampSec * pace,
+    anticipationSec: opts.anticipationSec * pace,
+    leadSec: motion.leadSec ?? 0,
+    instant: motion.speed === 'instant',
+    holdSec,
+    lingerSec: stay - holdSec,
+    // following the pointer changes less, or a slow camera would lose it
+    followSmoothSec: opts.followSmoothSec * Math.sqrt(pace)
+  }
+}
 
 export interface ClickAction {
   t0: number
@@ -118,6 +145,10 @@ export interface ZoomSegment {
   clicks: number
   /** the camera does not follow the pointer */
   still?: boolean
+  /** the camera cuts there and back */
+  instant?: boolean
+  /** a magnifying glass, see magnifier.ts; the camera ignores it */
+  glass?: boolean
   /** planned and not changed by hand, so its end and strength may be matched to its neighbours */
   loose?: boolean
 }
@@ -133,6 +164,11 @@ function fitZoom(box: ClickBox, opts: PlannerOptions): number {
   const zy = (opts.screen.height * FIT_FRACTION) / Math.max(1, box.y1 - box.y0)
   const fit = Math.min(zx, zy)
   return Math.min(opts.maxZoom, Math.max(MIN_FIT_ZOOM, fit))
+}
+
+interface TimeSpan {
+  start: number
+  end: number
 }
 
 /** Time the last keystroke of the typing burst that follows `from`, or `from` when nobody types. */
@@ -151,6 +187,10 @@ function typingUntil(from: number, typing: number[], gapSec: number): number {
  * as long as the user keeps typing into what they clicked), and zoom out when
  * idle. Segments are never shorter than minZoomSec; overlapping segments merge
  * into one that is wide enough to show all of its clicks.
+ *
+ * Which clicks share a zoom does not depend on speed and timing: edits belong
+ * to the first, second, ... zoom, and must not end up on another one when the
+ * user picks a different speed.
  */
 export function planZoomSegments(
   actions: ClickAction[],
@@ -158,18 +198,26 @@ export function planZoomSegments(
   events: RecordedEvent[] = []
 ): ZoomSegment[] {
   const typing = events.filter((e) => e.type === 'typing').map((e) => e.t)
-  const segments: Array<ZoomSegment & { box: ClickBox }> = []
+  const normal = defaultPlannerOptions(opts.screen, opts.durationSec)
+  const segments: Array<ZoomSegment & { box: ClickBox; busyUntil: number; apart: number }> = []
   for (const a of actions) {
-    const start = Math.max(0, a.t0 - opts.anticipationSec)
-    // leave room for the zoom-out so the path always ends at full screen
-    const maxEnd = Math.max(start + 0.05, opts.durationSec - opts.rampSec)
     const lastActivity = typingUntil(a.t1, typing, opts.typingHoldSec)
-    let end = Math.min(lastActivity + opts.holdSec, maxEnd)
-    if (end - start < opts.minZoomSec) end = Math.min(start + opts.minZoomSec, maxEnd)
+    const span = (o: PlannerOptions): TimeSpan => {
+      const start = Math.max(0, a.t0 - o.anticipationSec - o.leadSec)
+      // leave room for the zoom-out so the path always ends at full screen
+      const maxEnd = Math.max(start + 0.05, o.durationSec - o.rampSec)
+      let end = Math.min(lastActivity + o.holdSec, maxEnd)
+      if (end - start < o.minZoomSec) end = Math.min(start + o.minZoomSec, maxEnd)
+      return { start, end }
+    }
+    const usual = span(normal)
+    let { start, end } = span(opts)
     const prev = segments[segments.length - 1]
-    if (prev && start <= prev.end + opts.mergeSec) {
+    if (prev && usual.start <= prev.apart + normal.mergeSec) {
       prev.box = unionBox(prev.box, a.box)
       prev.end = Math.max(prev.end, end)
+      prev.apart = Math.max(prev.apart, usual.end)
+      prev.busyUntil = Math.max(prev.busyUntil, lastActivity)
       prev.actionT1 = Math.max(prev.actionT1, a.t1)
       prev.clicks += a.clicks
       prev.zoom = fitZoom(prev.box, opts)
@@ -183,6 +231,12 @@ export function planZoomSegments(
         prev.y = (prev.box.y0 + prev.box.y1) / 2
       }
     } else {
+      if (prev && start < prev.end + opts.mergeSec) {
+        // a slow or early camera leaves the zoom before it sooner, but not at once
+        start = Math.max(start, prev.busyUntil + Math.min(opts.holdSec, 0.6) + opts.mergeSec)
+        prev.end = Math.min(prev.end, start - opts.mergeSec)
+      }
+      end = Math.max(end, start + 0.05)
       segments.push({
         start,
         end,
@@ -192,14 +246,16 @@ export function planZoomSegments(
         actionT0: a.t0,
         actionT1: a.t1,
         clicks: a.clicks,
-        box: a.box
+        box: a.box,
+        busyUntil: lastActivity,
+        apart: usual.end
       })
     }
   }
   const busy = events.filter((e) => e.type === 'typing' || e.type === 'scroll').map((e) => e.t)
-  const calm = segments.map(({ box: _box, ...s }, i): ZoomSegment => {
+  const calm = segments.map(({ box: _box, busyUntil, apart: _apart, ...s }, i): ZoomSegment => {
     // typing and scrolling go on with what was clicked
-    const until = typingUntil(s.end - opts.holdSec, busy, opts.typingHoldSec) + opts.holdSec + opts.lingerSec
+    const until = typingUntil(Math.max(busyUntil, s.end - opts.holdSec), busy, opts.typingHoldSec) + opts.holdSec + opts.lingerSec
     const next = segments[i + 1]
     const last = next ? next.start - opts.mergeSec : Math.max(s.start + 0.05, opts.durationSec - opts.rampSec)
     return { ...s, end: Math.max(s.end, Math.min(until, last)), loose: true }
@@ -245,6 +301,11 @@ export interface CameraPath {
    * every single sample.
    */
   sampled?: boolean
+  /**
+   * moments at which the camera cuts to another place. There are two keyframes
+   * at each of them, the place before and the place after.
+   */
+  cuts?: number[]
 }
 
 export interface CameraState {
@@ -301,9 +362,9 @@ type Hold = (k: number) => Pose
 
 /** Rounds what the last corrections cannot smooth: the edges of the screen. */
 const FINISH_SEC = 0.05
-/** Time to go straight from one zoom to the next, more for a long way. */
-const TRAVEL_SEC = 1.1
-const TRAVEL_FAR_SEC = 0.5
+/** Time to go straight from one zoom to the next, compared with zooming in; more for a long way. */
+const TRAVEL_SHARE = 1.1
+const TRAVEL_FAR_SHARE = 0.5
 
 /**
  * The way from one position to another. The size changes by equal factors, which
@@ -387,15 +448,34 @@ export function buildPathFromSegments(
 
   // ---------- when the camera goes from where to where ----------
   const moves: Array<{ from: number; to: number; a: Hold; b: Hold }> = []
+  const cuts: number[] = []
+  const TRAVEL_SEC = TRAVEL_SHARE * opts.rampSec
+  const TRAVEL_FAR_SEC = TRAVEL_FAR_SHARE * opts.rampSec
+  /** a cut happens exactly at a sample */
+  const cut = (at: number, a: Hold, b: Hold): number => {
+    const t = Math.min(durationSec, Math.max(1, Math.ceil(at * sampleHz - 1e-6)) / sampleHz)
+    moves.push({ from: t, to: t, a, b })
+    cuts.push(t)
+    return t
+  }
+  const cutsTo = (seg: ZoomSegment): boolean => opts.instant || seg.instant === true
   let prev: { seg: ZoomSegment; hold: Hold; arrived: number } | null = null
   const leave = (p: NonNullable<typeof prev>): void => {
     const from = Math.max(p.arrived, p.seg.end)
+    if (cutsTo(p.seg)) return void cut(from, p.hold, atHome)
     moves.push({ from, to: Math.max(from + 1 / sampleHz, Math.min(durationSec, from + opts.rampSec)), a: p.hold, b: atHome })
   }
   for (const seg of segments) {
     const start = Math.max(0, seg.start)
     if (start >= durationSec) continue
     const hold = holdOf(seg, cursor, opts)
+    if (cutsTo(seg)) {
+      const near: boolean = prev !== null && start - prev.seg.end <= opts.bridgeSec
+      if (prev && !near) leave(prev)
+      const at = Math.max(start, moves[moves.length - 1]?.to ?? 0)
+      prev = { seg, hold, arrived: cut(at, prev && near ? prev.hold : atHome, hold) }
+      continue
+    }
     // reach full zoom shortly before the action itself
     let arrived = start + Math.min(opts.rampSec, Math.max(0.05, seg.actionT0 - start) * 0.9)
     if (prev && start - prev.seg.end <= opts.bridgeSec) {
@@ -435,14 +515,21 @@ export function buildPathFromSegments(
     ws[k] = W / c.zoom
   }
   // averages of positions that lie on the screen lie on it as well
-  const soft = [xs, ys, ws].map((v) => smooth(v, FINISH_SEC * sampleHz))
   const round = (v: number): number => Math.round(v * 1e6) / 1e6
-  const keyframes = Array.from({ length: n }, (_, k): CameraKeyframe => ({
-    t: Math.min(durationSec, k / sampleHz),
-    ...clampCenter(round(soft[0]![k]!), round(soft[1]![k]!), W / round(soft[2]![k]!), screen)
-  }))
-  for (const end of [keyframes[0]!, keyframes[n - 1]!]) Object.assign(end, { cx: W / 2, cy: H / 2, zoom: 1 })
-  return { version: 1, screen, durationSec, keyframes: dropStillSamples(keyframes), sampled: true }
+  const keyframes: CameraKeyframe[] = []
+  // nothing is averaged across a cut, or it would become a very fast movement
+  const inside = [...new Set(cuts)].filter((t) => t < durationSec).sort((a, b) => a - b)
+  const bounds = [0, ...inside.map((t) => Math.round(t * sampleHz)), n]
+  for (let s = 0; s + 1 < bounds.length; s++) {
+    const first = bounds[s]!
+    const end = bounds[s + 1]!
+    const soft = [xs, ys, ws].map((v) => smooth(v.subarray(first, end), FINISH_SEC * sampleHz))
+    const at = (k: number): CameraState => clampCenter(round(soft[0]![k]!), round(soft[1]![k]!), W / round(soft[2]![k]!), screen)
+    for (let k = first; k < end; k++) keyframes.push({ t: Math.min(durationSec, k / sampleHz), ...at(k - first) })
+    if (end < n) keyframes.push({ t: end / sampleHz, ...at(end - first - 1) }) // still there until the cut
+  }
+  for (const end of [keyframes[0]!, keyframes[keyframes.length - 1]!]) Object.assign(end, { cx: W / 2, cy: H / 2, zoom: 1 })
+  return { version: 1, screen, durationSec, keyframes: dropStillSamples(keyframes), sampled: true, ...(inside.length > 0 ? { cuts: inside } : {}) }
 }
 
 /** Remove samples that repeat both neighbours, so a still camera costs two keyframes. */

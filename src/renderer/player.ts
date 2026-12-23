@@ -73,7 +73,8 @@ function openVideo(url: string, what: string): Promise<HTMLVideoElement> {
 const pictureOf = (v: HTMLVideoElement): Picture => ({
   width: v.videoWidth,
   height: v.videoHeight,
-  draw: (ctx, ...rect) => ctx.drawImage(v, ...rect)
+  draw: (ctx, ...rect) => ctx.drawImage(v, ...rect),
+  texture: () => ({ width: v.videoWidth, height: v.videoHeight, key: null, send: (take) => take(v) })
 })
 
 export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<PreviewPlayer> {
@@ -304,6 +305,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
         v.removeAttribute('src')
         v.load()
       }
+      kit.dispose()
       void audio.close().catch(() => undefined)
     }
   }

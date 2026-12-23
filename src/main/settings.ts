@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute } from 'node:path'
+import { sanitizeMotion } from '../shared/recording/project'
 import { COUNTDOWNS, type AppSettings } from '../shared/ipc'
 
 /** Accept only what has the right type; everything else keeps its value. */
@@ -12,6 +13,7 @@ export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
     countdown: COUNTDOWNS.find((c) => c === r.countdown) ?? base.countdown,
     exportsFolder: typeof r.exportsFolder === 'string' && isAbsolute(r.exportsFolder) ? r.exportsFolder : base.exportsFolder,
     autoZoom: flag('autoZoom'),
+    motion: r.motion === undefined ? base.motion : sanitizeMotion(r.motion),
     liveView: flag('liveView'),
     mic: flag('mic'),
     systemAudio: flag('systemAudio'),

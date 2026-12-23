@@ -1,5 +1,5 @@
-import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER } from './types'
-import type { BackgroundStyle, CaptionSegment, CaptionsSettings, CaptionWord, ProjectFile, TimeRange, WebcamStyle, ZoomEdit } from './types'
+import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, NORMAL_STAY_SEC, ZOOM_SPEEDS } from './types'
+import type { BackgroundStyle, CaptionSegment, CaptionsSettings, CaptionWord, MotionSettings, ProjectFile, TimeRange, WebcamStyle, ZoomEdit } from './types'
 
 const HEX = /^#?([0-9a-fA-F]{6})$/
 
@@ -31,7 +31,9 @@ export function sanitizeZoomEdit(v: unknown): ZoomEdit | null {
     ...(z.disabled === true ? { disabled: true } : {}),
     ...(z.added === true ? { added: true } : {}),
     ...(z.moved === true ? { moved: true } : {}),
-    ...(z.still === true ? { still: true } : {})
+    ...(z.still === true ? { still: true } : {}),
+    ...(z.instant === true ? { instant: true } : {}),
+    ...(z.glass === true ? { glass: true } : {})
   }
 }
 
@@ -84,10 +86,21 @@ const DAY = 24 * 3600
 
 const oneOf = <T extends string>(v: unknown, all: readonly T[]): T | undefined => all.find((x) => x === v)
 
-/** An optional number: absent when unusable or when it is the default, 1. */
-const option = <K extends string>(key: K, v: unknown, lo: number, hi: number): { [P in K]?: number } => {
-  const n = num(v, 1, lo, hi)
-  return (n === 1 ? {} : { [key]: n }) as { [P in K]?: number }
+/** An optional number: absent when unusable or when it is the normal value. */
+const option = <K extends string>(key: K, v: unknown, lo: number, hi: number, normal = 1): { [P in K]?: number } => {
+  const n = num(v, normal, lo, hi)
+  return (n === normal ? {} : { [key]: n }) as { [P in K]?: number }
+}
+
+export function sanitizeMotion(v: unknown): MotionSettings {
+  const m = (typeof v === 'object' && v !== null ? v : {}) as Partial<MotionSettings>
+  const speed = oneOf(m.speed, ZOOM_SPEEDS)
+  return {
+    ...(speed && speed !== 'normal' ? { speed } : {}),
+    ...option('blur', m.blur, 0, 2),
+    ...option('leadSec', m.leadSec, 0, 1.5, 0),
+    ...option('staySec', m.staySec, 0.5, 6, NORMAL_STAY_SEC)
+  }
 }
 
 const range = (v: unknown): TimeRange | null => {
@@ -157,6 +170,7 @@ export function sanitizeProject(input: unknown): ProjectFile {
     ...(aspect && aspect !== '16:9' ? { aspect } : {}),
     ...(p.autoZoom === false ? { autoZoom: false } : {}),
     ...(strength !== 1 ? { zoomStrength: strength } : {}),
+    ...filled('motion', sanitizeMotion(p.motion)),
     ...(captions ? { captions } : {}),
     ...(webcamBubble ? { webcamBubble } : {}),
     ...(title ? { title } : {}),

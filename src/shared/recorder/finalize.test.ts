@@ -133,9 +133,11 @@ describe('finalizeCapture', () => {
     video(8)
     log([{ at: T0 + 4000, type: 'click', x: 40, y: 40, button: 'left' }])
     await writeCaptureInfo(dir, {
-      version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, endAtMs: T0 + 8000, scaleFactor: 1, fps: 30, autoZoom: false
+      version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, endAtMs: T0 + 8000, scaleFactor: 1, fps: 30, autoZoom: false,
+      motion: { speed: 'quick', blur: 0.5 }
     })
     const meta = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(meta.project.motion).toEqual({ speed: 'quick', blur: 0.5 })
     expect(effectiveZoomSegments(meta)).toEqual([])
     const { autoZoom: _, ...project } = meta.project
     expect(effectiveZoomSegments({ ...meta, project })).toHaveLength(1)

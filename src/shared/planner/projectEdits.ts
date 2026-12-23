@@ -7,6 +7,7 @@ import {
   defaultPlannerOptions,
   planZoomSegments,
   stayZoomed,
+  withMotion,
   type CameraPath,
   type ZoomSegment
 } from './zoomPlanner'
@@ -22,9 +23,9 @@ export interface AutoZoom {
 }
 
 const plannerOpts = (meta: RecordingMeta) =>
-  defaultPlannerOptions(
-    { width: meta.manifest.screen.width, height: meta.manifest.screen.height },
-    meta.manifest.durationSec
+  withMotion(
+    defaultPlannerOptions({ width: meta.manifest.screen.width, height: meta.manifest.screen.height }, meta.manifest.durationSec),
+    meta.project.motion
   )
 
 /**
@@ -63,6 +64,8 @@ export interface ZoomBlock {
   added: boolean
   disabled: boolean
   still: boolean
+  instant: boolean
+  glass: boolean
 }
 
 interface Planned {
@@ -80,7 +83,11 @@ function plannedZooms(meta: RecordingMeta): Planned[] {
   const add = (id: string, s: ZoomSegment, edit: ZoomEdit | undefined): void => {
     const center = edit?.center && Number.isFinite(edit.center.x) && Number.isFinite(edit.center.y) ? edit.center : { x: s.x, y: s.y }
     const scale = clampZoom(edit && Number.isFinite(edit.scale) ? edit.scale : s.zoom * strength)
-    let segment: ZoomSegment = { ...s, x: center.x, y: center.y, zoom: scale, ...(edit?.still ? { still: true } : {}), loose: edit === undefined }
+    let segment: ZoomSegment = {
+      ...s, x: center.x, y: center.y, zoom: scale,
+      ...(edit?.still ? { still: true } : {}), ...(edit?.instant ? { instant: true } : {}), ...(edit?.glass ? { glass: true } : {}),
+      loose: edit === undefined
+    }
     if (edit?.moved || edit?.added) {
       const start = Math.min(Math.max(0, edit.startSec), Math.max(0, lastEnd - MIN_ZOOM_SEC))
       const end = Math.min(Math.max(start + MIN_ZOOM_SEC, edit.endSec), Math.max(start + 0.05, lastEnd))
@@ -92,7 +99,8 @@ function plannedZooms(meta: RecordingMeta): Planned[] {
       segment,
       block: {
         id, startSec: segment.start, endSec: segment.end, center, scale, clicks: s.clicks,
-        added: edit?.added === true, disabled: edit?.disabled === true, still: edit?.still === true
+        added: edit?.added === true, disabled: edit?.disabled === true, still: edit?.still === true,
+        instant: edit?.instant === true, glass: edit?.glass === true
       }
     })
   }
@@ -137,6 +145,7 @@ export function editZoom(project: ProjectFile, block: ZoomBlock, change: Partial
   const now: ZoomEdit = {
     id: block.id, startSec: block.startSec, endSec: block.endSec, center: block.center, scale: block.scale,
     ...(block.added ? { added: true } : {}), ...(block.still ? { still: true } : {}), ...(block.disabled ? { disabled: true } : {}),
+    ...(block.instant ? { instant: true } : {}), ...(block.glass ? { glass: true } : {}),
     ...(project.zooms.find((z) => z.id === block.id)?.moved ? { moved: true } : {})
   }
   return { ...project, zooms: [...project.zooms.filter((z) => z.id !== block.id), { ...now, ...change }] }
@@ -241,7 +250,7 @@ export function finishedPointer(events: RecordedEvent[], { kept, durationNew }: 
  */
 export function effectiveCameraPath(meta: RecordingMeta, timeline: TimelineMap | null = null): CameraPath {
   const opts = plannerOpts(meta)
-  const zooms = finishedZooms(meta, timeline)
+  const zooms = finishedZooms(meta, timeline).filter((z) => !z.glass)
   if (!timeline) return buildPathFromSegments(zooms, meta.events.events, opts)
   return buildPathFromSegments(zooms, finishedPointer(meta.events.events, timeline), { ...opts, durationSec: timeline.durationNew })
 }

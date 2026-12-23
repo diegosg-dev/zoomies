@@ -686,3 +686,37 @@ again; which gap counts as "far apart") and two for the live view. New: 20 rando
 sequences must give exactly one way in and one way out.
 **Checked:** 304/304 tests, typecheck, package (it starts). **Not checked:** how it feels to Diego,
 and the calmer live view with a real mouse.
+
+## Polished zooms — 2026-12-23 (Diego: "make the zoom and all that as polished or more") — version 0.7.0
+
+- **Motion blur** while the camera or the pointer moves: every part of the picture is blurred
+  along its own way, as with a real shutter (1/60 s at 100 %, slider 0-200 %, on by default). The
+  same for every frame rate, so the preview looks like the export.
+- **Sharper text when zoomed in:** a filter of our own on the graphics card (`optics.ts`)
+  instead of plain stretching. No AI model, nothing to download.
+- **Speed:** Calm, Normal, Quick or Instant (cuts without moving); Instant also for one zoom.
+- **Timing:** how early automatic zooms are there, and how long they stay (0.5-6 s).
+- **Magnifying glass:** a zoom can be a round glass over the spot instead (`magnifier.ts`).
+  It can follow the pointer; the camera picture gets out of its way.
+- **Use for new recordings** keeps speed, blur and timing for everything recorded later.
+
+**Good to know**
+- Speed and timing never change which clicks share a zoom: edits are stored as "first zoom,
+  second zoom", and would otherwise land on another one.
+- A cut of the camera is two keyframes at one moment (`CameraPath.cuts`); nothing is averaged
+  or blurred across it.
+- Without a graphics card (`SceneKit.optics` is null; the tests, exports after a broken encoder)
+  an ordinary canvas draws the same blur in fewer steps, and text is as soft as before.
+- The live view while recording does not know any of this; it keeps its own simple movement.
+
+**Measured** on this laptop
+- Text enlarged 2x, compared with text really drawn at that size: steepness of the edges
+  81 % instead of 54 %.
+- Where the drawing changes from the canvas to the graphics card, at most 1 of 255 levels differs.
+- Export of 20 s in 1080p60 (made-up recording, 4 zooms): 112 and 98 pictures per second,
+  before 116 and 111. The preview stays at 60 per second.
+
+**Checked:** 323/323 tests, typecheck; the packaged app opened a made-up recording, every new
+control was used in the editor, and its export showed the glass, the blur and crisp text.
+**Not checked:** how it feels on Diego's own recordings, other graphics cards, and a whole new
+recording with "Use for new recordings" (its parts are tested one by one).

@@ -117,7 +117,7 @@ export function applyZooms(project: ProjectFile, marks: CaptureMarks, startedAtM
       center: { x: z.x * screen.width, y: z.y * screen.height }, scale: maxZoom, added: true, ...(z.still ? { still: true } : {})
     })
   }
-  return { ...project, zooms: [...project.zooms, ...own], ...(marks.autoZoom === false ? { autoZoom: false } : {}) }
+  return { ...project, zooms: [...project.zooms, ...own], ...(marks.autoZoom === false ? { autoZoom: false } : {}), ...(marks.motion ? { motion: marks.motion } : {}) }
 }
 
 /** Clicks and typing before the video begins or during a pause must not move its camera. */

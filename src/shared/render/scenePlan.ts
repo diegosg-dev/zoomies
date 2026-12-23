@@ -1,12 +1,13 @@
 import type { TimelineMap } from '../audio/silence'
 import { captionStateAt } from '../captions/captions'
+import { glassAt, planGlasses, type GlassPath } from '../planner/magnifier'
 import { effectiveCameraPath, finishedPointer, finishedZooms } from '../planner/projectEdits'
 import { followVertically, portraitRect } from '../planner/verticalPlanner'
 import { bubbleAt, defaultWebcamBubbleOptions, planWebcamBubble, type BubblePath } from '../planner/webcamBubble'
 import { cameraAt, visibleRect, type CameraPath } from '../planner/zoomPlanner'
 import type { RecordingMeta } from '../recording/io'
 import type { Rect, ScreenSize, VideoAspect } from '../recording/types'
-import { cursorStateAt, defaultCursorOptions } from './cursor'
+import { cursorStateAt, defaultCursorOptions, type CursorState } from './cursor'
 import { contentRect, type Picture, type SceneFrame } from './scene'
 import { defaultRenderStyle, styleFromProject, type RenderStyle } from './style'
 
@@ -29,6 +30,9 @@ export interface ScenePlan {
   style: RenderStyle
   uiScale: number
   bubble: BubblePath | null
+  glasses: GlassPath[]
+  /** how long the shutter is open for every picture; 0 = no motion blur */
+  shutterSec: number
   captions: boolean
 }
 
@@ -46,6 +50,9 @@ export interface ScenePlanOptions {
 /** Style sizes are pixels of a 1080p video; this converts them to output pixels. */
 export const uiScaleFor = (out: ScreenSize, screen: ScreenSize, reshaped: boolean): number =>
   reshaped ? out.width / 1080 : out.height / Math.min(1080, screen.height)
+
+/** With normal motion blur. The same for every frame rate, so that preview and export look alike. */
+const SHUTTER_SEC = 1 / 60
 
 const even = (n: number): number => Math.max(2, 2 * Math.round(n / 2))
 
@@ -110,7 +117,8 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
   const timeline = opts.timeline ?? null
   const duration = timeline?.durationNew ?? meta.manifest.durationSec
   const base = effectiveCameraPath(meta, timeline)
-  const pointer = timeline && viewAspect ? finishedPointer(meta.events.events, timeline) : meta.events.events
+  const zooms = finishedZooms(meta, timeline)
+  const pointer = timeline && (viewAspect || zooms.some((z) => z.glass)) ? finishedPointer(meta.events.events, timeline) : meta.events.events
   const path = viewAspect ? followVertically(base, pointer, viewAspect) : base
   const style: RenderStyle = {
     ...defaultRenderStyle(),
@@ -128,7 +136,7 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
     const shape = style.webcamCircle ? 1 : opts.webcam.width / opts.webcam.height
     const normal = defaultWebcamBubbleOptions(screen, duration, c.w / c.h, shape)
     const width = viewAspect ? (viewAspect < 0.7 ? 0.36 : 0.3) : normal.widthFrac
-    bubble = planWebcamBubble(path, finishedZooms(meta, timeline), {
+    bubble = planWebcamBubble(path, zooms, {
       ...normal,
       // a circle as wide as the normal bubble would be much taller than it
       widthFrac: width * (style.webcamCircle ? 0.72 : 1) * (project.webcamBubble?.size ?? 1),
@@ -137,18 +145,42 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
     })
   }
   const captions = opts.captions ?? meta.project.captions?.enabled ?? false
-  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, captions }
+  const glasses = planGlasses(zooms, pointer, { screen, durationSec: duration, instant: project.motion?.speed === 'instant' })
+  const shutterSec = SHUTTER_SEC * (project.motion?.blur ?? 1)
+  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, glasses, shutterSec, captions }
 }
 
 /** The moment of the finished video that shows moment t of the recording. */
 const finishedTime = (plan: ScenePlan, t: number): number => plan.timeline?.toNew(t) ?? t
 
 /** The part of the screen the camera shows at original-timeline time t. */
-export function viewAt(plan: ScenePlan, t: number): Rect {
-  const cam = cameraAt(plan.path, finishedTime(plan, t))
+export const viewAt = (plan: ScenePlan, t: number): Rect => viewIn(plan, finishedTime(plan, t))
+
+/** The same for a moment of the finished video. */
+function viewIn(plan: ScenePlan, t: number): Rect {
+  const cam = cameraAt(plan.path, t)
   return plan.viewAspect
     ? portraitRect(cam.cx, cam.cy, cam.zoom, plan.screen, plan.viewAspect)
     : visibleRect(cam, plan.screen)
+}
+
+/** What moves while the shutter is open around moment t of the recording. */
+function motionAt(plan: ScenePlan, t: number, cursor: CursorState | null): Pick<SceneFrame, 'motion' | 'trail'> {
+  const half = plan.shutterSec / 2
+  if (half <= 0) return {}
+  const at = finishedTime(plan, t)
+  // a cut of the camera is not a movement
+  let opens = at - half
+  let closes = at + half
+  for (const c of plan.path.cuts ?? []) {
+    if (c <= at) opens = Math.max(opens, c)
+    else closes = Math.min(closes, c - 1e-4)
+  }
+  const motion = { from: viewIn(plan, opens), to: viewIn(plan, closes) }
+  if (!cursor?.visible) return { motion }
+  const pointer = (when: number): CursorState => cursorStateAt(plan.meta.events.events, when, defaultCursorOptions())
+  const before = pointer(t - (at - opens))
+  return { motion, trail: { from: before.visible ? before : cursor, to: pointer(t + (closes - at)) } }
 }
 
 /** Describe the video frame at original-timeline time t, ready for drawScene. */
@@ -161,15 +193,18 @@ export function sceneAt(
 ): SceneFrame {
   const { meta } = plan
   const { captions } = meta.project
+  const cursor = meta.manifest.cursorInVideo || meta.project.cursor?.hidden ? null : cursorStateAt(meta.events.events, t, defaultCursorOptions())
   return {
     out: plan.out,
     screen: plan.screen,
     view: viewAt(plan, t),
+    ...motionAt(plan, t, cursor),
+    glass: glassAt(plan.glasses, finishedTime(plan, t)),
     style: plan.style,
     uiScale: plan.uiScale,
     t,
     picture,
-    cursor: meta.manifest.cursorInVideo || meta.project.cursor?.hidden ? null : cursorStateAt(meta.events.events, t, defaultCursorOptions()),
+    cursor,
     caption: plan.captions && captions ? captionStateAt({ ...captions, enabled: true }, t) : null,
     webcam: webcam && plan.bubble ? { picture: webcam, rect: bubbleAt(plan.bubble, finishedTime(plan, t)) } : null,
     backdropImage

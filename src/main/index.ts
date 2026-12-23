@@ -25,6 +25,7 @@ const recordingsRoot = resolve(process.env.PUNCHIN_RECORDINGS_DIR ?? join(app.ge
 const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'), {
   countdown: 3,
   autoZoom: true,
+  motion: {},
   liveView: true,
   exportsFolder: resolve(process.env.PUNCHIN_EXPORTS_DIR ?? join(app.getPath('videos'), 'PunchIn')),
   mic: true,

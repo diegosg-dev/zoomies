@@ -100,7 +100,7 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .slider input { position: absolute; inset: 0; width: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
 
 .segmented { display: flex; gap: 2px; padding: 3px; background: var(--control); border-radius: 11px; }
-.segmented button { flex: 1; height: 30px; padding: 0 10px; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-radius: 8px; }
+.segmented button { flex: 1; height: 30px; min-width: 0; padding: 0 6px; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-radius: 8px; }
 .segmented button:hover { color: var(--text); }
 .segmented [aria-checked='true'] { color: var(--text); background: #413b34; }
 
@@ -282,6 +282,7 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .focus-pad { position: relative; overflow: hidden; background: #000; border-radius: 10px; cursor: crosshair; touch-action: none; }
 .focus-pad canvas { display: block; width: 100%; height: 100%; }
 .finder { position: absolute; border-radius: 6px; box-shadow: 0 0 0 999px rgb(10 9 8 / 0.62); cursor: move; --arm: 12px; --thick: 2.5px; --bend: 5px; }
+.finder.round { border-radius: 50%; border: 2.5px solid var(--accent); }
 .corners { display: grid; grid-template: repeat(2, minmax(0, 1fr)) / 1fr 1fr; aspect-ratio: 16 / 9; padding: 8px; gap: 8px; background: var(--control); border-radius: 11px; }
 .corners button { display: flex; padding: 0; background: none; border: 0; border-radius: 8px; }
 .corners i { height: 82%; aspect-ratio: 4 / 3; background: #4a433b; border-radius: 6px; }

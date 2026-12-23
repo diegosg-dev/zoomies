@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises'
-import type { Rect, RecordingManifest, ScreenSize } from '../recording/types'
+import type { MotionSettings, Rect, RecordingManifest, ScreenSize } from '../recording/types'
 import { defaultProjectFile } from '../recording/types'
 import type { EventsFile } from '../recording/types'
 import { generateTestRecording } from '../generator/generate'
@@ -27,6 +27,8 @@ export interface CaptureSettings {
   webcamId?: string
   /** false: only zooms the user makes (default true) */
   autoZoom?: boolean
+  /** how the camera of the finished video moves */
+  motion?: MotionSettings
   outDir: string
   durationSec?: number
   seed?: number
@@ -57,6 +59,7 @@ export interface CaptureMarks {
   zooms?: MarkedZoom[]
   /** false: only those, no automatic ones */
   autoZoom?: boolean
+  motion?: MotionSettings
 }
 
 export interface MarkedZoom {
