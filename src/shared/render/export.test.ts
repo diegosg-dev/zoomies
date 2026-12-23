@@ -1,10 +1,15 @@
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
 import { generateTestRecording } from '../generator/generate'
 import { exportRecording } from './export'
+
+const execFileAsync = promisify(execFile)
 
 let dir = ''
 afterEach(async () => {
@@ -31,4 +36,46 @@ describe('exportRecording (integration, real ffmpeg)', () => {
     expect(info.hasAudio).toBe(true) // mic + system audio mixed in
     expect(info.fps).toBeCloseTo(10, 0)
   }, 120000)
+
+  it('cuts silences with padding, keeps A/V in sync and reports time saved', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'punchin-export-cut-'))
+    const recDir = join(dir, 'rec')
+    await generateTestRecording({ outDir: recDir, screen: { width: 640, height: 360 }, durationSec: 4, fps: 10, seed: 3, webcam: false })
+    const ffmpeg = resolveFfmpegPath()
+
+    // replace mic.wav with tone (1.5 s) + silence (1 s) + tone (1.5 s)
+    await execFileAsync(ffmpeg, [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=1.5',
+      '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono:d=1',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=1.5',
+      '-filter_complex', '[0:a][1:a][2:a]concat=n=3:v=0:a=1[a]',
+      '-map', '[a]', '-c:a', 'pcm_s16le', join(recDir, 'mic.wav')
+    ])
+
+    const withCuts = await exportRecording({
+      recordingDir: recDir,
+      outPath: join(dir, 'cut.mp4'),
+      outFps: 10,
+      outScale: 0.5,
+      cutSilences: true
+    })
+    expect(withCuts.timeSavedSec).toBeGreaterThan(0.4) // ~1 s pause minus padding
+    expect(withCuts.timeSavedSec).toBeLessThan(1.0)
+    const cutInfo = probeMediaInfo(ffmpeg, join(dir, 'cut.mp4'))
+    expect(cutInfo.hasAudio).toBe(true)
+    expect(Math.abs(cutInfo.durationSec - withCuts.durationSec)).toBeLessThan(0.6)
+    expect(cutInfo.durationSec).toBeLessThan(4 - withCuts.timeSavedSec + 0.6)
+
+    const without = await exportRecording({
+      recordingDir: recDir,
+      outPath: join(dir, 'full.mp4'),
+      outFps: 10,
+      outScale: 0.5,
+      cutSilences: false
+    })
+    expect(without.timeSavedSec).toBe(0)
+    const fullInfo = probeMediaInfo(ffmpeg, join(dir, 'full.mp4'))
+    expect(Math.abs(fullInfo.durationSec - 4)).toBeLessThan(0.5)
+  }, 180000)
 })

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
+import { decodeAudioPcm, detectSilences, makeTimelineMap, type TimelineMap } from '../audio/silence'
 import { planRecording } from '../pipeline'
 import { RECORDING_FILES, readRecordingMeta } from '../recording/io'
 import type { ScreenSize } from '../recording/types'
@@ -29,6 +30,8 @@ export interface ExportOptions {
   outScale?: number
   ffmpegPath?: string
   style?: Partial<RenderStyle>
+  /** automatic silence cutting; defaults to project.json cutSilences, then true */
+  cutSilences?: boolean
   onProgress?: (done: number, total: number) => void
 }
 
@@ -38,6 +41,8 @@ export interface ExportResult {
   durationSec: number
   width: number
   height: number
+  /** seconds removed by silence cutting (0 when disabled or nothing found) */
+  timeSavedSec: number
 }
 
 /**
@@ -61,6 +66,25 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
   const outH = Math.round(screen.height * outScale)
   const style: RenderStyle = { ...defaultRenderStyle(), ...styleFromProject(meta.project), ...(opts.style ?? {}) }
 
+  // Milestone 6: automatic silence cutting. Cuts are detected on the mic
+  // (fallback: system) audio and applied to the WHOLE timeline — frames,
+  // camera, cursor and every audio track use the same mapping, so picture and
+  // sound stay in sync. Padding keeps words intact; edge guards and the
+  // maxCutFraction safety prevent over-cutting.
+  const wantCuts = opts.cutSilences ?? meta.project.cutSilences ?? true
+  let timeline: TimelineMap | null = null
+  const detectFile = meta.manifest.files.micAudio ?? meta.manifest.files.systemAudio
+  if (wantCuts && detectFile) {
+    const detectPath = join(opts.recordingDir, detectFile)
+    if (existsSync(detectPath)) {
+      const pcm = await decodeAudioPcm(ffmpeg, detectPath)
+      const cuts = detectSilences(pcm.samples, pcm.sampleRate, durationSec)
+      if (cuts.length > 0) timeline = makeTimelineMap(cuts, durationSec)
+    }
+  }
+  const effectiveDuration = timeline ? timeline.durationNew : durationSec
+  const timeSavedSec = timeline ? timeline.timeSaved : 0
+
   const tmpDir = await mkdtemp(join(tmpdir(), 'punchin-export-'))
   const rawPath = join(tmpDir, 'in.rgba')
   try {
@@ -71,7 +95,7 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
     )
     const inFrameSize = screen.width * screen.height * 4
     const inFrames = Math.max(1, Math.floor((await stat(rawPath)).size / inFrameSize))
-    const totalFrames = Math.max(1, Math.round(durationSec * outFps))
+    const totalFrames = Math.max(1, Math.round(effectiveDuration * outFps))
 
     const audioInputs: string[] = [meta.manifest.files.micAudio, meta.manifest.files.systemAudio]
       .filter((f): f is string => !!f)
@@ -79,13 +103,32 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
       .filter((p) => existsSync(p))
     const audioArgs: string[] = []
     for (const p of audioInputs) audioArgs.push('-i', p)
-    let tailArgs: string[]
-    if (audioInputs.length === 2) {
-      tailArgs = ['-filter_complex', '[1:a][2:a]amix=inputs=2:duration=first[a]', '-map', '0:v', '-map', '[a]', '-c:a', 'aac']
-    } else if (audioInputs.length === 1) {
-      tailArgs = ['-map', '0:v', '-map', '1:a', '-c:a', 'aac']
+    let mapArgs: string[]
+    if (audioInputs.length === 0) {
+      mapArgs = ['-map', '0:v']
+    } else if (timeline && timeline.cuts.length > 0) {
+      // cut each audio track with the same kept ranges, then concat; mix after
+      const parts: string[] = []
+      const outLabels: string[] = []
+      audioInputs.forEach((_, i) => {
+        const src = i + 1
+        timeline!.kept.forEach((k, ki) => {
+          parts.push(
+            `[${src}:a]atrim=start=${k.start.toFixed(3)}:end=${k.end.toFixed(3)},asetpts=PTS-STARTPTS[ct${i}_${ki}]`
+          )
+        })
+        parts.push(
+          `${timeline!.kept.map((_, ki) => `[ct${i}_${ki}]`).join('')}concat=n=${timeline!.kept.length}:v=0:a=1[ct${i}]`
+        )
+        outLabels.push(`[ct${i}]`)
+      })
+      if (outLabels.length === 2) parts.push(`${outLabels.join('')}amix=inputs=2:duration=longest[amix]`)
+      const outLabel = outLabels.length === 2 ? '[amix]' : outLabels[0]!
+      mapArgs = ['-filter_complex', parts.join(';'), '-map', '0:v', '-map', outLabel, '-c:a', 'aac']
+    } else if (audioInputs.length === 2) {
+      mapArgs = ['-filter_complex', '[1:a][2:a]amix=inputs=2:duration=first[a]', '-map', '0:v', '-map', '[a]', '-c:a', 'aac']
     } else {
-      tailArgs = ['-map', '0:v']
+      mapArgs = ['-map', '0:v', '-map', '1:a', '-c:a', 'aac']
     }
 
     const encoder = spawn(ffmpeg, [
@@ -104,7 +147,7 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
       '-i',
       'pipe:0',
       ...audioArgs,
-      ...tailArgs,
+      ...mapArgs,
       '-c:v',
       'libx264',
       '-preset',
@@ -131,7 +174,8 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
     const fh = await open(rawPath, 'r')
     try {
       for (let j = 0; j < totalFrames; j++) {
-        const t = j / outFps
+        const tNew = j / outFps
+        const t = timeline ? timeline.toOld(tNew) : tNew
         const inIdx = Math.min(inFrames - 1, Math.floor(t * inFps))
         await fh.read(inBuf, 0, inFrameSize, inIdx * inFrameSize)
         const input: FrameInput = {
@@ -156,7 +200,14 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
       encoder.on('close', (c) => res(c ?? 1))
     })
     if (code !== 0) throw new Error(`ffmpeg encoder failed (exit ${code}): ${encErr}`)
-    return { outPath: opts.outPath, frames: totalFrames, durationSec, width: outW, height: outH }
+    return {
+      outPath: opts.outPath,
+      frames: totalFrames,
+      durationSec: effectiveDuration,
+      width: outW,
+      height: outH,
+      timeSavedSec
+    }
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
   }

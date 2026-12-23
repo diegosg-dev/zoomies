@@ -74,10 +74,13 @@ export interface ProjectFile {
   version: 1
   zooms: ZoomEdit[]
   background: BackgroundStyle
+  /** automatic silence cutting at export (default true) */
+  cutSilences?: boolean
 }
 
 export const defaultProjectFile = (): ProjectFile => ({
   version: 1,
   zooms: [],
-  background: { color: '#0f1115', paddingPx: 48, cornerRadiusPx: 24, backdrop: 'blur' }
+  background: { color: '#0f1115', paddingPx: 48, cornerRadiusPx: 24, backdrop: 'blur' },
+  cutSilences: true
 })
