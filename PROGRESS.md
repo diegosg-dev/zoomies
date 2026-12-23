@@ -607,3 +607,33 @@ demanded the old quick start (over 85 % done halfway). It now demands soft ends.
 
 **Good to know:** zooms start 0.35 s earlier than before. Which clicks share a zoom has
 not changed, so edits saved in a recording still belong to the same zooms.
+
+## Picture and pointer together again — 2026-12-23 (Diego: "it seems bad") — version 0.5.2
+
+**A mistake of 0.5.0.** In Diego's first recording with 0.5.1 the picture ran about 0.7 s
+behind the pointer, zooms and voice. The three made before 0.5.0 are fine (about 0.05 s).
+Since 0.5.0 unchanged pictures are left out, and the Intel encoder then writes wrong
+times. The test used only the software encoder, so it did not notice.
+**Recordings made with 0.5.0 or 0.5.1 stay out of step;** the right times are not in the file.
+
+**Also found and repaired, older than 0.5.0**
+- Still screen at the start: PunchIn believed the recording began up to 1.9 s later than it did.
+- Still screen at the end: FFmpeg did not hear "stop", was ended by force after 8 s, and
+  the last changes were lost. Every picture is now on disk at once (NUT file instead of
+  Matroska) and stopping takes about 1 s.
+- Movement: on a screen faster than 60 Hz (one of Diego's runs at 75 Hz) 20-30 % of the
+  pictures were skipped. Now up to 120 per second are taken, up to 2560x1600; larger
+  screens keep the limit of 60.
+- A recording now lasts until it was stopped, also when nothing moved at the end.
+
+**Measured** by recording a small window of our own with nine changes at known moments,
+still for 0.3, 1 and 2.5 s first: all nine there, 0-18 ms off, one 48 ms. Before: 4 of 9, up to 1.9 s off.
+
+**Checked:** 287/287 tests, typecheck, package; the packaged app plays and exports a recording
+that ends with a still screen. The recording test now runs through every encoder the
+computer has, and fails when the repair is taken out.
+**Not checked:** a whole screen with microphone and camera (that would film Diego's screen);
+NVIDIA and AMD encoders, whose settings changed too. The limit of 120 was measured only for
+movement: the laptop got locked, and behind the lock screen Windows draws late, with the
+old limit as well. Encoding without delay is slower on Intel: 134 instead of 194 pictures
+per second at 1080p.

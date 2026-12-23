@@ -16,6 +16,16 @@ describe('captureMethods', () => {
     for (const m of all) expect([...m.input, m.filter].join(' ')).toMatch(/draw_mouse[= ]0|capture_cursor=0/)
   })
 
+  it('never waits for the next change before it hands over a picture', () => {
+    const gfx = captureMethods(monitor).find((m) => m.name === 'gfxcapture')!
+    expect(gfx.filter).not.toMatch(/,fps=/)
+  })
+
+  it('takes every picture of a screen faster than 60 Hz, unless it is very large', () => {
+    expect(captureMethods(monitor)[0]!.filter).toContain('max_framerate=120')
+    expect(captureMethods({ ...monitor, area: { x: 0, y: 0, w: 3840, h: 2160 } })[0]!.filter).toContain('max_framerate=60')
+  })
+
   it('uses "the first monitor" only when there is just one', () => {
     expect(captureMethods(monitor).map((m) => m.name)).toEqual(['gfxcapture', 'gdigrab'])
     expect(captureMethods({ ...monitor, singleMonitor: true }).map((m) => m.name)).toEqual(['gfxcapture', 'ddagrab', 'gdigrab'])
@@ -36,8 +46,8 @@ describe('captureMethods', () => {
 
 describe('screenRecordArgs', () => {
   it('writes a crash-safe file and announces the first frame', () => {
-    const args = screenRecordArgs(captureMethods(monitor)[0]!, CAPTURE_ENCODERS[3]!, 60, 'out.mkv').join(' ')
-    expect(args).toContain('-f matroska')
+    const args = screenRecordArgs(captureMethods(monitor)[0]!, CAPTURE_ENCODERS[3]!, 60, 'out.nut').join(' ')
+    expect(args).toContain('-f nut')
     expect(args).toContain('showinfo')
     expect(args).toContain('libx264')
     expect(FIRST_FRAME.test('[Parsed_showinfo_6 @ 0x55] n:   0 pts:      0 pts_time:0')).toBe(true)

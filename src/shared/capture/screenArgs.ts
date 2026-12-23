@@ -41,23 +41,30 @@ export function captureMethods(t: ScreenTarget): CaptureMethod[] {
       }
     ]
   }
-  const download = `hwdownload,format=bgra,fps=${t.fps}`
+  const download = 'hwdownload,format=bgra'
   const methods: CaptureMethod[] = []
   const target = t.hwnd ? `hwnd=${t.hwnd}` : t.hmonitor ? `hmonitor=${t.hmonitor}` : null
   if (target) {
+    // Windows skips a picture that comes sooner than this allows. On a 75 Hz screen a limit
+    // of 60 lost a quarter of every movement, so there is room for faster screens; on very
+    // large ones that would be more than encoders and players can take
+    const rate = w * h <= 2560 * 1600 ? t.fps * 2 : t.fps
     // a window that is resized while recording is scaled to fit its first size
     const fit = t.hwnd ? `:width=${w}:height=${h}:resize_mode=scale_aspect` : ''
+    // Windows hands over a picture only when something changes. They are taken as they
+    // come: evening them out (`fps`) holds each one back until the next change, so with
+    // a still screen the start seemed seconds late and the last change was lost
     methods.push({
       name: 'gfxcapture',
       input: [],
-      filter: `gfxcapture=${target}:capture_cursor=0:max_framerate=${t.fps}${fit},${download}`
+      filter: `gfxcapture=${target}:capture_cursor=0:max_framerate=${rate}${fit},${download}`
     })
   }
   // the older ways capture a monitor area; for a window they would also record
   // whatever covers it, so a window has no fallback
   if (!t.hwnd) {
     if (t.singleMonitor) {
-      methods.push({ name: 'ddagrab', input: [], filter: `ddagrab=draw_mouse=0:framerate=${t.fps},${download}` })
+      methods.push({ name: 'ddagrab', input: [], filter: `ddagrab=draw_mouse=0:framerate=${t.fps},${download},fps=${t.fps}` })
     }
     methods.push({
       name: 'gdigrab',
@@ -69,15 +76,22 @@ export function captureMethods(t: ScreenTarget): CaptureMethod[] {
   return methods
 }
 
-/** H.264 encoders to try for live capture, fastest first, tuned for near-lossless quality. */
+/**
+ * H.264 encoders to try for live capture, fastest first, tuned for near-lossless
+ * quality. None may hold pictures back: on a still screen the next one can be far
+ * away, and pictures still inside the encoder when the recording stops can be lost.
+ */
 export const CAPTURE_ENCODERS: ReadonlyArray<{ name: string; args: string[] }> = [
-  { name: 'h264_nvenc', args: ['-preset', 'p3', '-rc', 'vbr', '-cq', '18', '-b:v', '0', '-forced-idr', '1'] },
-  { name: 'h264_qsv', args: ['-preset', 'veryfast', '-global_quality', '19', '-forced_idr', '1'] },
-  { name: 'h264_amf', args: ['-quality', 'speed', '-rc', 'cqp', '-qp_i', '18', '-qp_p', '20', '-forced_idr', '1'] },
-  { name: 'libx264', args: ['-preset', 'ultrafast', '-crf', '16', '-forced-idr', '1'] }
+  { name: 'h264_nvenc', args: ['-preset', 'p3', '-rc', 'vbr', '-cq', '18', '-b:v', '0', '-delay', '0', '-forced-idr', '1'] },
+  { name: 'h264_qsv', args: ['-preset', 'veryfast', '-global_quality', '19', '-async_depth', '1', '-forced_idr', '1'] },
+  { name: 'h264_amf', args: ['-quality', 'speed', '-rc', 'cqp', '-qp_i', '18', '-qp_p', '20', '-async_depth', '1', '-forced_idr', '1'] },
+  { name: 'libx264', args: ['-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '16', '-forced-idr', '1'] }
 ]
 
-/** While nothing changes on the screen, a picture is still written this often. */
+/**
+ * While nothing changes, a picture is still written this often, as long as the
+ * capture delivers any: `gfxcapture` waits until something changes.
+ */
 export const REPEAT_SEC = 0.25
 
 /** Printed by FFmpeg when the first frame has arrived. */
@@ -109,12 +123,16 @@ export function screenRecordArgs(
     // the time, and what is not written need not be encoded, decoded or exported
     `${method.filter},scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv,format=yuv420p,mpdecimate=hi=0:lo=0:frac=0:max=${Math.max(1, Math.floor(fps * REPEAT_SEC) - 1)},split[v][first];` +
       '[first]trim=end_frame=1,showinfo[n]',
-    '-map', '[v]', '-c:v', encoder.name, ...encoder.args, '-fps_mode:v:0', 'vfr',
+    '-map', '[v]', '-c:v', encoder.name, ...encoder.args,
+    // no reordering of pictures (B-frames): encoders on graphics chips work out the
+    // times for that from a steady rate, and with gaps they put pictures up to half a second late
+    '-bf', '0', '-fps_mode:v:0', 'vfr',
     // complete pictures by time, not by count, because the count varies now
     '-g', String(fps * 2), '-force_key_frames:v:0', 'expr:gte(t,n_forced*2)',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
-    // Matroska stays readable when the program or the computer stops midway
-    '-f', 'matroska', '-flush_packets', '1', '-cluster_time_limit', '1000', outPath,
+    // NUT stays readable when the program or the computer stops midway, and puts every
+    // picture on disk at once; Matroska keeps the newest ones back until more arrive
+    '-f', 'nut', '-flush_packets', '1', outPath,
     '-map', '[n]', '-f', 'null', '-'
   ]
 }

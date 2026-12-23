@@ -5,7 +5,6 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { CaptureMarks } from '../capture/capture'
 import { addCut } from '../edit/cuts'
-import { REPEAT_SEC } from '../capture/screenArgs'
 import { probeMediaInfo } from '../ffmpeg'
 import { RECORDING_FILES, readRecordingMeta, writeRecordingMeta, type RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
@@ -17,8 +16,10 @@ const execFileAsync = promisify(execFile)
 export const CAPTURE_FILES = {
   info: 'capture.json',
   events: 'events.part.jsonl',
-  video: 'video.part.mkv'
+  video: 'video.part.nut'
 } as const
+/** what the screen video was called before 0.5.2, for recordings that still wait to be recovered */
+const OLD_VIDEO = 'video.part.mkv'
 
 export interface CapturedTrack {
   file: string
@@ -131,7 +132,7 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
   } catch {
     throw new Error('This recording stopped before anything was captured, so there is nothing to recover.')
   }
-  const rawVideo = join(dir, CAPTURE_FILES.video)
+  const rawVideo = [CAPTURE_FILES.video, OLD_VIDEO].map((f) => join(dir, f)).find((f) => existsSync(f)) ?? join(dir, CAPTURE_FILES.video)
   const video = join(dir, RECORDING_FILES.video)
   // a capture that died while finalizing may already have been converted
   if (existsSync(rawVideo)) {
@@ -148,11 +149,9 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
   if (!probe || probe.width === 0 || probe.durationSec <= 0) {
     throw new Error('The screen video of this recording cannot be read.')
   }
-  const wanted = info.endAtMs ? (info.endAtMs - info.startedAtMs) / 1000 : Infinity
-  // a screen that stands still at the end is written only now and then, so the
-  // file may end a little before the recording did
-  const covered = info.endAtMs ? probe.durationSec + REPEAT_SEC : probe.durationSec
-  const durationSec = Math.round(Math.min(covered, Math.max(0.5, wanted)) * 1000) / 1000
+  // the video ends with the last change on the screen, but the recording went on until it was stopped
+  const length = info.endAtMs ? Math.max(0.5, (info.endAtMs - info.startedAtMs) / 1000) : probe.durationSec
+  const durationSec = Math.round(length * 1000) / 1000
 
   const partials: string[] = [rawVideo, join(dir, CAPTURE_FILES.events), join(dir, CAPTURE_FILES.info)]
   const audio = async (track: CapturedTrack | undefined, name: string): Promise<string | null> => {

@@ -207,6 +207,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     const want = Math.max(0, t)
     if (want >= v.duration - 0.05) {
       if (!v.paused) v.pause() // past its end: hold the last picture instead of starting over
+      if (v.currentTime < v.duration - DRIFT_SEC && !v.seeking) v.currentTime = v.duration // a cut led here
       return
     }
     if (Math.abs(v.currentTime - want) > DRIFT_SEC && !v.seeking) v.currentTime = want

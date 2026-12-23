@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { CAPTURE_ENCODERS, captureMethods, FIRST_FRAME, screenRecordArgs, statedStartMs, type ScreenTarget } from '../../shared/capture/screenArgs'
 
@@ -71,9 +72,9 @@ export async function startScreenRecording(
           stopping = true
           if (proc.exitCode !== null || proc.signalCode !== null) return
           proc.stdin.write('q') // asks FFmpeg to finish the file properly
-          const force = setTimeout(() => proc.kill('SIGKILL'), 8000)
+          await finished(exited, outPath)
+          if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL')
           await exited
-          clearTimeout(force)
         }
       }
     } catch (e) {
@@ -83,6 +84,24 @@ export async function startScreenRecording(
     }
   }
   throw new Error(`The screen could not be recorded. ${reason}`)
+}
+
+/**
+ * Resolves when FFmpeg has ended, or has nothing left to write. While the screen
+ * stands still it waits for the next picture and does not hear that it should
+ * stop. Every picture is on disk by then, so ending it by force loses nothing.
+ */
+async function finished(exited: Promise<void>, outPath: string): Promise<void> {
+  let done = false
+  void exited.then(() => (done = true))
+  const giveUpAt = Date.now() + 8000
+  let size = -1
+  for (let quiet = 0; !done && quiet < 3 && Date.now() < giveUpAt; ) {
+    await Promise.race([exited, new Promise((res) => setTimeout(res, 250))])
+    const now = await stat(outPath).then((s) => s.size, () => 0)
+    quiet = now === size ? quiet + 1 : 0
+    size = now
+  }
 }
 
 function firstFrame(proc: ChildProcess): Promise<number> {

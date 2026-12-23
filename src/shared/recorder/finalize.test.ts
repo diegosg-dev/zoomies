@@ -18,9 +18,9 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 const ff = (...args: string[]): void => {
   execFileSync(resolveFfmpegPath(), ['-y', '-loglevel', 'error', ...args])
 }
-const video = (sec: number): void =>
+const video = (sec: number, file: string = CAPTURE_FILES.video): void =>
   ff('-f', 'lavfi', '-i', `testsrc2=s=320x180:r=30:d=${sec}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '30',
-    '-cluster_time_limit', '500', join(dir, CAPTURE_FILES.video))
+    join(dir, file))
 /** silence with a loud beep from `at` to `at + 0.2` seconds */
 const beep = (file: string, at: number, sec: number): void =>
   ff('-f', 'lavfi', '-i', `aevalsrc='between(t,${at},${at + 0.2})*0.8*sin(6000*t)':s=48000:d=${sec}`, '-c:a', 'libopus', join(dir, file))
@@ -71,6 +71,28 @@ describe('finalizeCapture', () => {
     const meta = await finalizeCapture(dir, resolveFfmpegPath())
     expect(meta.manifest.durationSec).toBe(1.5)
     expect(probeMediaInfo(resolveFfmpegPath(), join(dir, 'mic.wav')).durationSec).toBeCloseTo(1.5, 1)
+  }, 60000)
+
+  it('keeps the time after the last change on the screen', async () => {
+    video(2) // nothing changed any more after two seconds
+    beep('mic.part.webm', 4, 5)
+    await writeCaptureInfo(dir, {
+      version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, endAtMs: T0 + 5000, scaleFactor: 1, fps: 30,
+      mic: { file: 'mic.part.webm', startedAtMs: T0 }
+    })
+    const meta = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(meta.manifest.durationSec).toBe(5)
+    expect(Math.abs((await beepTime('mic.wav')) - 4)).toBeLessThan(0.02)
+  }, 60000)
+
+  it('recovers a capture of an older version, which had another file name', async () => {
+    video(2, 'video.part.mkv')
+    log([{ at: T0 + 1500, type: 'typing' }])
+    await writeCaptureInfo(dir, { version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, scaleFactor: 1, fps: 30 })
+    const meta = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(meta.manifest.durationSec).toBeCloseTo(2, 1)
+    expect(meta.events.events).toHaveLength(1)
+    expect(existsSync(join(dir, 'video.part.mkv'))).toBe(false)
   }, 60000)
 
   it('recovers a capture that was cut off mid-write', async () => {

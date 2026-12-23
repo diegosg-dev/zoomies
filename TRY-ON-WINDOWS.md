@@ -4,7 +4,7 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Start `dist\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.5.1-win.zip` and
+Start `dist\0.5.2\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.5.2-win.zip` and
 start `PunchIn.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -23,7 +23,8 @@ app is not signed: "More info", "Run anyway".
      the real pointer out
    - the zoom goes to the **wrong place**: screen scaling is converted wrongly
      (this laptop uses 125 %)
-   - zooms, clicks or voice come **too early or too late**, especially after a
+   - zooms, clicks or voice come **too early or too late** (0.5.0 and 0.5.1 did this;
+     use a new recording, old ones cannot be repaired), especially after a
      pause
    - PunchIn, its countdown or its recorder bar is visible in the recording
    - a yellow frame around the screen while recording is normal on Windows 10
