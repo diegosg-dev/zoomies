@@ -194,3 +194,19 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
   slider scaling only non-overridden zooms, 1-click reset); followEma
   dt-normalization; concurrent-export guard; ffmpeg discovery inside packaged
   asar. 76/76 tests still green after all fixes; typecheck/build clean.
+
+## Release v0.2.0 — 2026-12-23 (user request: "cut a release so i can install it")
+
+- GitHub release published: https://github.com/diegosg-dev/punchin/releases/tag/v0.2.0
+  (tag v0.2.0, asset `PunchIn-0.2.0-win.zip`, 146 MB, verified ZIP_OK, asar contains
+  version 0.2.0 + demo-mode code). Repo is PRIVATE (flip to public on Diego's word).
+- Windows build runs in clearly labeled DEMO mode (sources "DEMO — generated, not your
+  actual screen", UI banner + DEMO tag) because real capture is not implemented —
+  windowsBackend.ts + renderer banner + test added; TRY-ON-WINDOWS.md updated.
+- Portable zip only: the NSIS installer target fails on this machine (`spawn wine
+  ENOENT` — wine not installed, and installing it is a system change not authorized).
+  build config reverted to zip-only; a true .exe installer is deferred until a
+  wine-equipped build machine exists.
+- Export on the user's Windows machine needs FFmpeg on PATH (or PUNCHIN_FFMPEG) —
+  stated in the release notes. Installer is unsigned (SmartScreen warning) — also noted.
+- 77/77 tests pass (new: windows demo backend test), typecheck/build clean.
