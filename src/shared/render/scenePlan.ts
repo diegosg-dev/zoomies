@@ -4,19 +4,24 @@ import { followVertically, portraitRect } from '../planner/verticalPlanner'
 import { bubbleAt, defaultWebcamBubbleOptions, planWebcamBubble, type BubblePath } from '../planner/webcamBubble'
 import { cameraAt, visibleRect, type CameraPath } from '../planner/zoomPlanner'
 import type { RecordingMeta } from '../recording/io'
-import type { Rect, ScreenSize } from '../recording/types'
+import type { Rect, ScreenSize, VideoAspect } from '../recording/types'
 import { cursorStateAt, defaultCursorOptions } from './cursor'
 import { contentRect, type Picture, type SceneFrame } from './scene'
 import { defaultRenderStyle, styleFromProject, type RenderStyle } from './style'
 
-export type VideoAspect = '16:9' | '9:16'
+export type { VideoAspect }
 export const PORTRAIT = 9 / 16
+
+/** width / height of the picture the camera shows; null = the shape of the screen */
+export const viewAspectOf = (aspect: VideoAspect | undefined): number | null =>
+  aspect === '9:16' ? PORTRAIT : aspect === '4:5' ? 4 / 5 : aspect === '1:1' ? 1 : null
 
 export interface ScenePlan {
   meta: RecordingMeta
   screen: ScreenSize
   out: ScreenSize
-  vertical: boolean
+  /** set when the video has another shape than the screen */
+  viewAspect: number | null
   path: CameraPath
   style: RenderStyle
   uiScale: number
@@ -34,73 +39,115 @@ export interface ScenePlanOptions {
 }
 
 /** Style sizes are pixels of a 1080p video; this converts them to output pixels. */
-export const uiScaleFor = (out: ScreenSize, screen: ScreenSize, vertical: boolean): number =>
-  vertical ? out.width / 1080 : out.height / Math.min(1080, screen.height)
+export const uiScaleFor = (out: ScreenSize, screen: ScreenSize, reshaped: boolean): number =>
+  reshaped ? out.width / 1080 : out.height / Math.min(1080, screen.height)
 
 const even = (n: number): number => Math.max(2, 2 * Math.round(n / 2))
 
 /** Output size of an export; h264 needs even dimensions. */
 export function outputSize(screen: ScreenSize, aspect: VideoAspect = '16:9', scale = 1): ScreenSize {
   const height = even(screen.height * scale)
-  return { width: aspect === '9:16' ? even(height * PORTRAIT) : even(screen.width * scale), height }
+  const view = viewAspectOf(aspect)
+  return { width: view ? even(height * view) : even(screen.width * scale), height }
 }
 
-/** Size used by the app: vertical videos are always full 1080x1920, whatever the screen. */
+export interface VideoSize extends ScreenSize {
+  /** pixels along the short side, which is what "1080p" counts */
+  short: number
+  label: string
+}
+
+/**
+ * Sizes offered for a video. Never far above the recording, which would only
+ * make the file bigger; 1080 is always there, because sites expect it.
+ */
+export function videoSizes(screen: ScreenSize, aspect: VideoAspect = '16:9'): VideoSize[] {
+  const ratio = viewAspectOf(aspect) ?? screen.width / screen.height
+  const short = Math.min(screen.width, screen.height)
+  return [720, 1080, 1440, 2160]
+    .filter((s) => s <= Math.max(1080, short))
+    .map((s) => ({
+      short: s,
+      label: s === 2160 ? '4K' : `${s}p`,
+      width: ratio >= 1 ? even(s * ratio) : s,
+      height: ratio >= 1 ? s : even(s / ratio)
+    }))
+}
+
+/** Bits per second that keep screen text sharp: about 15 Mbit/s for 1080p60. */
+export const videoBitrate = (w: number, h: number, fps: number): number =>
+  Math.round(Math.min(68e6, Math.max(5e6, w * h * fps * 0.12)))
+
+/** Size the app uses unless told otherwise: as sharp as the recording, up to 4K. */
 export function appOutputSize(screen: ScreenSize, aspect: VideoAspect): ScreenSize {
-  if (aspect === '9:16') return { width: 1080, height: 1920 }
+  if (viewAspectOf(aspect)) {
+    const { width, height } = videoSizes(screen, aspect).find((s) => s.short === 1080)!
+    return { width, height }
+  }
   // encoders and YouTube both stop being comfortable above 4K
   return outputSize(screen, aspect, Math.min(1, 3840 / screen.width, 2160 / screen.height))
 }
 
-/** Everything about the finished video that does not change from frame to frame. */
 /**
  * Vertical videos are watched on a phone held at arm's length: bigger letters
  * and pointer. The captions sit above the webcam and above the title and
  * buttons that Shorts and TikTok put over the bottom of the picture.
  */
 const VERTICAL_STYLE: Partial<RenderStyle> = { captionFontPx: 66, captionBottomMarginPx: 330, cursorScalePx: 54 }
+const SQUARE_STYLE: Partial<RenderStyle> = { captionFontPx: 56, captionBottomMarginPx: 230, cursorScalePx: 48 }
 
+/** Everything about the finished video that does not change from frame to frame. */
 export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePlan {
   const screen: ScreenSize = { width: meta.manifest.screen.width, height: meta.manifest.screen.height }
   const { out } = opts
-  const vertical = opts.aspect === '9:16'
+  const viewAspect = viewAspectOf(opts.aspect)
+  const { project } = meta
   const base = effectiveCameraPath(meta)
-  const path = vertical ? followVertically(base, meta.events.events, PORTRAIT) : base
+  const path = viewAspect ? followVertically(base, meta.events.events, viewAspect) : base
   const style: RenderStyle = {
     ...defaultRenderStyle(),
-    ...(vertical ? VERTICAL_STYLE : {}),
-    ...styleFromProject(meta.project),
+    ...(viewAspect ? (viewAspect < 0.7 ? VERTICAL_STYLE : SQUARE_STYLE) : {}),
+    ...styleFromProject(project),
     ...(opts.style ?? {})
   }
-  const uiScale = uiScaleFor(out, screen, vertical)
+  style.cursorScalePx *= project.cursor?.size ?? 1
+  style.captionFontPx *= project.captions?.size ?? 1
+  const uiScale = uiScaleFor(out, screen, viewAspect !== null)
 
   let bubble: BubblePath | null = null
   if (opts.webcam && opts.webcam.width > 0 && opts.webcam.height > 0) {
-    const c = contentRect(out, vertical ? PORTRAIT : screen.width / screen.height, style.paddingPx * uiScale)
+    const c = contentRect(out, viewAspect ?? screen.width / screen.height, style.paddingPx * uiScale)
+    const shape = style.webcamCircle ? 1 : opts.webcam.width / opts.webcam.height
+    const normal = defaultWebcamBubbleOptions(screen, meta.manifest.durationSec, c.w / c.h, shape)
+    const width = viewAspect ? (viewAspect < 0.7 ? 0.36 : 0.3) : normal.widthFrac
     bubble = planWebcamBubble(path, effectiveZoomSegments(meta), {
-      ...defaultWebcamBubbleOptions(
-        screen,
-        meta.manifest.durationSec,
-        c.w / c.h,
-        opts.webcam.width / opts.webcam.height
-      ),
-      ...(vertical ? { viewAspect: PORTRAIT, widthFrac: 0.36 } : {})
+      ...normal,
+      // a circle as wide as the normal bubble would be much taller than it
+      widthFrac: width * (style.webcamCircle ? 0.72 : 1) * (project.webcamBubble?.size ?? 1),
+      homeCorner: project.webcamBubble?.corner ?? 'br',
+      ...(viewAspect ? { viewAspect } : {})
     })
   }
   const captions = opts.captions ?? meta.project.captions?.enabled ?? false
-  return { meta, screen, out, vertical, path, style, uiScale, bubble, captions }
+  return { meta, screen, out, viewAspect, path, style, uiScale, bubble, captions }
 }
 
 /** The part of the screen the camera shows at original-timeline time t. */
 export function viewAt(plan: ScenePlan, t: number): Rect {
   const cam = cameraAt(plan.path, t)
-  return plan.vertical
-    ? portraitRect(cam.cx, cam.cy, cam.zoom, plan.screen, PORTRAIT)
+  return plan.viewAspect
+    ? portraitRect(cam.cx, cam.cy, cam.zoom, plan.screen, plan.viewAspect)
     : visibleRect(cam, plan.screen)
 }
 
 /** Describe the video frame at original-timeline time t, ready for drawScene. */
-export function sceneAt(plan: ScenePlan, t: number, picture: Picture, webcam: Picture | null = null): SceneFrame {
+export function sceneAt(
+  plan: ScenePlan,
+  t: number,
+  picture: Picture,
+  webcam: Picture | null = null,
+  backdropImage: SceneFrame['backdropImage'] = null
+): SceneFrame {
   const { meta } = plan
   const { captions } = meta.project
   return {
@@ -111,8 +158,9 @@ export function sceneAt(plan: ScenePlan, t: number, picture: Picture, webcam: Pi
     uiScale: plan.uiScale,
     t,
     picture,
-    cursor: meta.manifest.cursorInVideo ? null : cursorStateAt(meta.events.events, t, defaultCursorOptions()),
+    cursor: meta.manifest.cursorInVideo || meta.project.cursor?.hidden ? null : cursorStateAt(meta.events.events, t, defaultCursorOptions()),
     caption: plan.captions && captions ? captionStateAt({ ...captions, enabled: true }, t) : null,
-    webcam: webcam && plan.bubble ? { picture: webcam, rect: bubbleAt(plan.bubble, t) } : null
+    webcam: webcam && plan.bubble ? { picture: webcam, rect: bubbleAt(plan.bubble, t) } : null,
+    backdropImage
   }
 }

@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises'
 import type { Rect, RecordingManifest, ScreenSize } from '../recording/types'
 import { defaultProjectFile } from '../recording/types'
 import type { EventsFile } from '../recording/types'
@@ -12,6 +13,8 @@ export interface CaptureSource {
   rect?: Rect
   /** small picture of the source, as a data URL */
   thumbnail?: string
+  /** icon of the program, as a data URL */
+  icon?: string
 }
 
 export interface CaptureSettings {
@@ -35,7 +38,19 @@ export interface CaptureSettings {
  */
 export interface Recorder {
   start(settings: CaptureSettings): Promise<void>
+  /** Note on disk where the video begins and what is left out, so that recovering after a crash knows it too. */
+  mark(marks: CaptureMarks): Promise<void>
   stop(endAtMs?: number): Promise<RecordingMeta>
+  /** Stop and delete everything that was recorded. */
+  discard(): Promise<void>
+}
+
+/** Moments of a running recording, wall clock (ms since 1970). */
+export interface CaptureMarks {
+  /** the countdown was over */
+  beginAtMs?: number
+  /** the user paused; the last one may still be open */
+  pauses?: Array<{ fromMs: number; toMs?: number }>
 }
 
 export interface CaptureBackend {
@@ -70,6 +85,11 @@ export function createFakeRecorder(defaultSeed = 7): Recorder {
       }
       const events: EventsFile = { version: 1, clock: 'seconds-since-record-start', events: [] }
       await writeRecordingMeta(s.outDir, { manifest, events, project: defaultProjectFile() })
+    },
+    async mark() {},
+    async discard() {
+      if (settings) await rm(settings.outDir, { recursive: true, force: true })
+      settings = null
     },
     async stop() {
       if (!settings) throw new Error('recorder was not started')

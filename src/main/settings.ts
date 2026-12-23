@@ -1,0 +1,48 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, isAbsolute } from 'node:path'
+import { COUNTDOWNS, type AppSettings } from '../shared/ipc'
+
+/** Accept only what has the right type; everything else keeps its value. */
+export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const flag = (k: 'mic' | 'systemAudio' | 'webcam'): boolean => (typeof r[k] === 'boolean' ? r[k] : base[k])
+  const id = (k: 'micId' | 'webcamId' | 'sourceId'): string | null =>
+    r[k] === null || (typeof r[k] === 'string' && r[k].length < 1000) ? (r[k] as string | null) : base[k]
+  return {
+    countdown: COUNTDOWNS.find((c) => c === r.countdown) ?? base.countdown,
+    exportsFolder: typeof r.exportsFolder === 'string' && isAbsolute(r.exportsFolder) ? r.exportsFolder : base.exportsFolder,
+    mic: flag('mic'),
+    systemAudio: flag('systemAudio'),
+    webcam: flag('webcam'),
+    micId: id('micId'),
+    webcamId: id('webcamId'),
+    sourceId: id('sourceId')
+  }
+}
+
+/** Settings in one small file. A damaged file means default settings, never a broken app. */
+export class SettingsStore {
+  private value: AppSettings
+
+  constructor(private readonly path: string, defaults: AppSettings) {
+    let raw: unknown = null
+    try {
+      raw = JSON.parse(readFileSync(path, 'utf8'))
+    } catch {
+      // first start
+    }
+    this.value = mergeSettings(defaults, raw)
+  }
+
+  get(): AppSettings {
+    return this.value
+  }
+
+  save(change: unknown): AppSettings {
+    this.value = mergeSettings(this.value, change)
+    mkdirSync(dirname(this.path), { recursive: true })
+    writeFileSync(`${this.path}.tmp`, JSON.stringify(this.value, null, 2) + '\n', 'utf8')
+    renameSync(`${this.path}.tmp`, this.path)
+    return this.value
+  }
+}

@@ -24,10 +24,10 @@ describe('sanitizeProject', () => {
     expect(p.cutSilences).toBe(false)
   })
 
-  it('replaces a bad color with the default and uses the gradient as default backdrop', () => {
+  it('replaces a bad color with the default and uses a wallpaper as default backdrop', () => {
     const p = sanitizeProject({ background: { color: 'red', paddingPx: 48, cornerRadiusPx: 24 } })
     expect(p.background.color).toBe(DEFAULT_BACKGROUND_COLOR)
-    expect(p.background.backdrop).toBe('gradient')
+    expect(p.background.backdrop).toBe('wallpaper')
   })
 
   it('drops unusable zoom edits and sanitizes the rest', () => {

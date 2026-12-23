@@ -11,6 +11,8 @@ export interface RenderStyle {
   background: Rgb
   /** 'gradient' and 'solid' are made from `background`; 'blur' = darkened blurred copy of the frame */
   backdrop: Backdrop
+  /** id of the built-in wallpaper */
+  wallpaper: string
   /** fraction of brightness removed from the blurred backdrop (0..1) */
   backdropDarken: number
   paddingPx: number
@@ -32,6 +34,8 @@ export interface RenderStyle {
   /** gap between the captions and the bottom edge of the video */
   captionBottomMarginPx: number
   webcamCornerRadiusPx: number
+  webcamCircle: boolean
+  webcamMirror: boolean
   /** 0 = no border */
   webcamBorderPx: number
   webcamBorderColor: Rgb
@@ -41,6 +45,7 @@ export interface RenderStyle {
 export const defaultRenderStyle = (): RenderStyle => ({
   background: { r: 15, g: 17, b: 21 },
   backdrop: 'blur',
+  wallpaper: 'ember',
   backdropDarken: 0.45,
   paddingPx: 48,
   cornerRadiusPx: 20,
@@ -58,6 +63,8 @@ export const defaultRenderStyle = (): RenderStyle => ({
   captionBgAlpha: 0.66,
   captionBottomMarginPx: 44,
   webcamCornerRadiusPx: 18,
+  webcamCircle: false,
+  webcamMirror: false,
   webcamBorderPx: 2,
   webcamBorderColor: { r: 255, g: 255, b: 255 },
   webcamBorderAlpha: 0.35
@@ -94,13 +101,17 @@ export function gradientOf(c: Rgb): { from: Rgb; to: Rgb } {
   return { from: at((h + 330) % 360, Math.min(0.94, l + 0.12)), to: at((h + 30) % 360, Math.max(0.04, l * 0.62)) }
 }
 
-/** Map the editable project.json background onto renderer style overrides. */
+/** Map the editable project.json onto renderer style overrides. */
 export function styleFromProject(project: ProjectFile): Partial<RenderStyle> {
   const bg = project.background
   return {
     background: hexToRgb(bg.color),
     paddingPx: bg.paddingPx,
     cornerRadiusPx: bg.cornerRadiusPx,
-    ...(bg.backdrop ? { backdrop: bg.backdrop } : {})
+    ...(bg.backdrop ? { backdrop: bg.backdrop } : {}),
+    ...(bg.wallpaper ? { wallpaper: bg.wallpaper } : {}),
+    ...(project.webcamBubble?.shape === 'circle' ? { webcamCircle: true } : {}),
+    ...(project.webcamBubble?.mirror ? { webcamMirror: true } : {}),
+    ...(project.cursor?.clicks === false ? { clickEffectSec: 0 } : {})
   }
 }

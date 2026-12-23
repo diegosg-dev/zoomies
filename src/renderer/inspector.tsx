@@ -1,0 +1,421 @@
+import { useComputed } from '@preact/signals'
+import type { ComponentChildren } from 'preact'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { clock } from '../shared/edit/timeAxis'
+import type { ZoomBlock } from '../shared/planner/projectEdits'
+import {
+  ASPECTS, CORNERS, DEFAULT_BACKGROUND_COLOR, type BackgroundStyle, type CaptionSegment, type Corner, type ProjectFile, type VideoAspect
+} from '../shared/recording/types'
+import { gradientOf, hexToRgb } from '../shared/render/style'
+import { viewAspectOf } from '../shared/render/scenePlan'
+import { WALLPAPERS, wallpaperCss } from '../shared/render/wallpapers'
+import type { EditorSession, Panel } from './editorSession'
+import { api, failed } from './store'
+import { Brackets, drag, Icon, Segmented, Slider, Switch, type IconName } from './ui'
+
+const TABS: Array<{ id: Panel; name: string; icon: IconName }> = [
+  { id: 'look', name: 'Look', icon: 'look' },
+  { id: 'zoom', name: 'Zoom', icon: 'zoom' },
+  { id: 'cursor', name: 'Pointer', icon: 'cursor' },
+  { id: 'camera', name: 'Camera', icon: 'camera' },
+  { id: 'captions', name: 'Captions', icon: 'captions' },
+  { id: 'audio', name: 'Sound', icon: 'speaker' }
+]
+
+type P = { session: EditorSession }
+
+const Group = ({ title, children }: { title?: string; children: ComponentChildren }) => (
+  <section class="group">
+    {title && <h3>{title}</h3>}
+    {children}
+  </section>
+)
+
+// ---------- look ----------
+
+const SHAPES: Record<VideoAspect, [name: string, use: string]> = {
+  '16:9': ['Wide', 'The shape of your screen, for YouTube'],
+  '9:16': ['Vertical', 'Shorts, Reels and TikTok'],
+  '1:1': ['Square', 'Square, for feeds'],
+  '4:5': ['Portrait', 'Portrait, for Instagram']
+}
+const COLORS = [DEFAULT_BACKGROUND_COLOR, '#e8590c', '#d6336c', '#2b8a3e', '#0b7285', '#343a40', '#f1ede4', '#0f0f10']
+
+function Shapes({ session }: P) {
+  const now = session.project.value.aspect ?? '16:9'
+  return (
+    <div class="shapes" role="radiogroup" aria-label="Shape of the video">
+      {ASPECTS.map((a) => {
+        const ratio = viewAspectOf(a) ?? 16 / 9
+        return (
+          <button
+            type="button" key={a} role="radio" aria-checked={a === now} title={SHAPES[a][1]}
+            onClick={() => session.edit((p) => ({ ...p, aspect: a }))}
+          >
+            <i style={ratio >= 1 ? { width: '26px', height: `${26 / ratio}px` } : { height: '26px', width: `${26 * ratio}px` }} />
+            {SHAPES[a][0]}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function Look({ session }: P) {
+  const bg = session.project.value.background
+  const set = (change: Partial<BackgroundStyle>, key: string | null = null): void =>
+    session.edit((p) => ({ ...p, background: { ...p.background, ...change } }), key)
+  const colored = bg.backdrop === 'solid' || bg.backdrop === 'gradient'
+  const swatch = (c: string): string => {
+    if (bg.backdrop === 'solid') return c
+    const { from, to } = gradientOf(hexToRgb(c))
+    return `linear-gradient(135deg, rgb(${from.r} ${from.g} ${from.b}), rgb(${to.r} ${to.g} ${to.b}))`
+  }
+  const pick = async (): Promise<void> => {
+    try {
+      const image = await api.pickBackground(session.dir)
+      if (image) set({ backdrop: 'image', image })
+    } catch (e) {
+      failed('Could not use this picture.')(e)
+    }
+  }
+  return (
+    <>
+      <Group title="Shape"><Shapes session={session} /></Group>
+      <Group title="Background">
+        <Segmented
+          label="Kind of background" value={bg.backdrop === 'gradient' || bg.backdrop === 'solid' ? 'color' : (bg.backdrop ?? 'wallpaper')}
+          options={[
+            { value: 'wallpaper', label: 'Preset' },
+            { value: 'color', label: 'Color' },
+            { value: 'image', label: 'Picture' },
+            { value: 'blur', label: 'Blur', title: 'A soft, dark copy of the recording' }
+          ]}
+          onChange={(v) => {
+            if (v === 'image') return bg.image ? set({ backdrop: 'image' }) : void pick()
+            set({ backdrop: v === 'color' ? 'gradient' : v })
+          }}
+        />
+        {(bg.backdrop ?? 'wallpaper') === 'wallpaper' && (
+          <div class="wallpapers" role="radiogroup" aria-label="Background">
+            {WALLPAPERS.map((w) => (
+              <button
+                type="button" key={w.id} role="radio" aria-checked={w.id === bg.wallpaper} aria-label={w.name} title={w.name}
+                style={{ background: wallpaperCss(w) }} onClick={() => set({ wallpaper: w.id })}
+              />
+            ))}
+          </div>
+        )}
+        {colored && (
+          <>
+            <div class="swatches" role="radiogroup" aria-label="Color">
+              {COLORS.map((c) => (
+                <button type="button" key={c} role="radio" aria-checked={c === bg.color} aria-label={c} style={{ background: swatch(c) }} onClick={() => set({ color: c })} />
+              ))}
+              <label class="own-color" title="Your own color">
+                <span class="sr-only">Your own color</span>
+                <input type="color" value={bg.color} onInput={(e) => set({ color: e.currentTarget.value }, 'color')} />
+              </label>
+            </div>
+            <Switch on={bg.backdrop === 'gradient'} label="Gradient" onChange={(on) => set({ backdrop: on ? 'gradient' : 'solid' })} />
+          </>
+        )}
+        {bg.backdrop === 'image' && (
+          <button type="button" class="button wide" onClick={() => void pick()}><Icon name="image" />Choose another picture</button>
+        )}
+      </Group>
+      <Group title="Frame">
+        <Slider label="Margin" value={bg.paddingPx} min={0} max={200} step={1} normal={48} show={(v) => `${v}`} onChange={(paddingPx) => set({ paddingPx }, 'padding')} />
+        <Slider label="Round corners" value={bg.cornerRadiusPx} min={0} max={80} step={1} normal={20} show={(v) => `${v}`} onChange={(cornerRadiusPx) => set({ cornerRadiusPx }, 'corners')} />
+      </Group>
+    </>
+  )
+}
+
+// ---------- zoom ----------
+
+/** The recorded screen with a viewfinder on it: drag it to where the zoom should look. */
+function FocusPad({ session, block }: P & { block: ZoomBlock }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const pad = useRef<HTMLDivElement>(null)
+  const { screen } = session.meta.manifest
+  const { moment } = session.time.value
+  const player = session.player.value
+  useLayoutEffect(() => {
+    const c = canvas.current!
+    const draw = (): void => player?.drawRecorded(c.getContext('2d')!, c.width, c.height)
+    draw()
+    const later = window.setTimeout(draw, 150) // a jump delivers its picture a moment later
+    return () => window.clearTimeout(later)
+  }, [player, session.playing.value ? 0 : moment])
+  const view = viewAspectOf(session.project.value.aspect)
+  const h = 1 / block.scale
+  const w = view ? (h * screen.height * view) / screen.width : h
+  const clamp = (v: number, size: number): number => Math.min(1 - size / 2, Math.max(size / 2, v))
+  const cx = clamp(block.center.x / screen.width, w)
+  const cy = clamp(block.center.y / screen.height, h)
+  const place = (x: number, y: number, key: string): void =>
+    session.changeZoom(block, { center: { x: clamp(x, w) * screen.width, y: clamp(y, h) * screen.height } }, key)
+  const begin = (e: PointerEvent): void => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const r = pad.current!.getBoundingClientRect()
+    const onFinder = (e.target as HTMLElement).closest('.finder') !== null
+    // pressing beside the viewfinder brings it there
+    const x0 = onFinder ? cx : (e.clientX - r.left) / r.width
+    const y0 = onFinder ? cy : (e.clientY - r.top) / r.height
+    const key = `focus-${Date.now()}`
+    if (!onFinder) place(x0, y0, key)
+    drag(e, (dx, dy) => place(x0 + dx / r.width, y0 + dy / r.height, key))
+  }
+  const nudge = (e: KeyboardEvent): void => {
+    const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
+    if (!by) return
+    e.preventDefault()
+    e.stopPropagation()
+    place(cx + by[0]! * 0.01, cy + by[1]! * 0.01, 'nudge')
+  }
+  return (
+    <div class="focus-pad" ref={pad} style={{ aspectRatio: `${screen.width} / ${screen.height}` }} onPointerDown={begin}>
+      <canvas ref={canvas} width={560} height={Math.round((560 * screen.height) / screen.width)} aria-hidden="true" />
+      <div
+        class="finder" tabIndex={0} role="application" aria-label="Where the zoom looks. Move it with the arrow keys." onKeyDown={nudge}
+        style={{ left: `${(cx - w / 2) * 100}%`, top: `${(cy - h / 2) * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}
+      >
+        <Brackets />
+      </div>
+    </div>
+  )
+}
+
+function Zoom({ session }: P) {
+  const block = session.selectedZoom.value
+  const { zoomStrength, zooms } = session.project.value
+  const off = session.zooms.value.filter((z) => z.disabled)
+  const count = session.zooms.value.length - off.length
+  if (block) {
+    const edited = !block.added && zooms.some((z) => z.id === block.id)
+    return (
+      <>
+        <Group title={block.added ? 'Your own zoom' : 'Where it looks'}>
+          <FocusPad session={session} block={block} />
+          <Slider label="Closeness" value={block.scale} min={1.1} max={4} step={0.05} normal={2} show={(v) => `${v.toFixed(2)}×`} onChange={(scale) => session.changeZoom(block, { scale }, 'scale')} />
+          <Switch on={!block.still} label="Follow the pointer" hint="Off: the camera stays put" onChange={(on) => session.changeZoom(block, { still: !on })} />
+        </Group>
+        <div class="row">
+          {edited && (
+            <button type="button" class="button" onClick={() => session.edit((p) => ({ ...p, zooms: p.zooms.filter((z) => z.id !== block.id) }))}>
+              <Icon name="restore" />Automatic
+            </button>
+          )}
+          <button type="button" class="button" onClick={() => session.deleteZoom(block)}><Icon name="trash" />Remove</button>
+          <button type="button" class="button quiet" onClick={() => (session.selection.value = null)}>Done</button>
+        </div>
+      </>
+    )
+  }
+  return (
+    <Group title="All zooms">
+      <Slider label="Strength" value={zoomStrength ?? 1} min={0.5} max={1.8} normal={1} onChange={(v) => session.edit((p) => ({ ...p, zoomStrength: v }), 'strength')} />
+      <p class="fine">
+        {count === 0 ? 'There are no zooms in this video.' : `${count} ${count === 1 ? 'zoom' : 'zooms'}. Click one below to change it.`}
+      </p>
+      <button type="button" class="button wide" onClick={() => session.addZoom(session.time.value.moment)}><Icon name="plus" />Add a zoom here</button>
+      {off.length > 0 && (
+        <button
+          type="button" class="button wide"
+          onClick={() => session.edit((p) => ({ ...p, zooms: p.zooms.map(({ disabled: _, ...z }) => z) }))}
+        >
+          <Icon name="restore" />Bring back {off.length} removed
+        </button>
+      )}
+    </Group>
+  )
+}
+
+// ---------- pointer, camera, sound ----------
+
+function Pointer({ session }: P) {
+  const c = session.project.value.cursor ?? {}
+  const set = (change: NonNullable<ProjectFile['cursor']>, key: string | null = null): void => session.edit((p) => ({ ...p, cursor: { ...p.cursor, ...change } }), key)
+  if (session.meta.manifest.cursorInVideo) return <p class="nothing">The pointer is part of this recording, so it cannot be changed.</p>
+  return (
+    <Group>
+      <Switch on={!c.hidden} label="Show the pointer" onChange={(on) => set({ hidden: !on })} />
+      {!c.hidden && (
+        <>
+          <Slider label="Size" value={c.size ?? 1} min={0.5} max={2.5} step={0.05} normal={1} onChange={(size) => set({ size }, 'cursor')} />
+          <Switch on={c.clicks !== false} label="Highlight clicks" onChange={(clicks) => set({ clicks })} />
+        </>
+      )}
+    </Group>
+  )
+}
+
+const CORNER_NAMES: Record<Corner, string> = { tl: 'Top left', tr: 'Top right', bl: 'Bottom left', br: 'Bottom right' }
+
+function Camera({ session }: P) {
+  if (!session.load.media.webcam) return <p class="nothing">There is no camera in this recording. Switch it on before you record next time.</p>
+  const w = session.project.value.webcamBubble ?? { enabled: true }
+  const set = (change: Partial<typeof w>, key: string | null = null): void => session.edit((p) => ({ ...p, webcamBubble: { enabled: true, ...p.webcamBubble, ...change } }), key)
+  return (
+    <Group>
+      <Switch on={w.enabled} label="Show the camera" onChange={(enabled) => set({ enabled })} />
+      {w.enabled && (
+        <>
+          <Segmented
+            label="Shape" value={w.shape ?? 'rounded'} onChange={(shape) => set({ shape })}
+            options={[{ value: 'rounded', label: 'Rounded' }, { value: 'circle', label: 'Circle' }]}
+          />
+          <div class="corners" role="radiogroup" aria-label="Corner">
+            {CORNERS.map((c) => (
+              <button type="button" key={c} class={c} role="radio" aria-checked={(w.corner ?? 'br') === c} aria-label={CORNER_NAMES[c]} title={CORNER_NAMES[c]} onClick={() => set({ corner: c })}><i /></button>
+            ))}
+          </div>
+          <Slider label="Size" value={w.size ?? 1} min={0.5} max={2} step={0.05} normal={1} onChange={(size) => set({ size }, 'webcam')} />
+          <Switch on={w.mirror === true} label="Mirror" onChange={(mirror) => set({ mirror })} />
+          <p class="fine">It moves out of the way by itself when the video zooms in.</p>
+        </>
+      )}
+    </Group>
+  )
+}
+
+function Sound({ session }: P) {
+  const { project, load, duration } = session
+  const { audio, cutSilences } = project.value
+  const { micAudio, systemAudio } = load.media
+  const quiet = load.cuts.reduce((a, c) => a + c.end - c.start, 0)
+  const set = (change: NonNullable<ProjectFile['audio']>): void => session.edit((p) => ({ ...p, audio: { ...p.audio, ...change } }), `sound-${Object.keys(change).join()}`)
+  const level = (v: number): string => (v === 0 ? 'Off' : `${Math.round(v * 100)}%`)
+  return (
+    <>
+      <Group title="Pauses">
+        <Switch
+          on={cutSilences !== false} label="Cut out pauses"
+          hint={quiet >= 0.5 ? `${load.cuts.length} found, ${clock(quiet)} of ${clock(duration)}` : 'None found in this recording'}
+          onChange={(on) => session.edit((p) => ({ ...p, cutSilences: on }))}
+        />
+      </Group>
+      <Group title="Volume">
+        {micAudio && <Slider label="Microphone" value={audio?.mic ?? 1} min={0} max={2} normal={1} show={level} onChange={(mic) => set({ mic })} />}
+        {systemAudio && <Slider label="Computer" value={audio?.system ?? 1} min={0} max={2} normal={1} show={level} onChange={(system) => set({ system })} />}
+        {!micAudio && !systemAudio && <p class="fine">This recording has no sound.</p>}
+      </Group>
+    </>
+  )
+}
+
+// ---------- captions ----------
+
+function CaptionRow({ session, segment, active }: P & { segment: CaptionSegment; active: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const row = useRef<HTMLDivElement>(null)
+  const playing = session.playing.value
+  useEffect(() => {
+    if (active && playing) row.current?.scrollIntoView({ block: 'nearest' })
+  }, [active, playing])
+  const save = (): void => {
+    const text = draft?.trim()
+    setDraft(null)
+    if (text === undefined || text === segment.text) return
+    session.edit((p) => {
+      const c = p.captions!
+      // the times of the single words belong to the old text
+      return { ...p, captions: { ...c, segments: c.segments.flatMap((s) => (s.id !== segment.id ? [s] : text ? [{ ...s, text, words: null }] : [])) } }
+    })
+  }
+  return (
+    <div class="caption-row" ref={row} data-active={active}>
+      <button type="button" class="tabular" title="Go there" onClick={() => session.player.value?.seekMoment(segment.startSec + 0.05)}>{clock(segment.startSec)}</button>
+      <input
+        value={draft ?? segment.text} aria-label={`Caption at ${clock(segment.startSec)}`} maxLength={300}
+        onInput={(e) => setDraft(e.currentTarget.value)} onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur()
+          if (e.key === 'Escape') { setDraft(null); e.stopPropagation() }
+        }}
+      />
+    </div>
+  )
+}
+
+function Captions({ session }: P) {
+  const { captions } = session.project.value
+  const work = session.captioning.value
+  const { micAudio, systemAudio } = session.load.media
+  const active = useComputed(() => {
+    const { moment } = session.time.value
+    return session.project.value.captions?.segments.find((s) => moment >= s.startSec && moment < s.endSec)?.id ?? null
+  }).value
+  const bytes = session.modelBytes.value
+  if (work) {
+    return (
+      <div class="working" role="status">
+        <p>{work.step === 'download' ? 'Downloading the speech model…' : 'Listening to your recording…'}</p>
+        <div class="bar"><i style={{ '--part': work.fraction }} /></div>
+        <p class="fine">{work.step === 'download' ? 'Only this once. Afterwards it works offline.' : 'You can keep editing.'}</p>
+      </div>
+    )
+  }
+  if (!micAudio && !systemAudio) return <p class="nothing">This recording has no sound to make captions from.</p>
+  if (!captions || captions.segments.length === 0) {
+    return (
+      <Group>
+        <p>Turn what you say into captions. This happens on your computer; nothing is uploaded.</p>
+        <button type="button" class="button primary wide" onClick={() => void session.makeCaptions()}><Icon name="captions" />Make captions</button>
+        {bytes > 0 && <p class="fine">The first time, this downloads a speech model of {Math.round(bytes / 1e6)} MB.</p>}
+      </Group>
+    )
+  }
+  const set = (change: Partial<typeof captions>, key: string | null = null): void => session.edit((p) => ({ ...p, captions: { ...p.captions!, ...change } }), key)
+  return (
+    <>
+      <Group>
+        <Switch on={captions.enabled} label="Show captions" hint="Also saved as a subtitle file" onChange={(enabled) => set({ enabled })} />
+        <Slider label="Size" value={captions.size ?? 1} min={0.6} max={1.8} step={0.05} normal={1} onChange={(size) => set({ size }, 'captions')} />
+      </Group>
+      <Group title="Text">
+        <div class="caption-list">
+          {captions.segments.map((s) => <CaptionRow key={s.id} session={session} segment={s} active={s.id === active} />)}
+        </div>
+        <button type="button" class="button wide" title="Replaces the text above" onClick={() => void session.makeCaptions()}><Icon name="refresh" />Listen again</button>
+      </Group>
+    </>
+  )
+}
+
+const PANEL: Record<Panel, (p: P) => ComponentChildren> = { look: Look, zoom: Zoom, cursor: Pointer, camera: Camera, captions: Captions, audio: Sound }
+
+export function Inspector({ session }: P) {
+  const now = session.panel.value
+  const Content = PANEL[now]
+  const { name } = TABS.find((t) => t.id === now)!
+  const move = (e: KeyboardEvent): void => {
+    const by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+    if (!by) return
+    e.preventDefault()
+    const next = TABS[(TABS.findIndex((t) => t.id === now) + by + TABS.length) % TABS.length]!
+    session.panel.value = next.id
+    document.getElementById(`tab-${next.id}`)?.focus()
+  }
+  return (
+    <aside class="inspector">
+      <div class="panel" role="tabpanel" aria-labelledby={`tab-${now}`} key={now}>
+        <h2>{name}</h2>
+        <Content session={session} />
+      </div>
+      <div class="tabs" role="tablist" aria-orientation="vertical" onKeyDown={move}>
+        {TABS.map((t) => (
+          <button
+            type="button" key={t.id} id={`tab-${t.id}`} role="tab" aria-selected={t.id === now} tabIndex={t.id === now ? 0 : -1}
+            onClick={() => (session.panel.value = t.id)}
+          >
+            <Icon name={t.icon} size={20} />
+            <span>{t.name}</span>
+          </button>
+        ))}
+      </div>
+    </aside>
+  )
+}

@@ -1,0 +1,77 @@
+import { makeTimelineMap, quantizeCutsToFrameGrid, type CutRange, type TimelineMap } from '../audio/silence'
+import type { ProjectFile, TimeRange } from '../recording/types'
+
+/** Cuts snap to this grid, which is a whole number of frames at 30 and 60 fps. */
+export const CUT_GRID_FPS = 30
+/** Whatever is edited, at least this much video is left. */
+const MIN_VIDEO_SEC = 0.5
+
+const overlaps = (a: TimeRange, b: TimeRange): boolean => a.start < b.end && b.start < a.end
+
+/** Join overlapping and touching ranges; the result is sorted. */
+export function mergeRanges(ranges: TimeRange[]): TimeRange[] {
+  const out: TimeRange[] = []
+  for (const r of [...ranges].sort((a, b) => a.start - b.start)) {
+    const last = out[out.length - 1]
+    if (last && r.start <= last.end + 1e-6) last.end = Math.max(last.end, r.end)
+    else out.push({ ...r })
+  }
+  return out
+}
+
+/** The part of the recording that is used, valid for this length. */
+export function trimOf(project: ProjectFile, durationSec: number): TimeRange {
+  const start = Math.min(Math.max(0, project.trim?.start ?? 0), durationSec)
+  const end = Math.min(project.trim?.end ?? durationSec, durationSec)
+  return end - start >= MIN_VIDEO_SEC ? { start, end } : { start: 0, end: durationSec }
+}
+
+/** The automatic cuts the user did not take back. */
+export const activeSilences = (silences: CutRange[], project: ProjectFile): CutRange[] =>
+  project.cutSilences === false ? [] : silences.filter((c) => !(project.keep ?? []).some((k) => overlaps(c, k)))
+
+/**
+ * Everything that is left out of the video, in original time: the ends that
+ * were trimmed, ranges removed by hand, and silences. Preview, timeline and
+ * export all use this one answer.
+ */
+export function effectiveCuts(silences: CutRange[], project: ProjectFile, durationSec: number): CutRange[] {
+  const trim = trimOf(project, durationSec)
+  const ends = [
+    { start: 0, end: trim.start },
+    { start: trim.end, end: durationSec }
+  ].filter((r) => r.end > r.start)
+  const all = mergeRanges([...ends, ...(project.cuts ?? []), ...activeSilences(silences, project)])
+    .map((r) => ({ start: Math.max(0, r.start), end: Math.min(durationSec, r.end) }))
+    .filter((r) => r.end > r.start)
+  const left = durationSec - all.reduce((a, c) => a + c.end - c.start, 0)
+  const cuts = left >= MIN_VIDEO_SEC ? all : mergeRanges(ends)
+  const snapped = quantizeCutsToFrameGrid(cuts, CUT_GRID_FPS)
+  // the last frame grid step may lie beyond the end
+  return snapped.map((c) => ({ start: c.start, end: Math.min(c.end, durationSec) })).filter((c) => c.end > c.start)
+}
+
+export function effectiveTimeline(silences: CutRange[], project: ProjectFile, durationSec: number): TimelineMap | null {
+  const cuts = effectiveCuts(silences, project, durationSec)
+  return cuts.length > 0 ? makeTimelineMap(cuts, durationSec) : null
+}
+
+/** Remove a range by hand. */
+export const addCut = (project: ProjectFile, r: TimeRange): ProjectFile => ({
+  ...project,
+  cuts: mergeRanges([...(project.cuts ?? []), r])
+})
+
+/** Bring back all of a range that is left out, whether by hand, automatically or both. */
+export function restoreRange(project: ProjectFile, silences: CutRange[], range: TimeRange): ProjectFile {
+  // the range on the timeline is snapped to frames, so compare middles, not ends
+  const inside = (r: TimeRange): boolean => {
+    const middle = (r.start + r.end) / 2
+    return middle >= range.start && middle <= range.end
+  }
+  return {
+    ...project,
+    cuts: (project.cuts ?? []).filter((c) => !inside(c)),
+    keep: mergeRanges([...(project.keep ?? []), ...activeSilences(silences, project).filter(inside)])
+  }
+}

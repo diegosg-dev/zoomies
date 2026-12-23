@@ -1,6 +1,7 @@
 import type { CaptionOverlay } from '../captions/captions'
 import type { Rect } from '../recording/types'
 import type { CursorState } from './cursor'
+import { drawWallpaper, wallpaperOf } from './wallpapers'
 import { gradientOf, type RenderStyle, type Rgb } from './style'
 
 /**
@@ -68,6 +69,8 @@ export interface SceneFrame {
   caption: CaptionOverlay | null
   /** rect in fractions of the content area */
   webcam: { picture: Picture; rect: Rect } | null
+  /** the user's own background picture; `key` names it */
+  backdropImage?: (Picture & { key: string }) | null
 }
 
 export const CAPTION_FONT = 'PunchIn Caption'
@@ -169,7 +172,21 @@ function drawBlurredFrame(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
   ctx.fillRect(0, 0, W, H)
 }
 
-function fillBackground(ctx: Ctx2D, W: number, H: number, style: RenderStyle): void {
+/** Fill an area with a picture without stretching it: whatever is too long is left out. */
+function drawCover(ctx: Ctx2D, p: Picture, x: number, y: number, w: number, h: number): void {
+  const sw = Math.min(p.width, (p.height * w) / h)
+  const sh = Math.min(p.height, (p.width * h) / w)
+  p.draw(ctx, (p.width - sw) / 2, (p.height - sh) / 2, sw, sh, x, y, w, h)
+}
+
+function fillBackground(ctx: Ctx2D, W: number, H: number, f: SceneFrame): void {
+  const { style } = f
+  if (style.backdrop === 'wallpaper') return drawWallpaper(ctx, W, H, wallpaperOf(style.wallpaper))
+  if (style.backdrop === 'image' && f.backdropImage) {
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    return drawCover(ctx, f.backdropImage, 0, 0, W, H)
+  }
   ctx.fillStyle = css(style.background)
   if (style.backdrop === 'gradient') {
     const { from, to } = gradientOf(style.background)
@@ -189,9 +206,9 @@ function drawBehind(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect, radius: n
   const blur = style.shadowBlurPx * k
   const offY = style.shadowOffsetYPx * k
   const moving = style.backdrop === 'blur'
-  const key = [W, H, c.x, c.y, c.w, c.h, radius, blur, offY, style.shadowAlpha, css(style.shadowColor), style.backdrop, css(style.background)].join()
+  const key = [W, H, c.x, c.y, c.w, c.h, radius, blur, offY, style.shadowAlpha, css(style.shadowColor), style.backdrop, style.wallpaper, f.backdropImage?.key, css(style.background)].join()
   const layer = kit.backLayer(key, W, H, (s) => {
-    if (!moving) fillBackground(s, W, H, style)
+    if (!moving) fillBackground(s, W, H, f)
     if (style.shadowAlpha <= 0) return
     if (blur > 0) s.filter = `blur(${blur}px)`
     s.fillStyle = css(style.shadowColor, style.shadowAlpha)
@@ -233,18 +250,26 @@ function drawWebcam(ctx: Ctx2D, f: SceneFrame, c: Rect): void {
   const y = c.y + rect.y * c.h
   const w = rect.w * c.w
   const h = rect.h * c.h
-  const radius = style.webcamCornerRadiusPx * k
-  // fill the bubble without stretching the face: crop whichever side is too long
-  const want = w / h
-  const have = picture.width / picture.height
-  const sw = have > want ? picture.height * want : picture.width
-  const sh = have > want ? picture.height : picture.width / want
+  const radius = style.webcamCircle ? Math.min(w, h) / 2 : style.webcamCornerRadiusPx * k
+  ctx.save()
+  // lift it off the picture behind
+  ctx.shadowColor = `rgba(0, 0, 0, ${0.64 * style.shadowAlpha})`
+  ctx.shadowBlur = 18 * k
+  ctx.shadowOffsetY = 6 * k
+  ctx.fillStyle = 'rgb(0, 0, 0)'
+  roundRect(ctx, x + 1, y + 1, w - 2, h - 2, radius)
+  ctx.fill()
+  ctx.restore()
   ctx.save()
   roundRect(ctx, x, y, w, h, radius)
   ctx.clip()
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'medium'
-  picture.draw(ctx, (picture.width - sw) / 2, (picture.height - sh) / 2, sw, sh, x, y, w, h)
+  if (style.webcamMirror) {
+    ctx.translate(2 * x + w, 0)
+    ctx.scale(-1, 1)
+  }
+  drawCover(ctx, picture, x, y, w, h)
   ctx.restore()
   const b = style.webcamBorderPx * k
   if (b > 0) {

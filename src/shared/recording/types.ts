@@ -67,18 +67,56 @@ export interface ZoomEdit {
   center: { x: number; y: number }
   scale: number
   disabled?: boolean
+  /** made by the user, not found by the planner */
+  added?: boolean
+  /** startSec/endSec were changed by hand; otherwise the planner's times count */
+  moved?: boolean
+  /** the camera stays on `center` instead of following the pointer */
+  still?: boolean
 }
 
 export interface BackgroundStyle {
   color: string
   paddingPx: number
   cornerRadiusPx: number
-  /** 'gradient' and 'solid' are made from the color; 'blur' = darkened blurred copy of the frame */
+  /**
+   * 'gradient' and 'solid' are made from the color, 'wallpaper' is one of the
+   * built-in ones, 'image' a picture of the user's, 'blur' = darkened blurred
+   * copy of the frame
+   */
   backdrop?: Backdrop
+  /** id of the built-in wallpaper */
+  wallpaper?: string
+  /** file name inside the recording folder */
+  image?: string
 }
 
-export type Backdrop = 'gradient' | 'blur' | 'solid'
+export const BACKDROPS = ['wallpaper', 'gradient', 'solid', 'blur', 'image'] as const
+export type Backdrop = (typeof BACKDROPS)[number]
+
+export const ASPECTS = ['16:9', '9:16', '1:1', '4:5'] as const
+/** '16:9' stands for the shape of the recorded screen, whatever it is exactly */
+export type VideoAspect = (typeof ASPECTS)[number]
+
+export const CORNERS = ['tl', 'tr', 'bl', 'br'] as const
+export type Corner = (typeof CORNERS)[number]
+
+export interface TimeRange {
+  start: number
+  end: number
+}
+
+export interface WebcamStyle {
+  enabled: boolean
+  /** 1 = normal */
+  size?: number
+  /** where it rests while the camera is not zoomed in (default 'br') */
+  corner?: Corner
+  shape?: 'rounded' | 'circle'
+  mirror?: boolean
+}
 export const DEFAULT_BACKGROUND_COLOR = '#5b5fd9'
+export const DEFAULT_WALLPAPER = 'ember'
 
 /** One transcribed word on the recording's original timeline. */
 export interface CaptionWord {
@@ -104,6 +142,8 @@ export interface CaptionSegment {
 export interface CaptionsSettings {
   enabled: boolean
   segments: CaptionSegment[]
+  /** 1 = normal */
+  size?: number
 }
 
 /**
@@ -123,15 +163,26 @@ export interface ProjectFile {
   zoomStrength?: number
   /** burned-in captions + SRT export; absent means no captions */
   captions?: CaptionsSettings
-  /** shape of the exported video; vertical is for Shorts (default '16:9', the whole screen) */
-  aspect?: '16:9' | '9:16'
+  /** shape of the exported video (default '16:9', the whole screen) */
+  aspect?: VideoAspect
   /** webcam bubble overlay (default enabled when a webcam track exists) */
-  webcamBubble?: { enabled: boolean }
+  webcamBubble?: WebcamStyle
+  /** name given by the user */
+  title?: string
+  /** the part of the recording that is used, in original time */
+  trim?: TimeRange
+  /** ranges removed by hand, in original time */
+  cuts?: TimeRange[]
+  /** automatic cuts overlapping these ranges are not made */
+  keep?: TimeRange[]
+  cursor?: { size?: number; hidden?: boolean; clicks?: boolean }
+  /** loudness, 1 = as recorded */
+  audio?: { mic?: number; system?: number }
 }
 
 export const defaultProjectFile = (): ProjectFile => ({
   version: 1,
   zooms: [],
-  background: { color: DEFAULT_BACKGROUND_COLOR, paddingPx: 48, cornerRadiusPx: 20, backdrop: 'gradient' },
+  background: { color: DEFAULT_BACKGROUND_COLOR, paddingPx: 48, cornerRadiusPx: 20, backdrop: 'wallpaper', wallpaper: DEFAULT_WALLPAPER },
   cutSilences: true
 })

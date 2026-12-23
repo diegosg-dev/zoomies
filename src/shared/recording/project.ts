@@ -1,5 +1,5 @@
-import { DEFAULT_BACKGROUND_COLOR } from './types'
-import type { BackgroundStyle, CaptionSegment, CaptionsSettings, CaptionWord, ProjectFile, ZoomEdit } from './types'
+import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER } from './types'
+import type { BackgroundStyle, CaptionSegment, CaptionsSettings, CaptionWord, ProjectFile, TimeRange, WebcamStyle, ZoomEdit } from './types'
 
 const HEX = /^#?([0-9a-fA-F]{6})$/
 
@@ -28,7 +28,10 @@ export function sanitizeZoomEdit(v: unknown): ZoomEdit | null {
     endSec: num(z.endSec, 0, 0, 24 * 3600),
     center: { x: cx, y: cy },
     scale: num(z.scale, 1, 1, 8),
-    ...(z.disabled === true ? { disabled: true } : {})
+    ...(z.disabled === true ? { disabled: true } : {}),
+    ...(z.added === true ? { added: true } : {}),
+    ...(z.moved === true ? { moved: true } : {}),
+    ...(z.still === true ? { still: true } : {})
   }
 }
 
@@ -74,8 +77,48 @@ export function sanitizeCaptions(v: unknown): CaptionsSettings | undefined {
     .map(sanitizeCaptionSegment)
     .filter((s): s is CaptionSegment => s !== null)
     .sort((a, b) => a.startSec - b.startSec)
-  return { enabled: c.enabled !== false, segments }
+  return { enabled: c.enabled !== false, segments, ...option('size', c.size, 0.6, 1.8) }
 }
+
+const DAY = 24 * 3600
+
+const oneOf = <T extends string>(v: unknown, all: readonly T[]): T | undefined => all.find((x) => x === v)
+
+/** An optional number: absent when unusable or when it is the default, 1. */
+const option = <K extends string>(key: K, v: unknown, lo: number, hi: number): { [P in K]?: number } => {
+  const n = num(v, 1, lo, hi)
+  return (n === 1 ? {} : { [key]: n }) as { [P in K]?: number }
+}
+
+const range = (v: unknown): TimeRange | null => {
+  const r = (typeof v === 'object' && v !== null ? v : {}) as Partial<TimeRange>
+  const start = num(r.start, NaN, 0, DAY)
+  const end = num(r.end, NaN, 0, DAY)
+  return end > start ? { start, end } : null
+}
+
+const ranges = (v: unknown): TimeRange[] =>
+  (Array.isArray(v) ? v.map(range).filter((r): r is TimeRange => r !== null) : []).sort((a, b) => a.start - b.start)
+
+function sanitizeWebcam(v: unknown): WebcamStyle | undefined {
+  if (typeof v !== 'object' || v === null) return undefined
+  const w = v as Partial<WebcamStyle>
+  const corner = oneOf(w.corner, CORNERS)
+  return {
+    enabled: w.enabled !== false,
+    ...option('size', w.size, 0.5, 2),
+    ...(corner && corner !== 'br' ? { corner } : {}),
+    ...(w.shape === 'circle' ? { shape: 'circle' as const } : {}),
+    ...(w.mirror === true ? { mirror: true } : {})
+  }
+}
+
+/** drop empty objects and lists, so an untouched project stays short */
+const filled = <K extends string, V extends object>(key: K, v: V): { [P in K]?: V } =>
+  (Object.keys(v).length > 0 ? { [key]: v } : {}) as { [P in K]?: V }
+
+/** a plain file name, nothing that could lead out of the recording folder */
+const fileName = (v: unknown): string | undefined => (typeof v === 'string' && /^[\w-]+\.\w+$/.test(v) ? v : undefined)
 
 /**
  * Validate and clamp an untrusted project.json (disk or UI) into a safe
@@ -90,10 +133,14 @@ export function sanitizeProject(input: unknown): ProjectFile {
     : []
   const strength = num(p.zoomStrength, 1, 0, 2)
   const captions = sanitizeCaptions(p.captions)
-  const webcamBubble =
-    typeof p.webcamBubble === 'object' && p.webcamBubble !== null
-      ? { enabled: (p.webcamBubble as { enabled?: unknown }).enabled !== false }
-      : undefined
+  const webcamBubble = sanitizeWebcam(p.webcamBubble)
+  const image = fileName(bg.image)
+  const backdrop = oneOf(bg.backdrop, BACKDROPS) ?? 'wallpaper'
+  const aspect = oneOf(p.aspect, ASPECTS)
+  const title = typeof p.title === 'string' ? p.title.trim().slice(0, 120) : ''
+  const trim = range(p.trim)
+  const cursor = p.cursor ?? {}
+  const audio = p.audio ?? {}
   return {
     version: 1,
     zooms,
@@ -101,12 +148,25 @@ export function sanitizeProject(input: unknown): ProjectFile {
       color: normalizeHex(bg.color, DEFAULT_BACKGROUND_COLOR),
       paddingPx: num(bg.paddingPx, 48, 0, 256),
       cornerRadiusPx: num(bg.cornerRadiusPx, 20, 0, 128),
-      backdrop: bg.backdrop === 'solid' || bg.backdrop === 'blur' ? bg.backdrop : 'gradient'
+      // without its picture an image background would be empty
+      backdrop: backdrop === 'image' && !image ? 'wallpaper' : backdrop,
+      wallpaper: typeof bg.wallpaper === 'string' && /^[a-z-]{1,30}$/.test(bg.wallpaper) ? bg.wallpaper : DEFAULT_WALLPAPER,
+      ...(image ? { image } : {})
     },
     cutSilences: p.cutSilences === false ? false : true,
-    ...(p.aspect === '9:16' ? { aspect: '9:16' as const } : {}),
+    ...(aspect && aspect !== '16:9' ? { aspect } : {}),
     ...(strength !== 1 ? { zoomStrength: strength } : {}),
     ...(captions ? { captions } : {}),
-    ...(webcamBubble ? { webcamBubble } : {})
+    ...(webcamBubble ? { webcamBubble } : {}),
+    ...(title ? { title } : {}),
+    ...(trim ? { trim } : {}),
+    ...filled('cuts', ranges(p.cuts)),
+    ...filled('keep', ranges(p.keep)),
+    ...filled('cursor', {
+      ...option('size', cursor.size, 0.5, 2.5),
+      ...(cursor.hidden === true ? { hidden: true } : {}),
+      ...(cursor.clicks === false ? { clicks: false } : {})
+    }),
+    ...filled('audio', { ...option('mic', audio.mic, 0, 2), ...option('system', audio.system, 0, 2) })
   }
 }

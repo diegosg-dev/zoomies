@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
 import { decodeAudioPcm } from '../audio/decode'
-import { CAPTURE_FILES, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo } from './finalize'
+import { sanitizeProject } from '../recording/project'
+import { applyMarks, CAPTURE_FILES, dropHiddenActions, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo } from './finalize'
 
 const T0 = 1_800_000_000_000
 let dir = ''
@@ -106,5 +107,22 @@ describe('captured events', () => {
   it('sorts events and drops the ones outside the recording', () => {
     const events = eventsOnVideoClock([{ at: 3000, type: 'typing' }, { at: 1500, type: 'typing' }, { at: 99000, type: 'typing' }], 1000, 5)
     expect(events.map((e) => e.t)).toEqual([0.5, 2])
+  })
+})
+
+describe('marks made while recording', () => {
+  const empty = sanitizeProject({})
+  it('begins after the countdown and cuts out pauses, all of it as edits', () => {
+    const p = applyMarks(empty, { beginAtMs: T0 + 3000, pauses: [{ fromMs: T0 + 10000, toMs: T0 + 15000 }, { fromMs: T0 + 18000 }] }, T0, 20)
+    expect(p.trim).toEqual({ start: 3, end: 20 })
+    expect(p.cuts).toEqual([{ start: 10, end: 15 }, { start: 18, end: 20 }])
+  })
+  it('keeps everything when it was stopped during the countdown', () => {
+    expect(applyMarks(empty, { beginAtMs: T0 + 3000 }, T0, 3.2).trim).toBeUndefined()
+  })
+  it('ignores clicks in the parts that are left out, but follows the pointer', () => {
+    const p = applyMarks(empty, { beginAtMs: T0 + 3000 }, T0, 20)
+    const events = [{ t: 1, type: 'click', x: 1, y: 1, button: 'left' }, { t: 2, type: 'move', x: 2, y: 2 }, { t: 4, type: 'click', x: 3, y: 3, button: 'left' }] as const
+    expect(dropHiddenActions([...events], p).map((e) => e.t)).toEqual([2, 4])
   })
 })

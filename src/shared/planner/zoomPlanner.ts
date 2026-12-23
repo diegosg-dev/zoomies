@@ -106,6 +106,8 @@ export interface ZoomSegment {
   actionT0: number
   actionT1: number
   clicks: number
+  /** the camera does not follow the pointer */
+  still?: boolean
 }
 
 /** Below this a zoom no longer reads as one; follow the cursor instead of widening further. */
@@ -304,7 +306,7 @@ export function buildPathFromSegments(
       const t = Math.min(out, start + i * dt)
       // follow only once the action has begun: before that the cursor is still
       // travelling towards the spot the camera is already looking at
-      if (t >= seg.actionT0) {
+      if (t >= seg.actionT0 && !seg.still) {
         const ahead = Math.min(seg.end, t + opts.followLookaheadSec)
         while (ei + 1 < positioned.length && positioned[ei + 1]!.t <= ahead) ei++
         const p = positioned[ei]

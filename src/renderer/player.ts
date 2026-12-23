@@ -1,39 +1,60 @@
-import { makeTimelineMap, segmentsToSchedule, type TimelineMap } from '../shared/audio/silence'
+import { peaks } from '../shared/audio/loudness'
+import { segmentsToSchedule, type TimelineMap } from '../shared/audio/silence'
+import { effectiveTimeline } from '../shared/edit/cuts'
 import type { RecordingLoad } from '../shared/ipc'
 import type { ProjectFile } from '../shared/recording/types'
+import { loadBackdrop } from '../shared/render/backdropImage'
 import { browserKit } from '../shared/render/browserKit'
 import { loadCaptionFont } from '../shared/render/captionFont'
-import { drawScene, type Picture } from '../shared/render/scene'
+import { drawScene, type Picture, type SceneFrame } from '../shared/render/scene'
 import { appOutputSize, planScene, sceneAt, type ScenePlan } from '../shared/render/scenePlan'
 
 /**
- * Live preview of the review screen. It draws the same scene plan with the same
+ * Live preview of the editor. It draws the same scene plan with the same
  * code as the export and uses the same cuts, so this file only deals with
  * clocks: the recorded video plays in a hidden element, the sound is scheduled
  * on the audio clock, and every screen refresh draws what belongs to that time.
  */
 
+export interface PlayerTime {
+  /** seconds into the finished video */
+  t: number
+  duration: number
+  /** the same moment in the recording */
+  moment: number
+}
+
 export interface PreviewPlayerOptions {
   canvas: HTMLCanvasElement
   load: RecordingLoad
   project: ProjectFile
-  onTime?: (t: number, duration: number) => void
-  onPlayingChange?: (playing: boolean) => void
-  onMeta?: (info: { duration: number; timeSavedSec: number }) => void
-  onError?: (message: string) => void
+  onTime(time: PlayerTime): void
+  onPlayingChange(playing: boolean): void
+  /** how loud the recording is, `perSec` values per second, 0..1 */
+  onPeaks(track: 'mic' | 'system', values: Float32Array, perSec: number): void
+  onError(message: string): void
 }
 
 export interface PreviewPlayer {
   play(): Promise<void>
   pause(): void
   seek(t: number): void
+  /** go to a moment of the recording; one that was cut out leads to the cut */
+  seekMoment(moment: number): void
   setProject(project: ProjectFile): void
+  /** the recorded frame at the current moment, without zoom and background */
+  drawRecorded(ctx: CanvasRenderingContext2D, width: number, height: number): void
+  /** the current picture as a small JPEG */
+  snapshot(width: number): Promise<Uint8Array | null>
   destroy(): void
 }
 
 /** the preview is never drawn larger than this, whatever the window size */
 const MAX_PREVIEW_PIXELS = 1600 * 900
 const DRIFT_SEC = 0.12
+const PEAKS_PER_SEC = 60
+/** decoded sound may take this much memory; long recordings are previewed at a lower sampling rate */
+const MAX_SOUND_BYTES = 300e6
 
 function openVideo(url: string, what: string): Promise<HTMLVideoElement> {
   const v = document.createElement('video')
@@ -70,16 +91,27 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   const webcamPicture = webcam ? pictureOf(webcam) : null
 
   const audio = new AudioContext()
-  const buffers: AudioBuffer[] = []
-  // sound may still be loading when the picture is ready; it joins in when done
-  const soundReady = Promise.all(
-    [media.micAudio, media.systemAudio].map(async (url) => {
-      if (!url) return
-      const res = await fetch(url)
-      if (!res.ok) throw new Error('could not read the sound')
-      buffers.push(await audio.decodeAudioData(await res.arrayBuffer()))
-    })
-  ).catch((e: unknown) => opts.onError?.(e instanceof Error ? e.message : String(e)))
+  const tracks: Array<{ name: 'mic' | 'system'; buffer: AudioBuffer; gain: GainNode }> = []
+  const loadSound = async (name: 'mic' | 'system', url: string | null): Promise<void> => {
+    if (!url) return
+    const res = await fetch(url)
+    if (!res.ok) throw new Error('Could not read the sound of this recording.')
+    // stereo, 4 bytes per sample, two tracks
+    const rate = Math.max(8000, Math.min(48000, Math.floor(MAX_SOUND_BYTES / 16 / Math.max(1, recorded))))
+    const buffer = await new OfflineAudioContext(1, 1, rate).decodeAudioData(await res.arrayBuffer())
+    if (destroyed) return
+    const gain = audio.createGain()
+    gain.connect(audio.destination)
+    tracks.push({ name, buffer, gain })
+    opts.onPeaks(name, peaks(buffer.getChannelData(0), Math.max(1, Math.ceil(buffer.duration * PEAKS_PER_SEC))), PEAKS_PER_SEC)
+  }
+  let destroyed = false
+  // sound may still be loading when the picture is ready; one track after the
+  // other, because a long recording takes a lot of memory while it is decoded
+  const soundReady = loadSound('mic', media.micAudio)
+    .then(() => loadSound('system', media.systemAudio))
+    .then(() => setGains())
+    .catch((e: unknown) => opts.onError(e instanceof Error ? e.message : String(e)))
 
   let project = opts.project
   let plan!: ScenePlan
@@ -90,15 +122,38 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   let startedClock = 0
   let raf = 0
   let sources: AudioBufferSourceNode[] = []
-  let destroyed = false
+  let backdrop: SceneFrame['backdropImage'] = null
+  let backdropFile: string | undefined
   void audio.suspend()
 
   const duration = (): number => timeline?.durationNew ?? recorded
   const toOld = (t: number): number => (timeline ? timeline.toOld(t) : t)
   const now = (): number => (playing ? Math.min(duration(), startedFrom + audio.currentTime - startedClock) : pausedAt)
 
+  const setGains = (): void => {
+    for (const { name, gain } of tracks) gain.gain.value = project.audio?.[name] ?? 1
+  }
+  const tell = (): void => {
+    const t = now()
+    opts.onTime({ t, duration: duration(), moment: toOld(t) })
+  }
+
   const applyProject = (): void => {
-    timeline = project.cutSilences !== false && load.cuts.length > 0 ? makeTimelineMap(load.cuts, recorded) : null
+    timeline = effectiveTimeline(load.cuts, project, recorded)
+    setGains()
+    const { backdrop: kind, image } = project.background
+    const wanted = kind === 'image' ? image : undefined
+    if (wanted !== backdropFile) {
+      backdropFile = wanted
+      if (!wanted) backdrop = null
+      else {
+        void loadBackdrop(media.folder, wanted).then((b) => {
+          if (backdropFile !== wanted) return
+          backdrop = b
+          draw()
+        })
+      }
+    }
     const full = appOutputSize(meta.manifest.screen, project.aspect ?? '16:9')
     const shrink = Math.min(1, Math.sqrt(MAX_PREVIEW_PIXELS / (full.width * full.height)))
     const out = { width: Math.round(full.width * shrink), height: Math.round(full.height * shrink) }
@@ -111,12 +166,11 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       { ...meta, project },
       { out, aspect: project.aspect, webcam: showWebcam ? webcamPicture : null }
     )
-    opts.onMeta?.({ duration: duration(), timeSavedSec: timeline?.timeSaved ?? 0 })
   }
 
   const draw = (): void => {
     if (destroyed) return
-    drawScene(ctx, kit, sceneAt(plan, toOld(now()), screenPicture, webcamPicture))
+    drawScene(ctx, kit, sceneAt(plan, toOld(now()), screenPicture, webcamPicture, backdrop))
   }
 
   const stopSound = (): void => {
@@ -127,10 +181,10 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     stopSound()
     const t0 = audio.currentTime
     for (const seg of segmentsToSchedule(timeline, recorded, from)) {
-      for (const buffer of buffers) {
+      for (const { buffer, gain } of tracks) {
         const src = audio.createBufferSource()
         src.buffer = buffer
-        src.connect(audio.destination)
+        src.connect(gain)
         src.start(t0 + seg.atSec, seg.offsetSec, seg.durationSec)
         sources.push(src)
       }
@@ -162,7 +216,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     steer(screen, toOld(t))
     if (webcam) steer(webcam, toOld(t) - webcamOffset)
     draw()
-    opts.onTime?.(t, duration())
+    tell()
     raf = requestAnimationFrame(tick)
   }
 
@@ -178,7 +232,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       startedClock = audio.currentTime
       playing = true
       startSound(pausedAt)
-      opts.onPlayingChange?.(true)
+      opts.onPlayingChange(true)
       raf = requestAnimationFrame(tick)
     },
     pause() {
@@ -190,8 +244,8 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       screen.pause()
       webcam?.pause()
       void audio.suspend() // otherwise the sound device keeps running on silence
-      opts.onPlayingChange?.(false)
-      opts.onTime?.(pausedAt, duration())
+      opts.onPlayingChange(false)
+      tell()
       draw()
     },
     seek(t) {
@@ -203,15 +257,29 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
         startSound(pausedAt)
       }
       draw()
-      opts.onTime?.(pausedAt, duration())
+      tell()
+    },
+    seekMoment(moment) {
+      player.seek(timeline ? timeline.toNew(moment) : moment)
+    },
+    drawRecorded(target, width, height) {
+      target.drawImage(screen, 0, 0, width, height)
+    },
+    async snapshot(width) {
+      const small = new OffscreenCanvas(width, Math.round((width * canvas.height) / canvas.width))
+      const smallCtx = small.getContext('2d', { alpha: false })
+      if (!smallCtx) return null
+      smallCtx.imageSmoothingQuality = 'high'
+      smallCtx.drawImage(canvas, 0, 0, small.width, small.height)
+      return new Uint8Array(await (await small.convertToBlob({ type: 'image/jpeg', quality: 0.85 })).arrayBuffer())
     },
     setProject(next) {
-      // stay at the same moment of the recording when cuts are switched on or off
+      // stay at the same moment of the recording when cuts change
       const moment = toOld(now())
-      const wasCut = timeline !== null
+      const before = JSON.stringify(timeline?.cuts)
       project = next
       applyProject()
-      if (wasCut !== (timeline !== null)) player.seek(timeline ? timeline.toNew(moment) : moment)
+      if (before !== JSON.stringify(timeline?.cuts)) player.seekMoment(moment)
       else draw()
     },
     destroy() {
@@ -237,6 +305,6 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   }
   applyProject()
   draw()
-  opts.onTime?.(0, duration())
+  player.seek(0) // with the start trimmed off, this is not the first recorded frame
   return player
 }

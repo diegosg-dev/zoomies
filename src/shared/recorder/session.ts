@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { CaptureSettings, Recorder } from '../capture/capture'
+import type { CaptureMarks, CaptureSettings, Recorder } from '../capture/capture'
 import { RECORDING_FILES } from '../recording/io'
 import type { RecordingMeta } from '../recording/io'
 import type { RecordingManifest } from '../recording/types'
@@ -87,6 +87,18 @@ export class RecorderSession {
     this.recorder = recorder
     this.currentDir = dir
     return dir
+  }
+
+  async mark(marks: CaptureMarks): Promise<void> {
+    await this.recorder?.mark(marks)
+  }
+
+  /** Stop and delete the running recording. */
+  async discard(): Promise<void> {
+    const recorder = this.recorder
+    this.recorder = null
+    this.currentDir = null
+    await recorder?.discard()
   }
 
   /** `endAtMs` (wall clock) leaves out what happened after it, e.g. reaching for the stop button. */

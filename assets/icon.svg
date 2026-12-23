@@ -1,4 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#ea580c"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">P</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="a" cx="0.12" cy="0.05" r="1.15"><stop offset="0" stop-color="#ff8a4c"/><stop offset="0.55" stop-color="#f0451f"/><stop offset="1" stop-color="#8c1a3c"/></radialGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#a)"/>
+  <path d="M120 196v-40a36 36 0 0 1 36-36h40M316 120h40a36 36 0 0 1 36 36v40M392 316v40a36 36 0 0 1-36 36h-40M196 392h-40a36 36 0 0 1-36-36v-40" fill="none" stroke="#fff4ea" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="256" cy="256" r="66" fill="#fff4ea"/>
 </svg>

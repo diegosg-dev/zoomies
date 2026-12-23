@@ -5,21 +5,20 @@ import {
 import { makeTimelineMap } from '../shared/audio/silence'
 import type { EngineBridge, RenderRequest } from '../shared/engineApi'
 import { browserKit } from '../shared/render/browserKit'
+import { loadBackdrop } from '../shared/render/backdropImage'
 import { loadCaptionFont } from '../shared/render/captionFont'
 import { drawScene, type Picture } from '../shared/render/scene'
-import { planScene, sceneAt } from '../shared/render/scenePlan'
+import { planScene, sceneAt, videoBitrate } from '../shared/render/scenePlan'
 
 export const CANCELLED = 'Export cancelled'
-const PROGRESS_MS = 250
+const PROGRESS_MS = 400
+/** width of the picture that shows how the export is coming along */
+const PEEK_WIDTH = 640
 let cancelled = false
 
 export async function cancelRender(): Promise<void> {
   cancelled = true
 }
-
-/** Bits per second that keep screen text sharp: about 15 Mbit/s for 1080p60. */
-const bitrateFor = (w: number, h: number, fps: number): number =>
-  Math.round(Math.min(68e6, Math.max(5e6, w * h * fps * 0.12)))
 
 interface Track {
   width: number
@@ -86,7 +85,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     })
     const encoder = new CanvasSource(canvas, {
       codec: 'avc',
-      bitrate: bitrateFor(out.width, out.height, fps),
+      bitrate: videoBitrate(out.width, out.height, fps),
       keyFrameInterval: 2,
       hardwareAcceleration: req.software ? 'prefer-software' : 'no-preference'
     })
@@ -121,17 +120,35 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     }
     const screenFrames = follow(screen)
     const webcamFrames = webcam ? follow(webcam) : null
-    let reported = 0
+    const { folder } = media
+    const image = meta.project.background.image
+    const backdrop = image && meta.project.background.backdrop === 'image' ? await loadBackdrop(folder, image) : null
+    const peek = new OffscreenCanvas(PEEK_WIDTH, Math.max(2, Math.round((PEEK_WIDTH * out.height) / out.width)))
+    const peekCtx = peek.getContext('2d', { alpha: false })
+    let peeking = false
+    const report = (done: number): void => {
+      bridge.progress(done, total)
+      if (peeking || !peekCtx) return
+      peeking = true
+      peekCtx.drawImage(canvas, 0, 0, peek.width, peek.height)
+      // made on the side: the export never waits for it
+      void peek
+        .convertToBlob({ type: 'image/jpeg', quality: 0.75 })
+        .then(async (b) => bridge.progress(done, total, new Uint8Array(await b.arrayBuffer())))
+        .catch(() => undefined)
+        .finally(() => (peeking = false))
+    }
+    let reported = -Infinity
     for (let j = 0; j < total; j++) {
       if (cancelled) throw new Error(CANCELLED)
       await Promise.all([screenFrames.next(), webcamFrames?.next()])
       const face = webcamFrames?.ready() ? webcamFrames.picture : null
-      drawScene(ctx, kit, sceneAt(plan, sourceTime(j), screenFrames.picture, face))
+      drawScene(ctx, kit, sceneAt(plan, sourceTime(j), screenFrames.picture, face, backdrop))
       await encoder.add(j / fps, 1 / fps) // waits when the encoder falls behind
       const now = performance.now()
       if (now - reported > PROGRESS_MS || j === total - 1) {
         reported = now
-        bridge.progress(j + 1, total)
+        report(j + 1)
       }
     }
     await output.finalize()

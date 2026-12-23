@@ -11,10 +11,20 @@ export default defineConfig({
   },
   preload: {
     define: { __APP_VERSION__: JSON.stringify(version) },
-    build: { rollupOptions: { input: { index: at('src/preload/index.ts'), engine: at('src/preload/engine.ts') } } }
+    build: { rollupOptions: { input: { index: at('src/preload/index.ts'), engine: at('src/preload/engine.ts'), overlay: at('src/preload/overlay.ts') } } }
   },
   renderer: {
     root: at('src'),
-    build: { rollupOptions: { input: { index: at('src/renderer/index.html'), engine: at('src/engine/index.html') } } }
+    oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
+    build: {
+      rollupOptions: {
+        input: {
+          index: at('src/renderer/index.html'),
+          engine: at('src/engine/index.html'),
+          hud: at('src/hud/index.html'),
+          countdown: at('src/countdown/index.html')
+        }
+      }
+    }
   }
 })

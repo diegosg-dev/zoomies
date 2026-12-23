@@ -1,0 +1,290 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { CaptureSource } from '../shared/capture/capture'
+import { loudness } from '../shared/audio/loudness'
+import { clock } from '../shared/edit/timeAxis'
+import { COUNTDOWNS } from '../shared/ipc'
+import {
+  api, chooseDevice, chooseSource, micId, mics, recorder, recordingSince, refreshSources, remember, settings, source, sources,
+  startRecording, toggleInput, webcamId, webcams, windowActive
+} from './store'
+import { Brackets, Icon, Keys, Popover, type IconName } from './ui'
+
+const REFRESH_MS = 1500
+
+/** Keep a canvas and its glow showing what the source looks like right now. */
+function LivePicture({ id }: { id: string }) {
+  const main = useRef<HTMLCanvasElement>(null)
+  const glow = useRef<HTMLCanvasElement>(null)
+  const [state, setState] = useState<'waiting' | 'live' | 'gone'>('waiting')
+  const active = windowActive.value
+  useEffect(() => {
+    if (!active) return
+    let stopped = false
+    let timer = 0
+    const update = async (): Promise<void> => {
+      try {
+        const jpeg = await api.sourcePicture(id)
+        if (stopped) return
+        if (!jpeg) setState('gone')
+        else {
+          const picture = await createImageBitmap(new Blob([jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }))
+          const c = main.current
+          const g = glow.current
+          if (stopped || !c || !g) return
+          c.width = picture.width
+          c.height = picture.height
+          c.getContext('2d')!.drawImage(picture, 0, 0)
+          g.getContext('2d')!.drawImage(picture, 0, 0, g.width, g.height)
+          picture.close()
+          setState('live')
+        }
+      } catch (e) {
+        console.error('live picture:', e)
+      }
+      if (!stopped) timer = window.setTimeout(() => void update(), REFRESH_MS)
+    }
+    void update()
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+    }
+  }, [id, active])
+  return (
+    <>
+      <canvas ref={glow} class="glow" width={32} height={18} aria-hidden="true" />
+      <div class="live">
+        <canvas ref={main} width={1280} height={720} role="img" aria-label="What will be recorded" hidden={state !== 'live'} />
+        {state !== 'live' && <p class="live-empty">{state === 'gone' ? 'This window is closed or minimized. Open it, or choose another source.' : ''}</p>}
+        <CameraBubble />
+      </div>
+    </>
+  )
+}
+
+/** Open a device while it is wanted and the window is visible; it is let go before a recording needs it. */
+function useStream(wanted: boolean, constraints: MediaStreamConstraints, key: string): { stream: MediaStream | null; blocked: boolean } {
+  const [stream, setStream] = useState<MediaStream | null>(null)
+  const [blocked, setBlocked] = useState(false)
+  const on = wanted && windowActive.value
+  useEffect(() => {
+    if (!on) return
+    let mine: MediaStream | null = null
+    let stopped = false
+    navigator.mediaDevices.getUserMedia(constraints).then(
+      (s) => {
+        mine = s
+        if (stopped) s.getTracks().forEach((t) => t.stop())
+        else {
+          setBlocked(false)
+          setStream(s)
+        }
+      },
+      () => !stopped && setBlocked(true)
+    )
+    return () => {
+      stopped = true
+      mine?.getTracks().forEach((t) => t.stop())
+      setStream(null)
+    }
+  }, [on, key])
+  return { stream, blocked }
+}
+
+const exactly = (id: string | null): MediaTrackConstraints => (id ? { deviceId: { exact: id } } : {})
+
+function CameraBubble() {
+  const id = webcamId.value
+  const { webcam } = recorder.value
+  const { stream, blocked } = useStream(webcam, { video: { ...exactly(id), width: { ideal: 640 } } }, id ?? '')
+  const video = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    if (video.current) video.current.srcObject = stream
+  }, [stream])
+  if (!webcam) return null
+  return (
+    <div class="camera-bubble">
+      {blocked ? <p><Icon name="alert" />The camera cannot be opened</p> : <video ref={video} autoplay muted playsInline />}
+    </div>
+  )
+}
+
+const BARS = 14
+function MicMeter() {
+  const id = micId.value
+  const { stream, blocked } = useStream(true, { audio: { ...exactly(id), echoCancellation: false, noiseSuppression: true, autoGainControl: true } }, id ?? '')
+  const root = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!stream) return
+    const audio = new AudioContext()
+    const analyser = audio.createAnalyser()
+    analyser.fftSize = 1024
+    audio.createMediaStreamSource(stream).connect(analyser)
+    const samples = new Float32Array(analyser.fftSize)
+    let shown = 0
+    let raf = 0
+    const tick = (): void => {
+      analyser.getFloatTimeDomainData(samples)
+      // up at once, down slowly, like a real meter
+      shown = Math.max(loudness(samples), shown * 0.92)
+      root.current?.style.setProperty('--level', shown.toFixed(3))
+      raf = requestAnimationFrame(tick)
+    }
+    tick()
+    return () => {
+      cancelAnimationFrame(raf)
+      void audio.close()
+    }
+  }, [stream])
+  if (blocked) return <span class="meter-problem">not available</span>
+  return (
+    <span class="meter" ref={root} aria-hidden="true">
+      {Array.from({ length: BARS }, (_, i) => <i key={i} style={{ '--at': i / BARS }} />)}
+    </span>
+  )
+}
+
+const SourceTile = ({ s, chosen, pick }: { s: CaptureSource; chosen: boolean; pick(): void }) => (
+  <button type="button" class="source-tile" aria-pressed={chosen} onClick={pick} title={s.name}>
+    <span class="source-thumb">
+      {s.thumbnail ? <img src={s.thumbnail} alt="" /> : <Icon name={s.kind === 'screen' ? 'monitor' : 'window'} size={26} />}
+    </span>
+    <span class="source-name">
+      {s.icon ? <img src={s.icon} alt="" width={16} height={16} /> : <Icon name={s.kind === 'screen' ? 'monitor' : 'window'} />}
+      <span>{s.name}</span>
+    </span>
+  </button>
+)
+
+function SourcePicker() {
+  const now = source.value
+  const all = sources.value ?? []
+  const screens = all.filter((s) => s.kind === 'screen')
+  const windows = all.filter((s) => s.kind === 'window')
+  const group = (title: string, list: CaptureSource[], close: () => void) =>
+    list.length > 0 && (
+      <section>
+        <h3>{title}</h3>
+        <div class="source-grid">
+          {list.map((s) => <SourceTile key={s.id} s={s} chosen={s.id === now?.id} pick={() => { chooseSource(s.id); close() }} />)}
+        </div>
+      </section>
+    )
+  return (
+    <Popover
+      side="above" class="source-popover"
+      button={(open, toggle) => (
+        <button type="button" class="dock-item source-button" aria-expanded={open} onClick={() => { if (!open) void refreshSources(); toggle() }}>
+          {now?.icon ? <img src={now.icon} alt="" width={18} height={18} /> : <Icon name={now?.kind === 'window' ? 'window' : 'monitor'} size={18} />}
+          <span class="dock-text">{now?.name ?? 'Nothing to record'}</span>
+          <Icon name="chevron" size={14} />
+        </button>
+      )}
+    >
+      {(close) => <>{group('Screens', screens, close)}{group('Windows', windows, close)}</>}
+    </Popover>
+  )
+}
+
+/** On/off button with a list of devices next to it when there is a choice. */
+function Input(p: { field: 'mic' | 'webcam'; on: IconName; off: IconName; label: string; devices: MediaDeviceInfo[]; chosen: string | null }) {
+  const active = recorder.value[p.field]
+  const name = p.devices.find((d) => d.deviceId === p.chosen)?.label || p.label
+  return (
+    <span class="dock-pair" data-on={active}>
+      <button type="button" class="dock-item" aria-pressed={active} title={active ? `${name} is on` : `${p.label} is off`} onClick={() => toggleInput(p.field)}>
+        <Icon name={active ? p.on : p.off} size={18} />
+        {p.field === 'mic' && active ? <MicMeter /> : <span class="dock-text">{p.label}</span>}
+      </button>
+      {p.devices.length > 1 && (
+        <Popover
+          side="above" align="right" class="menu"
+          button={(open, toggle) => (
+            <button type="button" class="dock-item narrow" aria-label={`Choose ${p.label.toLowerCase()}`} aria-expanded={open} onClick={toggle}>
+              <Icon name="chevron" size={14} />
+            </button>
+          )}
+        >
+          {(close) =>
+            [{ deviceId: null, label: 'System default' }, ...p.devices].map((d, i) => (
+              <button type="button" key={d.deviceId} class="menu-item" aria-pressed={d.deviceId === p.chosen} onClick={() => { chooseDevice(p.field, d.deviceId); close() }}>
+                {d.label || `${p.label} ${i}`}
+                {d.deviceId === p.chosen && <Icon name="check" />}
+              </button>
+            ))
+          }
+        </Popover>
+      )}
+    </span>
+  )
+}
+
+function CountdownPicker() {
+  const now = settings.value?.countdown ?? 3
+  const next = COUNTDOWNS[(COUNTDOWNS.indexOf(now) + 1) % COUNTDOWNS.length]!
+  return (
+    <button type="button" class="dock-item" title={`Countdown: ${now ? `${now} seconds` : 'off'}. Click to change.`} onClick={() => remember({ countdown: next })}>
+      <Icon name="timer" size={18} />
+      <span class="dock-text tabular">{now ? `${now} s` : 'Off'}</span>
+    </button>
+  )
+}
+
+export function Studio() {
+  const now = source.value
+  const { systemAudio } = recorder.value
+  const nothing = sources.value !== null && sources.value.length === 0
+  return (
+    <section class="studio">
+      <div class="stage">
+        {now && <LivePicture key={now.id} id={now.id} />}
+        {nothing && (
+          <div class="live">
+            <p class="live-empty">
+              PunchIn found no screen to record.
+              <button type="button" class="button" onClick={() => void refreshSources()}><Icon name="refresh" />Look again</button>
+            </p>
+          </div>
+        )}
+        {!now && !nothing && <div class="live" />}
+        <Brackets />
+      </div>
+      <div class="dock">
+        <SourcePicker />
+        <span class="dock-line" />
+        <Input field="mic" on="mic" off="micOff" label="Microphone" devices={mics.value} chosen={micId.value} />
+        {api.platform === 'win32' && (
+          <button type="button" class="dock-item" data-on={systemAudio} aria-pressed={systemAudio} title={`Sound of the computer is ${systemAudio ? 'on' : 'off'}`} onClick={() => toggleInput('systemAudio')}>
+            <Icon name={systemAudio ? 'speaker' : 'speakerOff'} size={18} />
+            <span class="dock-text">Sound</span>
+          </button>
+        )}
+        <Input field="webcam" on="camera" off="cameraOff" label="Camera" devices={webcams.value} chosen={webcamId.value} />
+        <CountdownPicker />
+        <button type="button" class="record" disabled={!now} onClick={() => void startRecording()}>
+          <i /> Record
+        </button>
+      </div>
+      <p class="hint">Just use your computer. PunchIn adds the zooms and cuts the pauses. Stop with <Keys keys="Ctrl+Shift+X" /></p>
+    </section>
+  )
+}
+
+/** Shown when the user comes back to the window during a recording. */
+export function RecordingNow() {
+  const { phase, activeDir } = recorder.value
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const t = window.setInterval(() => tick((n) => n + 1), 250)
+    return () => window.clearInterval(t)
+  }, [])
+  const finishing = phase === 'stopping'
+  return (
+    <section class="studio recording-now">
+      <div class="big-time tabular">{activeDir ? clock((Date.now() - recordingSince.value) / 1000) : '0:00'}</div>
+      <p>{finishing ? 'Preparing your video…' : activeDir ? 'Recording' : 'Getting ready…'}</p>
+      <button type="button" class="record" disabled={!activeDir || finishing} onClick={() => void api.stopRecording(true)}>
+        <i class="square" /> Stop
+      </button>
+    </section>
+  )
+}

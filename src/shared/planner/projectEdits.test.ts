@@ -4,7 +4,7 @@ import { defaultProjectFile } from '../recording/types'
 import type { ProjectFile, RecordedEvent } from '../recording/types'
 import { planRecording } from '../pipeline'
 import { cameraAt, visibleRect } from './zoomPlanner'
-import { autoZoomSegments, effectiveCameraPath } from './projectEdits'
+import { autoZoomSegments, effectiveCameraPath, editZoom, effectiveZoomSegments, freeSpan, removeZoom, zoomBlocks, zoomGapSec } from './projectEdits'
 
 const click = (t: number, x: number, y: number): RecordedEvent => ({ t, type: 'click', x, y, button: 'left' })
 const move = (t: number, x: number, y: number): RecordedEvent => ({ t, type: 'move', x, y })
@@ -131,5 +131,34 @@ describe('effectiveCameraPath', () => {
       zooms: [{ id: 'auto-99', startSec: 0, endSec: 0, center: { x: 0, y: 0 }, scale: 4, disabled: true }]
     })
     expect(effectiveCameraPath(m)).toEqual(planRecording(meta(twoClicks)))
+  })
+})
+
+describe('zooms edited by hand', () => {
+  const edited = (change: (p: ReturnType<typeof meta>) => ReturnType<typeof meta>['project']) => {
+    const m = meta(twoClicks)
+    return { ...m, project: change(m) }
+  }
+  it('takes the times of a moved zoom and keeps the other', () => {
+    const [first, second] = zoomBlocks(meta(twoClicks))
+    const m = edited((x) => editZoom(x.project, first!, { startSec: first!.startSec + 0.3, endSec: first!.endSec + 0.3, moved: true }))
+    const after = zoomBlocks(m)
+    expect(after[0]!.startSec).toBeCloseTo(first!.startSec + 0.3, 6)
+    expect(after[1]).toEqual(second)
+  })
+  it('never lets two zooms run into each other', () => {
+    const [first, second] = zoomBlocks(meta(twoClicks))
+    const m = edited((x) => editZoom(x.project, first!, { endSec: second!.startSec + 1, moved: true }))
+    const [a, b] = effectiveZoomSegments(m)
+    expect(b!.start - a!.end).toBeGreaterThanOrEqual(zoomGapSec(m) - 1e-9)
+  })
+  it('adds an own zoom in free space, and removing it leaves no trace', () => {
+    const [first] = zoomBlocks(meta(twoClicks))
+    expect(freeSpan(meta(twoClicks), first!.startSec + 0.1)).toBeNull()
+    const m = edited((x) => ({ ...x.project, zooms: [{ id: 'own-1', startSec: 9.5, endSec: 11, center: { x: 100, y: 100 }, scale: 1.8, added: true }] }))
+    const own = zoomBlocks(m).find((z) => z.id === 'own-1')!
+    expect(own).toMatchObject({ added: true, scale: 1.8 })
+    expect(removeZoom(m.project, own).zooms).toEqual([])
+    expect(removeZoom(m.project, first!).zooms.find((z) => z.id === first!.id)?.disabled).toBe(true)
   })
 })

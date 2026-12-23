@@ -10,6 +10,8 @@ const TRACK_FILES: Record<TrackName, string> = {
   webcam: 'webcam.part.mkv'
 }
 
+export type RenderProgress = (done: number, total: number, picture?: Uint8Array) => void
+
 type Result<M extends keyof EngineMethods> = Awaited<ReturnType<EngineMethods[M]>>
 
 /** Runs the hidden engine window and writes what it produces to disk. */
@@ -20,7 +22,9 @@ export class EngineClient {
   private readonly calls = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>()
   private trackDir: string | null = null
   private video: FileHandle | null = null
-  private onProgress: ((done: number, total: number) => void) | null = null
+  private onProgress: RenderProgress | null = null
+  /** loudness of the microphone while it is recorded */
+  onLevel: ((value: number) => void) | null = null
 
   constructor(private readonly load: (win: BrowserWindow) => Promise<void>) {
     const mine = (e: IpcMainEvent | IpcMainInvokeEvent): boolean => e.sender === this.win?.webContents
@@ -31,8 +35,11 @@ export class EngineClient {
       if (r.error !== undefined) call?.reject(new Error(r.error))
       else call?.resolve(r.value)
     })
-    ipcMain.on('engine:progress', (e, done: number, total: number) => {
-      if (mine(e)) this.onProgress?.(done, total)
+    ipcMain.on('engine:progress', (e, done: number, total: number, picture?: Uint8Array) => {
+      if (mine(e)) this.onProgress?.(done, total, picture)
+    })
+    ipcMain.on('engine:level', (e, value: number) => {
+      if (mine(e)) this.onLevel?.(value)
     })
     ipcMain.handle('engine:write', async (e, sink: EngineSink, data: Uint8Array) => {
       if (!mine(e)) throw new Error('not allowed')
@@ -46,7 +53,8 @@ export class EngineClient {
   }
 
   private window(): Promise<BrowserWindow> {
-    this.ready ??= (async () => {
+    if (this.ready) return this.ready
+    const ready = (async () => {
       const win = new BrowserWindow({
         show: false,
         webPreferences: {
@@ -75,20 +83,30 @@ export class EngineClient {
       }
       win.webContents.on('render-process-gone', (_e, d) => lost(`The video engine stopped unexpectedly (${d.reason}).`))
       win.on('closed', () => lost('The video engine was closed.'))
-      const started = new Promise<void>((res) => {
+      // a window that goes away while starting must not leave anyone waiting
+      const { webContents } = win
+      const started = new Promise<void>((res, rej) => {
         const onReady = (e: IpcMainEvent): void => {
-          if (e.sender !== win.webContents) return
+          if (e.sender !== webContents) return
           ipcMain.off('engine:ready', onReady)
           res()
         }
         ipcMain.on('engine:ready', onReady)
+        win.once('closed', () => {
+          ipcMain.off('engine:ready', onReady)
+          rej(new Error('The video engine was closed.'))
+        })
       })
+      started.catch(() => {}) // load() below may fail first
       await this.load(win)
       await started
       return win
     })()
-    this.ready.catch(() => (this.ready = null))
-    return this.ready
+    this.ready = ready
+    ready.catch(() => {
+      if (this.ready === ready) this.ready = null
+    })
+    return ready
   }
 
   private async call<M extends keyof EngineMethods>(
@@ -127,7 +145,7 @@ export class EngineClient {
   }
 
   /** Render the picture of a video into `path`. */
-  async render(path: string, req: RenderRequest, onProgress: (done: number, total: number) => void): Promise<void> {
+  async render(path: string, req: RenderRequest, onProgress: RenderProgress): Promise<void> {
     this.video = await open(path, 'w')
     this.onProgress = onProgress
     try {

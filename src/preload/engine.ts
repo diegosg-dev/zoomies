@@ -12,7 +12,8 @@ const bridge: EngineBridge = {
     ipcRenderer.send('engine:ready')
   },
   write: (sink, data) => ipcRenderer.invoke('engine:write', sink, data) as Promise<void>,
-  progress: (done, total) => ipcRenderer.send('engine:progress', done, total)
+  progress: (done, total, picture) => ipcRenderer.send('engine:progress', done, total, picture),
+  level: (value) => ipcRenderer.send('engine:level', value)
 }
 
 contextBridge.exposeInMainWorld('engine', bridge)

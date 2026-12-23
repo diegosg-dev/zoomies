@@ -35,6 +35,8 @@ export interface BackendDeps {
   engine: EngineClient
   /** true while the user is operating PunchIn itself */
   busyWithApp: () => boolean
+  /** names of PunchIn's own windows, which are no use as a source */
+  isOwnWindow: (name: string) => boolean
   /** the capture stopped by itself */
   onEnded: () => void
 }
@@ -46,7 +48,8 @@ export function createCaptureBackend(deps: BackendDeps): CaptureBackend {
       const displays = screen.getAllDisplays()
       const found = await desktopCapturer.getSources({
         types: isWindows ? ['screen', 'window'] : ['screen'],
-        thumbnailSize: { width: 320, height: 200 }
+        thumbnailSize: { width: 400, height: 250 },
+        fetchWindowIcons: isWindows
       })
       const out: CaptureSource[] = []
       for (const [i, s] of found.entries()) {
@@ -62,15 +65,39 @@ export function createCaptureBackend(deps: BackendDeps): CaptureBackend {
             rect: area,
             thumbnail
           })
-        } else if (s.name !== 'PunchIn') {
+        } else if (!deps.isOwnWindow(s.name)) {
           const area = (await windowsApi()).windowArea(hwndOf(s.id))
-          if (area) out.push({ id: s.id, kind: 'window', name: s.name, rect: area, thumbnail })
+          const icon = s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.resize({ width: 32 }).toDataURL() : undefined
+          if (area) out.push({ id: s.id, kind: 'window', name: s.name, rect: area, thumbnail, icon })
         }
       }
       return out
     },
     createRecorder: () => createRecorder(deps)
   }
+}
+
+/** The picture of one source, for the live view. Null when it is gone. */
+export async function sourcePicture(id: string): Promise<Buffer | null> {
+  const isScreen = id.startsWith('screen:')
+  const found = await desktopCapturer.getSources({
+    types: [isScreen ? 'screen' : 'window'],
+    thumbnailSize: { width: 1280, height: 1280 }
+  })
+  const displays = screen.getAllDisplays()
+  const one = found.find((s, i) =>
+    isScreen ? `screen:${(displays.find((d) => String(d.id) === s.display_id) ?? displays[i])?.id}` === id : s.id === id
+  )
+  return one && !one.thumbnail.isEmpty() ? one.thumbnail.toJPEG(82) : null
+}
+
+/** The display a source is on; its countdown and recorder bar appear there. */
+export function displayOf(source: CaptureSource): Display {
+  const exact = screen.getAllDisplays().find((d) => `screen:${d.id}` === source.id)
+  if (exact) return exact
+  const r = source.rect
+  if (!r || !isWindows) return screen.getPrimaryDisplay()
+  return screen.getDisplayNearestPoint(screen.screenToDipPoint({ x: Math.round(r.x + r.w / 2), y: Math.round(r.y + r.h / 2) }))
 }
 
 function createRecorder(deps: BackendDeps): Recorder {
@@ -133,6 +160,15 @@ function createRecorder(deps: BackendDeps): Recorder {
         await rm(dir, { recursive: true, force: true })
         throw e
       }
+    },
+    async mark(marks) {
+      if (!info) return
+      info = { ...info, ...marks }
+      await writeCaptureInfo(dir, info)
+    },
+    async discard() {
+      await release()
+      await rm(dir, { recursive: true, force: true })
     },
     async stop(endAtMs) {
       if (!info) throw new Error('recorder was not started')

@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest'
+import type { AppSettings } from '../shared/ipc'
+import { exportPath, safeFileName } from './exporter'
+import { mergeSettings } from './settings'
+
+const base: AppSettings = { countdown: 3, exportsFolder: process.cwd(), mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null }
+
+describe('names of finished videos', () => {
+  it('removes what Windows does not allow', () => {
+    expect(safeFileName('Q&A: what/why? <part 1>.')).toBe('Q&A what why part 1')
+    expect(safeFileName('con')).toBe('con video')
+    expect(safeFileName(' ... ')).toBe('')
+  })
+  it('uses the title, says the shape and never overwrites', () => {
+    const of = { createdAt: '2026-01-02T03:04:05', title: 'Demo', aspect: '9:16' as const }
+    expect(exportPath('x', of, () => false)).toMatch(/Demo vertical\.mp4$/)
+    expect(exportPath('x', of, (p) => !String(p).includes('(3)'))).toMatch(/Demo vertical \(3\)\.mp4$/)
+    expect(exportPath('x', { createdAt: of.createdAt }, () => false)).toMatch(/PunchIn 2026-01-02 03\.04\.05\.mp4$/)
+  })
+})
+
+describe('mergeSettings', () => {
+  it('takes what is valid and keeps the rest', () => {
+    expect(mergeSettings(base, { countdown: 5, mic: 'yes', webcam: true, micId: 'abc', exportsFolder: 'relative' })).toEqual({ ...base, countdown: 5, webcam: true, micId: 'abc' })
+    expect(mergeSettings(base, null)).toEqual(base)
+    expect(mergeSettings({ ...base, micId: 'abc' }, { micId: null }).micId).toBeNull()
+  })
+})

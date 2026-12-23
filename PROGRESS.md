@@ -478,3 +478,57 @@ model was downloaded, as PLAN.md leaves that to the user. See TRY-ON-WINDOWS.md.
 - Pixel expectations for padding and cropping follow the new anti-aliasing;
   `projectEdits` tests read the planned zoom instead of a fixed 2.5; default
   background and corner radius expectations follow the new defaults.
+
+## Redesign and move to Windows — 2026-12-23 (Diego: "professional level and insane ui", "move to my laptop")
+
+Version 0.4.0. The redesign was started on the Linux machine and finished on
+Diego's laptop (Windows 11, i7-1355U, Intel Iris Xe, 16 GB, 125 % scaling).
+
+**New**
+- The whole interface, in Preact: start screen with a live picture of what will
+  be recorded, library, editor, settings, export window, app icon.
+- The editor's timeline shows the original recording with its sound. Zooms can be
+  moved, resized, added and deleted; parts can be cut and brought back; the ends
+  can be trimmed. Everything can be undone. The raw recording is not touched.
+- Panels for look (wallpapers, own picture), zoom, pointer, camera, captions, sound.
+- While recording: a small recorder bar (time, level, pause, start over, delete,
+  stop) and a countdown that Escape stops. Both are kept out of the recording.
+- Export: 720p to 4K at 30 or 60 fps, live picture, drag the file out.
+
+**Windows development works.** `npm install` and `npm test` use FFmpeg from
+`.tools/win`, never one that happens to be installed.
+
+**Mistakes fixed on the way**
+- "Bring back" on a pause joined with a hand-made cut restored only one of them;
+  cutting next to a restored pause cut the whole pause again.
+- Closing the app while the hidden video window was starting caused an error.
+- The camera's shadow ignored the shadow setting; the last word of a sentence
+  could stand alone as a caption; the recorder bar could miss its first message.
+
+**Checked on Windows, with made-up recordings and a fake microphone and camera**
+- 254/254 tests, typecheck, build.
+- The app driven by scripted clicks: start screen, settings, editing, all panels,
+  vertical, scripted captions, export, cancel. Playback at 60 fps; a 14 s video
+  took 11-18 s to export at 1080p60, wide or vertical.
+- `dist/win-unpacked/PunchIn.exe`: starts, loads the window and mouse modules and
+  exports with the FFmpeg inside the package.
+
+**Not checked:** any real recording on Windows (screen, microphone, camera,
+pointer left out, global mouse, crash recovery) because it would show Diego's own
+screen and needs their yes; captions with real speech; own pictures as background;
+dragging the file out. See TRY-ON-WINDOWS.md.
+
+**Known limits:** a vertical video that follows the pointer can cut off text at
+the sides of wide forms. The app is not signed.
+
+**Seen once, not explained:** in one of two starts of the package, Windows refused
+Chromium the picture of a screen for the start page ("Duplication failed" in the
+log). The app went on working. Recording uses FFmpeg, not this.
+
+**Tests that changed, not only grew**
+- The stand-in for the speech program is started through Node, because Windows
+  cannot run a `#!` script. Same assertions.
+- The webcam export test uses a plain gray background: the new default wallpaper
+  contains the red it looks for. Same assertions.
+- The default backdrop is expected to be the wallpaper instead of the gradient.
+- "Brings back a silence or a manual cut" passes a range instead of a moment.

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -137,8 +137,7 @@ describe('createWhisperCppTranscriber', () => {
     try {
       // stands in for whisper-cli: checks its input like the real one and answers in its format
       const cli = join(dir, 'fake-whisper.mjs')
-      await writeFile(cli, `#!/usr/bin/env node
-import { readFileSync, writeFileSync } from 'node:fs'
+      await writeFile(cli, `import { readFileSync, writeFileSync } from 'node:fs'
 const arg = (n) => process.argv[process.argv.indexOf(n) + 1]
 const wav = readFileSync(arg('-f'))
 if (wav.readUInt32LE(24) !== 16000 || wav.readUInt16LE(22) !== 1) process.exit(3)
@@ -146,14 +145,13 @@ if (readFileSync(arg('-m'), 'utf8') !== 'model' || arg('-l') !== 'auto' || arg('
 console.error('whisper_print_progress_callback: progress =  50%')
 writeFileSync(arg('-of') + '.json', JSON.stringify({ transcription: [{ text: ' hola', offsets: { from: 100, to: 400 } }] }))
 `)
-      await chmod(cli, 0o755)
       const rec = join(dir, 'grabación')
       await mkdir(rec)
       await writeFile(join(dir, 'model.bin'), 'model')
       const ffmpeg = resolveFfmpegPath()
       execFileSync(ffmpeg, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=d=1:r=48000', '-ac', '2', join(rec, 'mic.wav')])
       const seen: number[] = []
-      const words = await createWhisperCppTranscriber({ ffmpeg, cliPath: cli, modelPath: join(dir, 'model.bin') }).transcribe({
+      const words = await createWhisperCppTranscriber({ ffmpeg, cliPath: process.execPath, cliArgs: [cli], modelPath: join(dir, 'model.bin') }).transcribe({
         audioPath: join(rec, 'mic.wav'), durationSec: 1, workDir: rec, onProgress: (f) => seen.push(f)
       })
       expect(words).toEqual([{ text: 'hola', startSec: 0.1, endSec: 0.4 }])

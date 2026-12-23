@@ -1,0 +1,234 @@
+import { computed, signal } from '@preact/signals'
+import type { CaptureSource } from '../shared/capture/capture'
+import type { AppSettings, ExportOptions, ExportResult, LibraryItem, PunchinApi, RecordingInfo } from '../shared/ipc'
+import { initialUiState, reduceUi, type UiAction } from '../shared/recorder/uiState'
+import { EditorSession } from './editorSession'
+
+declare global {
+  interface Window {
+    punchin: PunchinApi
+  }
+}
+
+/** State of the whole window. Components read the signals; only the functions below change them. */
+export const api = window.punchin
+
+export const recorder = signal(initialUiState())
+export const settings = signal<AppSettings | null>(null)
+export const sources = signal<CaptureSource[] | null>(null)
+export const mics = signal<MediaDeviceInfo[]>([])
+export const webcams = signal<MediaDeviceInfo[]>([])
+export const library = signal<LibraryItem[] | null>(null)
+export const recoverable = signal<RecordingInfo[]>([])
+export const editor = signal<EditorSession | null>(null)
+/** recording whose editor is being opened */
+export const opening = signal<string | null>(null)
+export const windowActive = signal(document.visibilityState === 'visible')
+
+export const source = computed(
+  () => sources.value?.find((s) => s.id === recorder.value.sourceId) ?? sources.value?.[0] ?? null
+)
+
+// ---------- messages ----------
+
+export interface Toast {
+  id: number
+  kind: 'info' | 'error'
+  text: string
+  action?: { label: string; run(): void }
+}
+export const toasts = signal<Toast[]>([])
+let toastId = 0
+export const dropToast = (id: number): void => {
+  toasts.value = toasts.value.filter((t) => t.id !== id)
+}
+export function toast(kind: Toast['kind'], text: string, action?: Toast['action']): void {
+  const id = ++toastId
+  toasts.value = [...toasts.value.filter((t) => t.text !== text).slice(-2), { id, kind, text, ...(action ? { action } : {}) }]
+  setTimeout(() => dropToast(id), kind === 'error' ? 12000 : 5000)
+}
+
+/** Electron wraps errors from the main process in its own text; show only ours. */
+export const messageOf = (err: unknown): string =>
+  (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, '')
+export const failed = (what: string) => (err: unknown): void => toast('error', `${what} ${messageOf(err)}`)
+
+// ---------- names ----------
+
+/** "Wed 23 Dec, 16:11" says more than a folder name */
+export const dateOf = (createdAt: string): string =>
+  new Date(createdAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+// ---------- library ----------
+
+export async function refreshLibrary(): Promise<void> {
+  try {
+    const [all, broken] = await Promise.all([api.listRecordings(), api.listRecoverable()])
+    library.value = all
+    recoverable.value = broken
+  } catch (e) {
+    library.value ??= []
+    failed('Could not read your recordings.')(e)
+  }
+}
+
+export async function openEditor(dir: string): Promise<void> {
+  if (opening.value) return
+  opening.value = dir
+  try {
+    const load = await api.loadRecording(dir)
+    editor.value = new EditorSession(dir, load)
+  } catch (e) {
+    failed('Could not open this recording.')(e)
+  } finally {
+    opening.value = null
+  }
+}
+
+export async function closeEditor(): Promise<void> {
+  const session = editor.value
+  if (!session) return
+  await session.leave()
+  editor.value = null
+  await refreshLibrary()
+}
+
+// ---------- recording ----------
+
+const dispatch = (action: UiAction): void => {
+  recorder.value = reduceUi(recorder.value, action)
+}
+
+export async function refreshSources(): Promise<void> {
+  const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
+  // "default" and "communications" are aliases of devices that are listed anyway
+  const real = devices.filter((d) => d.deviceId && !['default', 'communications'].includes(d.deviceId))
+  mics.value = real.filter((d) => d.kind === 'audioinput')
+  webcams.value = real.filter((d) => d.kind === 'videoinput')
+  try {
+    sources.value = await api.listSources()
+    // one press on record should be enough, so something is always chosen
+    if (source.value && source.value.id !== recorder.value.sourceId) dispatch({ type: 'selectSource', id: source.value.id })
+  } catch (e) {
+    sources.value ??= []
+    failed('Could not list your screens.')(e)
+  }
+}
+
+export const remember = (change: Partial<AppSettings>): void => {
+  void api.saveSettings(change).then((s) => (settings.value = s), failed('Could not save this setting.'))
+}
+export const chooseSource = (id: string): void => {
+  dispatch({ type: 'selectSource', id })
+  remember({ sourceId: id })
+}
+export const toggleInput = (field: 'mic' | 'systemAudio' | 'webcam'): void => {
+  dispatch({ type: 'toggle', field })
+  remember({ [field]: recorder.value[field] })
+}
+export const chooseDevice = (field: 'mic' | 'webcam', id: string | null): void => {
+  dispatch({ type: 'device', field, id })
+  if (!recorder.value[field]) dispatch({ type: 'toggle', field })
+  remember({ [field]: true, [`${field}Id`]: id })
+}
+
+/** the devices a recording would use; one that was unplugged falls back to the default */
+export const micId = computed(() => mics.value.find((d) => d.deviceId === recorder.value.micId)?.deviceId ?? null)
+export const webcamId = computed(() => webcams.value.find((d) => d.deviceId === recorder.value.webcamId)?.deviceId ?? null)
+
+export async function startRecording(): Promise<void> {
+  const from = source.value
+  if (!from || recorder.value.phase === 'countdown' || recorder.value.phase === 'recording') return
+  const { thumbnail: _t, icon: _i, ...plain } = from
+  const { mic, systemAudio, webcam } = recorder.value
+  try {
+    await api.startRecording({
+      source: plain, mic, systemAudio, webcam,
+      ...(micId.value ? { micId: micId.value } : {}),
+      ...(webcamId.value ? { webcamId: webcamId.value } : {})
+    })
+  } catch (e) {
+    failed('The recording did not start.')(e)
+  }
+}
+
+function onRecorder(action: UiAction): void {
+  dispatch(action)
+  if (action.type === 'started') recordingSince.value = Date.now()
+  if (action.type === 'stopped') void openEditor(action.dir) // straight to the result: that is the point of the app
+  if (action.type === 'fail') {
+    toast('error', action.message)
+    dispatch({ type: 'reset' })
+    void refreshLibrary()
+  }
+}
+export const recordingSince = signal(0)
+
+// ---------- export ----------
+
+export interface ExportState {
+  dir: string
+  title: string
+  status: 'working' | 'done' | 'error'
+  done: number
+  total: number
+  startedAt: number
+  result?: ExportResult
+  error?: string
+}
+export const exporting = signal<ExportState | null>(null)
+/** picture of the frame being exported */
+export const exportPicture = signal<string | null>(null)
+export const exportOpen = signal(false)
+
+const showPicture = (jpeg: Uint8Array | undefined): void => {
+  const old = exportPicture.value
+  exportPicture.value = jpeg ? URL.createObjectURL(new Blob([jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })) : null
+  // the image element may still be reading it
+  if (old) setTimeout(() => URL.revokeObjectURL(old), 2000)
+}
+
+export async function startExport(session: EditorSession, options: ExportOptions): Promise<void> {
+  if (exporting.value?.status === 'working') return
+  const { dir } = session
+  session.player.value?.pause() // leave the computer's power to the export
+  await session.flush()
+  const base = { dir, title: session.title.value, done: 0, total: 0, startedAt: Date.now() }
+  exporting.value = { ...base, status: 'working' }
+  showPicture(undefined)
+  try {
+    const result = await api.exportVideo(dir, options)
+    exporting.value = { ...base, status: 'done', result }
+    if (!exportOpen.value) toast('info', `“${base.title}” is ready.`, { label: 'Show in folder', run: () => void api.revealInFolder(result.outPath) })
+  } catch (e) {
+    const error = messageOf(e)
+    exporting.value = /cancel/i.test(error) ? null : { ...base, status: 'error', error }
+    if (exporting.value && !exportOpen.value) toast('error', `The export did not work. ${error}`)
+  }
+}
+
+// ---------- start ----------
+
+export async function boot(): Promise<void> {
+  api.onRecorder(onRecorder)
+  api.onExportProgress((p) => {
+    const now = exporting.value
+    if (now?.status !== 'working' || now.dir !== p.dir) return
+    exporting.value = { ...now, done: p.done, total: p.total }
+    if (p.picture) showPicture(p.picture)
+  })
+  api.onCaptionProgress((p) => {
+    if (editor.value?.captioning.value) editor.value.captioning.value = p
+  })
+  document.addEventListener('visibilitychange', () => (windowActive.value = document.visibilityState === 'visible'))
+  navigator.mediaDevices.addEventListener('devicechange', () => void refreshSources())
+  try {
+    const s = await api.getSettings()
+    settings.value = s
+    const { mic, systemAudio, webcam } = s
+    recorder.value = { ...recorder.value, mic, systemAudio, webcam, micId: s.micId, webcamId: s.webcamId, sourceId: s.sourceId }
+  } catch (e) {
+    failed('Could not read the settings.')(e)
+  }
+  await Promise.all([refreshSources(), refreshLibrary()])
+}

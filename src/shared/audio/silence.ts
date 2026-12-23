@@ -146,7 +146,8 @@ export function makeTimelineMap(cuts: CutRange[], durationSec: number): Timeline
   const toNew = (tOld: number): number => {
     let acc = 0
     for (const k of kept) {
-      if (tOld >= k.start && tOld <= k.end) return acc + (tOld - k.start)
+      if (tOld < k.start) return acc // inside a cut: where the two sides meet
+      if (tOld <= k.end) return acc + (tOld - k.start)
       acc += k.end - k.start
     }
     return durationNew

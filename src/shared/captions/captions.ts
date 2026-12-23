@@ -58,9 +58,16 @@ export function groupWordsIntoSegments(
     .sort((a, b) => a.startSec - b.startSec)
 
   const segments: CaptionSegment[] = []
+  const groups: Array<{ words: CaptionWord[]; continues: boolean }> = []
   let current: CaptionWord[] = []
-  const flush = (): void => {
-    if (current.length === 0) return
+  /** the next group goes on with the same sentence, only the room ran out */
+  let continues = false
+  const flush = (full = false): void => {
+    if (current.length > 0) groups.push({ words: current, continues })
+    continues = full
+    current = []
+  }
+  const addSegment = (current: CaptionWord[]): void => {
     const first = current[0]!
     const last = current[current.length - 1]!
     const startSec = clamp(first.startSec - opts.leadSec, 0, durationSec)
@@ -75,7 +82,6 @@ export function groupWordsIntoSegments(
       text: current.map((w) => w.text).join(' '),
       words: current.map((w) => ({ ...w }))
     })
-    current = []
   }
 
   for (const w of sorted) {
@@ -88,11 +94,18 @@ export function groupWordsIntoSegments(
       const gap = w.startSec - prev.endSec > opts.gapSec
       // a new sentence starts a new caption, unless the last one was a single word ("OK.")
       const sentence = current.length > 1 && /[.?!…]["'”»)]*$/.test(prev.text)
-      if (sentence || wouldExceedWords || wouldExceedChars || wouldExceedTime || gap) flush()
+      if (sentence || gap) flush()
+      else if (wouldExceedWords || wouldExceedChars || wouldExceedTime) flush(true)
     }
     current.push(w)
   }
   flush()
+  // the last word of a sentence does not stand alone
+  groups.forEach((g, i) => {
+    const before = groups[i - 1]?.words
+    if (g.continues && g.words.length === 1 && before && before.length >= 3) g.words.unshift(before.pop()!)
+  })
+  for (const g of groups) addSegment(g.words)
   // one caption at a time, on screen and in subtitle players
   segments.forEach((seg, i) => {
     const next = segments[i + 1]
@@ -236,6 +249,7 @@ export function applyTranscription(project: ProjectFile, words: CaptionWord[], d
   return {
     ...project,
     captions: {
+      ...project.captions,
       enabled: true,
       segments: groupWordsIntoSegments(words, durationSec)
     }

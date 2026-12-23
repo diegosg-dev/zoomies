@@ -52,10 +52,12 @@ function finished(proc: ChildProcess, what: string): Promise<void> {
 export async function finishExport(o: FinishOptions): Promise<{ srtPath: string | null }> {
   const { meta } = o
   const duration = meta.manifest.durationSec
-  const audio = [meta.manifest.files.micAudio, meta.manifest.files.systemAudio]
-    .filter((f): f is string => !!f)
-    .map((f) => join(o.recordingDir, f))
-    .filter((p) => existsSync(p))
+  const { files } = meta.manifest
+  const tracks = [
+    { file: files.micAudio, gain: meta.project.audio?.mic ?? 1 },
+    { file: files.systemAudio, gain: meta.project.audio?.system ?? 1 }
+  ].flatMap(({ file, gain }) => (file && existsSync(join(o.recordingDir, file)) ? [{ path: join(o.recordingDir, file), gain }] : []))
+  const audio = tracks.map((t) => t.path)
   const partial = `${o.outPath}.partial.mp4`
   const length = (o.timeline ? o.timeline.durationNew : duration).toFixed(3)
   const base = ['-y', '-hide_banner', '-loglevel', 'error', '-i', o.videoPath]
@@ -68,7 +70,7 @@ export async function finishExport(o: FinishOptions): Promise<{ srtPath: string 
       const mixer = spawn(
         o.ffmpeg,
         ['-hide_banner', '-loglevel', 'error', ...audio.flatMap((p) => ['-i', p]),
-          '-filter_complex', audioMixGraph(audio.length, duration), '-map', '[aout]', '-f', 's16le', 'pipe:1'],
+          '-filter_complex', audioMixGraph(audio.length, duration, tracks.map((t) => t.gain)), '-map', '[aout]', '-f', 's16le', 'pipe:1'],
         { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
       )
       const muxer = spawn(

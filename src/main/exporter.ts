@@ -1,26 +1,37 @@
 import { existsSync } from 'node:fs'
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { CutRange } from '../shared/audio/silence'
-import type { RecordingMedia } from '../shared/ipc'
+import { CUT_GRID_FPS, effectiveTimeline } from '../shared/edit/cuts'
+import type { ExportOptions, ExportResult, RecordingMedia } from '../shared/ipc'
 import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
+import type { VideoAspect } from '../shared/recording/types'
 import { finishExport, planCuts } from '../shared/render/finish'
-import { appOutputSize } from '../shared/render/scenePlan'
-import type { EngineClient } from './engineClient'
+import { videoSizes } from '../shared/render/scenePlan'
+import type { EngineClient, RenderProgress } from './engineClient'
 
-/** Cuts snap to this grid, which is a whole number of frames at 30 and 60 fps. */
-const CUT_GRID_FPS = 30
-
+/** The silences of a recording, whether or not they are being cut. */
 export const cutsOf = async (ffmpeg: string, dir: string, meta: RecordingMeta): Promise<CutRange[]> =>
   (await planCuts(ffmpeg, dir, meta, CUT_GRID_FPS))?.cuts ?? []
 
+const SHAPE_NAMES: Record<VideoAspect, string> = { '16:9': '', '9:16': ' vertical', '1:1': ' square', '4:5': ' portrait' }
+
+/** Leave out what Windows does not allow in file names. */
+export const safeFileName = (title: string): string => {
+  const name = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').slice(0, 100).replace(/^[ .]+|[ .]+$/g, '')
+  return /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name) ? `${name} video` : name
+}
+
 /** A readable file name that does not overwrite an earlier export. */
-export function exportPath(folder: string, createdAt: string, vertical: boolean, taken = existsSync): string {
-  const d = new Date(createdAt)
+export function exportPath(
+  folder: string,
+  of: { createdAt: string; title?: string; aspect?: VideoAspect },
+  taken = existsSync
+): string {
+  const d = new Date(of.createdAt)
   const p = (n: number): string => String(n).padStart(2, '0')
-  const name =
-    `PunchIn ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}` +
-    (vertical ? ' vertical' : '')
+  const when = `PunchIn ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`
+  const name = (safeFileName(of.title ?? '') || when) + SHAPE_NAMES[of.aspect ?? '16:9']
   for (let i = 1; ; i++) {
     const path = join(folder, `${name}${i > 1 ? ` (${i})` : ''}.mp4`)
     if (!taken(path)) return path
@@ -33,22 +44,24 @@ export interface ExportJob {
   dir: string
   folder: string
   media: RecordingMedia
-  onProgress: (done: number, total: number) => void
+  options: ExportOptions
+  onProgress: RenderProgress
 }
 
-/** Make the finished video of a recording, exactly as its review screen shows it. */
-export async function exportVideo(job: ExportJob): Promise<{ outPath: string; srtPath: string | null }> {
+/** Make the finished video of a recording, exactly as its editor shows it. */
+export async function exportVideo(job: ExportJob): Promise<ExportResult> {
   const meta = await readRecordingMeta(job.dir)
-  const aspect = meta.project.aspect ?? '16:9'
-  const timeline = meta.project.cutSilences === false ? null : await planCuts(job.ffmpeg, job.dir, meta, CUT_GRID_FPS)
-  const fps = (meta.manifest.fps ?? 30) >= 50 ? 60 : 30
+  const { project, manifest } = meta
+  const aspect = project.aspect ?? '16:9'
+  const timeline = effectiveTimeline(await cutsOf(job.ffmpeg, job.dir, meta), project, manifest.durationSec)
+  const sizes = videoSizes(manifest.screen, aspect)
+  const { width, height } = sizes.find((s) => s.short === job.options.size) ?? sizes.find((s) => s.short === 1080)!
+  const fps = job.options.fps === 60 ? 60 : 30
   await mkdir(job.folder, { recursive: true })
-  const outPath = exportPath(job.folder, meta.manifest.createdAt, aspect === '9:16')
+  const outPath = exportPath(job.folder, { createdAt: manifest.createdAt, title: project.title, aspect })
   // next to the recording, so an interrupted export leaves nothing among the user's videos
   const picture = join(job.dir, 'export.tmp.mp4')
-  const request = {
-    meta, media: job.media, cuts: timeline?.cuts ?? [], out: appOutputSize(meta.manifest.screen, aspect), fps, aspect
-  }
+  const request = { meta, media: job.media, cuts: timeline?.cuts ?? [], out: { width, height }, fps, aspect }
   try {
     try {
       await job.engine.render(picture, { ...request, software: false }, job.onProgress)
@@ -60,9 +73,9 @@ export async function exportVideo(job: ExportJob): Promise<{ outPath: string; sr
     }
     const { srtPath } = await finishExport({
       ffmpeg: job.ffmpeg, recordingDir: job.dir, meta, videoPath: picture, outPath, timeline,
-      captions: meta.project.captions?.enabled ?? false
+      captions: project.captions?.enabled ?? false
     })
-    return { outPath, srtPath }
+    return { outPath, srtPath, bytes: (await stat(outPath)).size }
   } finally {
     await rm(picture, { force: true })
   }

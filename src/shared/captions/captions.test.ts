@@ -208,3 +208,14 @@ describe('applyTranscription', () => {
     expect(next.zooms).toBe(project.zooms)
   })
 })
+
+describe('ends of sentences', () => {
+  it('does not leave the last word of a sentence alone', () => {
+    const words = 'I will show you how to add products'.split(' ').slice(0, 7).map((text, i) => ({ text, startSec: i * 0.3, endSec: i * 0.3 + 0.25 }))
+    expect(groupWordsIntoSegments(words, 10).map((s) => s.text)).toEqual(['I will show you how', 'to add'])
+  })
+  it('leaves a word alone that was said alone', () => {
+    const words = [...'one two three four'.split(' ').map((text, i) => ({ text, startSec: i * 0.3, endSec: i * 0.3 + 0.25 })), { text: 'Done', startSec: 5, endSec: 5.3 }]
+    expect(groupWordsIntoSegments(words, 10).map((s) => s.text)).toEqual(['one two three four', 'Done'])
+  })
+})

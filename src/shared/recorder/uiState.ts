@@ -33,7 +33,7 @@ export type UiAction =
   | { type: 'selectSource'; id: string }
   | { type: 'toggle'; field: 'mic' | 'systemAudio' | 'webcam' }
   | { type: 'device'; field: 'mic' | 'webcam'; id: string | null }
-  | { type: 'begin' }
+  | { type: 'begin'; from?: number }
   | { type: 'tick' }
   | { type: 'started'; dir: string }
   | { type: 'stopRequested' }
@@ -52,7 +52,9 @@ export function reduceUi(state: RecordUiState, action: UiAction): RecordUiState 
       return { ...state, [action.field === 'mic' ? 'micId' : 'webcamId']: action.id }
     case 'begin':
       if (state.phase !== 'pick' || !state.sourceId) return state
-      return { ...state, phase: 'countdown', countdown: 3, error: null }
+      return action.from === 0
+        ? { ...state, phase: 'recording', countdown: 0, error: null }
+        : { ...state, phase: 'countdown', countdown: action.from ?? 3, error: null }
     case 'tick':
       if (state.phase !== 'countdown') return state
       return state.countdown > 1

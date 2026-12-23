@@ -46,5 +46,8 @@ export type EngineSink = { track: TrackName } | { position: number }
 export interface EngineBridge {
   onCall(handler: (method: keyof EngineMethods, arg: unknown) => Promise<unknown>): void
   write(sink: EngineSink, data: Uint8Array): Promise<void>
-  progress(done: number, total: number): void
+  /** `picture`: small JPEG of the frame being made */
+  progress(done: number, total: number, picture?: Uint8Array): void
+  /** loudness of the microphone, 0..1 */
+  level(value: number): void
 }

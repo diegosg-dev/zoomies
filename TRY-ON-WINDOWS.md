@@ -1,36 +1,38 @@
 # Try on Windows
 
-**Recording on Windows has never been tried.** The app records, plays back and
-exports real screens on the Linux development machine. The Windows part
-(FFmpeg's `gfxcapture`, window positions through `user32.dll`) is written and
-its command lines are tested, but no Windows computer was available. This list
-is what to check, most important first.
+**A real recording on Windows has still never been made.** Everything around it
+has now run on Diego's laptop (Windows 11, Intel Iris Xe): see "Already tried"
+at the end. A test recording shows the real screen, microphone and camera, so it
+waits for Diego. This list is what to check, most important first.
 
-Unpack `PunchIn-0.3.0-win.zip`, start `PunchIn.exe`. Windows may warn about an
-unknown publisher, because the app is not signed: "More info", "Run anyway".
+Start `dist\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.4.0-win.zip` and
+start `PunchIn.exe`. Windows may warn about an unknown publisher, because the
+app is not signed: "More info", "Run anyway".
 
 ## 1. The first recording (5 minutes)
 
-1. The start screen shows a picture of each screen and window. Pick the screen,
-   leave microphone on, press the red button, and after 3-2-1 click a few
-   things, type somewhere, talk, stay silent for a few seconds.
-   *Expected:* PunchIn gets out of the way by itself.
-2. Press Ctrl+Shift+X.
-   *Expected:* the finished result opens after a few seconds: it zooms in where
-   you clicked, silences are gone, the pointer is big and smooth.
+1. The start screen shows a picture of what will be recorded. Choose the screen
+   at the left of the bar below it, leave the microphone on and press **Record**.
+   *Expected:* PunchIn gets out of the way, 3-2-1 appears (Escape gives up), and
+   then a small recorder bar with the time.
+2. Click a few things, type somewhere, talk, stay silent for a few seconds. Try
+   pause and continue in the recorder bar. Then press Ctrl+Shift+X.
+   *Expected:* the editor opens after a few seconds: the video zooms in where you
+   clicked, pauses are cut out, the pointer is big and smooth.
 3. Look for these mistakes, which are the likely ones:
    - **two pointers** (a small one and the big one): the capture did not leave
      the real pointer out
-   - the zoom goes to the **wrong place**: screen scaling (125 %, 150 %) is
-     converted wrongly
-   - zooms, clicks or voice come **too early or too late**
-   - PunchIn itself is visible in the recording
+   - the zoom goes to the **wrong place**: screen scaling is converted wrongly
+     (this laptop uses 125 %)
+   - zooms, clicks or voice come **too early or too late**, especially after a
+     pause
+   - PunchIn, its countdown or its recorder bar is visible in the recording
    - a yellow frame around the screen while recording is normal on Windows 10
-4. Press **Export MP4**, then **Show file**.
-   *Expected:* the video in `Videos\PunchIn` looks like the preview. Note how
-   long a one-minute recording takes to export.
+4. Press **Export**, choose a size, and drag the finished file somewhere or show
+   it in its folder.
+   *Expected:* the video in `Videos\PunchIn` looks like the preview.
 
-If recording does not start, the red message says why; please copy it.
+If recording does not start, the message says why; please copy it.
 
 ## 2. Other things to record
 
@@ -38,23 +40,36 @@ If recording does not start, the red message says why; please copy it.
   Close it while recording: the recording should end by itself and be usable.
 - A second monitor, best with a different scaling than the first.
 - Computer sound (play a video) together with the microphone.
-- Webcam: a small picture in the corner that gets out of the way of zooms.
+- Camera: a small picture in the corner that gets out of the way of zooms.
   Lips and voice should match.
 - A game or a video in full screen, at 60 frames per second.
+- Start again and delete, both in the recorder bar.
 
-## 3. Review and export
+## 3. Editing and export
 
-- Vertical (Shorts), cut silences on/off, switch off or change a zoom, another
-  background. The export must match the preview every time.
-- **Captions**: the first time it downloads a speech model (190 MB) after you
-  press the button; later it works offline. *This has only been tested with a
-  stand-in for the speech program, never with real speech.* If it says that the
-  "Visual C++ Redistributable" is needed, install it from the link shown.
-- Cancel an export: nothing is left in the Videos folder.
+- **Captions with real speech**: the first time it downloads a speech model
+  (190 MB) after you press the button; later it works offline. *Only tested with
+  a stand-in for the speech program.* If it says that the "Visual C++
+  Redistributable" is needed, install it from the link shown.
+- Your own picture as background.
+- Dragging the finished file from the export window into a folder or browser.
 
 ## 4. When things go wrong
 
 - End PunchIn in the Task Manager while recording, start it again.
-  *Expected:* the recording is offered under "Recover", and works.
+  *Expected:* the recording is offered for recovery, and works.
 - Check in the Task Manager that no `ffmpeg.exe` keeps running after that.
 - Unplug the microphone and record: there should be a clear message.
+
+## Already tried on Windows
+
+On 2026-12-23, with made-up recordings and a fake microphone and camera:
+
+- All tests, and the Windows package starting (details in PROGRESS.md).
+- Start screen, settings, editor: playing, moving, resizing, adding, deleting
+  zooms, cutting, undo, all panels, vertical, captions from a scripted transcript.
+- Export wide and vertical with sound, webcam and subtitles; cancelling leaves
+  nothing behind.
+- How the countdown and the recorder bar look, but not over a real recording.
+- The calls that find screens and windows (125 % scaling), and that the mouse
+  module loads. It was not started. `whisper-cli.exe` starts and prints its help.

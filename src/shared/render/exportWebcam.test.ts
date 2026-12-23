@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -8,6 +8,7 @@ import { resolveFfmpegPath } from '../ffmpeg'
 import { generateTestRecording } from '../generator/generate'
 import { autoZoomSegments } from '../planner/projectEdits'
 import { RECORDING_FILES, readRecordingMeta } from '../recording/io'
+import { defaultProjectFile } from '../recording/types'
 import { exportRecording } from './export'
 
 const execFileAsync = promisify(execFile)
@@ -46,6 +47,10 @@ describe('exportRecording webcam bubble (integration, real ffmpeg)', () => {
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
       join(recDir, RECORDING_FILES.webcam)
     ])
+
+    // a gray background too: the default wallpaper has red in it
+    const project = { ...defaultProjectFile(), background: { ...defaultProjectFile().background, backdrop: 'solid', color: '#808080' } }
+    await writeFile(join(recDir, RECORDING_FILES.project), JSON.stringify(project))
 
     const meta = await readRecordingMeta(recDir)
     const zooms = autoZoomSegments(meta)

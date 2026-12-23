@@ -1,0 +1,93 @@
+import { useState } from 'preact/hooks'
+import { Editor } from './editor'
+import { ExportDialog } from './exportDialog'
+import { Library } from './library'
+import { SettingsDialog } from './settingsDialog'
+import { closeEditor, editor, exporting, exportOpen, recorder } from './store'
+import { RecordingNow, Studio } from './studio'
+import { Icon, IconButton, Mark, Toasts } from './ui'
+
+/** Editable name of the open recording. */
+function Title() {
+  const session = editor.value!
+  const [draft, setDraft] = useState<string | null>(null)
+  const save = (): void => {
+    if (draft !== null && draft.trim() !== session.title.value) session.edit((p) => ({ ...p, title: draft }))
+    setDraft(null)
+  }
+  return (
+    <input
+      class="title-input" aria-label="Name of this recording" spellcheck={false} maxLength={120}
+      value={draft ?? session.title.value}
+      style={{ width: `${Math.max(8, (draft ?? session.title.value).length + 2)}ch` }}
+      onFocus={(e) => { setDraft(session.title.value); e.currentTarget.select() }}
+      onInput={(e) => setDraft(e.currentTarget.value)}
+      onBlur={save}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur()
+        if (e.key === 'Escape') { setDraft(null); e.stopPropagation() }
+      }}
+    />
+  )
+}
+
+/** An export that goes on while its dialog is closed. */
+function ExportChip() {
+  const x = exporting.value
+  if (x?.status !== 'working' || exportOpen.value) return null
+  const part = x.total > 0 ? x.done / x.total : 0
+  return (
+    <button type="button" class="export-chip" onClick={() => (exportOpen.value = true)}>
+      <i style={{ '--part': part }} />
+      Exporting {Math.floor(part * 100)}%
+    </button>
+  )
+}
+
+export function App() {
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const session = editor.value
+  const { phase } = recorder.value
+  const busy = phase === 'recording' || phase === 'stopping' || phase === 'countdown'
+  return (
+    <>
+      <header class="titlebar">
+        {session ? (
+          <>
+            <button type="button" class="back" onClick={() => void closeEditor()}>
+              <Icon name="back" size={18} />
+              Recordings
+            </button>
+            <Title />
+            <span class="grow" />
+            <ExportChip />
+            <IconButton icon="undo" label="Undo (Ctrl+Z)" disabled={!session.canUndo.value} onClick={() => session.undo()} />
+            <IconButton icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!session.canRedo.value} onClick={() => session.redo()} />
+            <button type="button" class="button primary" onClick={() => (exportOpen.value = true)}>
+              <Icon name="export" />
+              Export
+            </button>
+          </>
+        ) : (
+          <>
+            <span class="wordmark"><Mark /> PunchIn</span>
+            <span class="grow" />
+            <ExportChip />
+            <IconButton icon="gear" label="Settings" onClick={() => setSettingsOpen(true)} />
+          </>
+        )}
+      </header>
+      {session ? (
+        <Editor key={session.dir} session={session} />
+      ) : (
+        <main class="home">
+          {busy ? <RecordingNow /> : <Studio />}
+          <Library />
+        </main>
+      )}
+      {exportOpen.value && <ExportDialog />}
+      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+      <Toasts />
+    </>
+  )
+}

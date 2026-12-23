@@ -1,3 +1,4 @@
+import { loudness } from '../shared/audio/loudness'
 import type { EngineBridge, StartedTracks, TrackName, TrackRequest } from '../shared/engineApi'
 
 /**
@@ -13,6 +14,25 @@ interface Running {
 }
 
 let running: Running[] = []
+let stopMeter: (() => void) | null = null
+const LEVEL_MS = 80
+
+/** Report how loud the microphone is, so the user sees at once when it is not picking anything up. */
+function meter(bridge: EngineBridge, stream: MediaStream): () => void {
+  const audio = new AudioContext()
+  const analyser = audio.createAnalyser()
+  analyser.fftSize = 1024
+  audio.createMediaStreamSource(stream).connect(analyser)
+  const samples = new Float32Array(analyser.fftSize)
+  const timer = setInterval(() => {
+    analyser.getFloatTimeDomainData(samples)
+    bridge.level(loudness(samples))
+  }, LEVEL_MS)
+  return () => {
+    clearInterval(timer)
+    void audio.close().catch(() => undefined)
+  }
+}
 const CHUNK_MS = 1000
 
 const wallClock = (): number => performance.timeOrigin + performance.now()
@@ -104,6 +124,7 @@ export async function startTracks(bridge: EngineBridge, req: TrackRequest): Prom
       const type = firstSupported(['video/x-matroska;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8'])
       started.webcam = await begin(bridge, 'webcam', open.webcam, type, { videoBitsPerSecond: 8_000_000 })
     }
+    if (open.mic) stopMeter = meter(bridge, open.mic)
     return started
   } catch (e) {
     for (const s of Object.values(open)) s.getTracks().forEach((t) => t.stop())
@@ -113,6 +134,8 @@ export async function startTracks(bridge: EngineBridge, req: TrackRequest): Prom
 }
 
 export async function stopTracks(): Promise<void> {
+  stopMeter?.()
+  stopMeter = null
   const list = running
   running = []
   for (const r of list) if (r.recorder.state !== 'inactive') r.recorder.stop()

@@ -2,27 +2,54 @@ import type { CaptureSettings, CaptureSource } from './capture/capture'
 import type { CutRange } from './audio/silence'
 import type { RecordingMeta } from './recording/io'
 import type { ProjectFile, RecordingManifest } from './recording/types'
+import type { UiAction } from './recorder/uiState'
 
 export interface RecordingInfo {
   dir: string
   manifest: RecordingManifest
 }
 
+/** A recording as the library shows it. */
+export interface LibraryItem extends RecordingInfo {
+  /** name given by the user */
+  title: string | null
+  /** picture for its card; `version` in the address changes with the picture */
+  poster: string | null
+  /** length of the finished video as last seen in the editor */
+  videoSec: number | null
+}
+
+export interface ExportOptions {
+  /** along the short side: 720, 1080, 1440 or 2160 */
+  size: number
+  fps: number
+}
+
 export interface ExportProgress {
   dir: string
   done: number
   total: number
+  /** now and then: a small JPEG of the frame being made */
+  picture?: Uint8Array
+}
+
+export interface ExportResult {
+  outPath: string
+  srtPath: string | null
+  bytes: number
 }
 
 /** Playable media URLs (punchin-media:// scheme) for a recording's files. */
 export interface RecordingMedia {
+  /** address of the folder; add an encoded file name */
+  folder: string
   video: string
   micAudio: string | null
   systemAudio: string | null
   webcam: string | null
 }
 
-/** Everything the review screen needs: metadata plus playable media URLs. */
+/** Everything the editor needs: metadata plus playable media URLs. */
 export interface RecordingLoad {
   meta: RecordingMeta
   media: RecordingMedia
@@ -37,26 +64,83 @@ export interface CaptionProgress {
   fraction: number
 }
 
-/** Typed API exposed by the preload bridge and consumed by the renderer. */
+export const COUNTDOWNS = [0, 3, 5] as const
+
+/** Choices that stay from one start of the app to the next. */
+export interface AppSettings {
+  countdown: (typeof COUNTDOWNS)[number]
+  exportsFolder: string
+  mic: boolean
+  systemAudio: boolean
+  webcam: boolean
+  micId: string | null
+  webcamId: string | null
+  sourceId: string | null
+}
+
+/** What the floating recorder bar shows. */
+export interface HudState {
+  startedAtMs: number
+  /** total length of the pauses so far */
+  pausedMs: number
+  /** set while paused */
+  pausedSinceMs: number | null
+  mic: boolean
+  finishing: boolean
+}
+
+export type HudAction = 'stop' | 'pause' | 'restart' | 'discard'
+
+/** Typed API exposed by the preload bridge to the main window. */
 export interface PunchinApi {
   version: string
+  platform: string
   listSources(): Promise<CaptureSource[]>
-  startRecording(settings: Omit<CaptureSettings, 'outDir'>): Promise<string>
+  /** current picture of a source as JPEG; null when it is gone */
+  sourcePicture(id: string): Promise<Uint8Array | null>
+  /** begins the countdown; everything after that is reported through onRecorder */
+  startRecording(settings: Omit<CaptureSettings, 'outDir'>): Promise<void>
   /** `viaButton`: the user came back to the app to stop, which is cut off the end */
-  stopRecording(viaButton: boolean): Promise<RecordingInfo>
-  listRecordings(): Promise<RecordingInfo[]>
+  stopRecording(viaButton: boolean): Promise<void>
+  onRecorder(cb: (action: UiAction) => void): void
+
+  listRecordings(): Promise<LibraryItem[]>
   listRecoverable(): Promise<RecordingInfo[]>
   /** rebuild a recording that was interrupted by a crash */
   recover(dir: string): Promise<void>
+  rename(dir: string, title: string): Promise<void>
+  /** move a recording to the recycle bin */
+  trash(dir: string): Promise<void>
+  openRecordingFolder(dir: string): Promise<void>
+  savePoster(dir: string, jpeg: Uint8Array, videoSec: number): Promise<void>
+
   loadRecording(dir: string): Promise<RecordingLoad>
   saveProject(dir: string, project: ProjectFile): Promise<ProjectFile>
+  /** let the user choose a background picture; returns its file name in the recording folder */
+  pickBackground(dir: string): Promise<string | null>
   /** transcribe the recording's audio into captions (local engine only) */
   transcribeCaptions(dir: string): Promise<ProjectFile>
-  exportVideo(dir: string): Promise<{ outPath: string; srtPath: string | null }>
+  onCaptionProgress(cb: (p: CaptionProgress) => void): void
+
+  exportVideo(dir: string, options: ExportOptions): Promise<ExportResult>
   cancelExport(): Promise<void>
   revealInFolder(path: string): Promise<void>
-  /** the stop shortcut was pressed, or the recorded window was closed */
-  onStopRequested(cb: () => void): void
-  onCaptionProgress(cb: (p: CaptionProgress) => void): void
+  playFile(path: string): Promise<void>
+  /** hand a finished video to whatever the user drags it onto */
+  dragFile(path: string): void
   onExportProgress(cb: (p: ExportProgress) => void): void
+
+  getSettings(): Promise<AppSettings>
+  saveSettings(change: Partial<AppSettings>): Promise<AppSettings>
+  pickExportsFolder(): Promise<AppSettings>
+}
+
+/** API of the two small windows shown while recording. */
+export interface OverlayApi {
+  onHud(cb: (s: HudState) => void): void
+  onLevel(cb: (value: number) => void): void
+  onCount(cb: (n: number) => void): void
+  act(action: HudAction): void
+  /** the pointer came onto or left the bar */
+  hover(inside: boolean): void
 }

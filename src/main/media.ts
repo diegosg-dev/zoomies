@@ -1,7 +1,7 @@
 import { protocol } from 'electron'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { extname, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { parseRange } from '../shared/httpRange'
 
@@ -11,9 +11,14 @@ import { parseRange } from '../shared/httpRange'
  * and has to read long ones from the start.
  */
 const SCHEME = 'punchin-media'
-const TYPES: Record<string, string> = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.wav': 'audio/wav' }
+const TYPES: Record<string, string> = {
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.wav': 'audio/wav',
+  '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp'
+}
 
 export const mediaUrlFor = (absPath: string): string => `${SCHEME}://media/${encodeURIComponent(absPath)}`
+/** Address of a folder; add an encoded file name to get the file. */
+export const mediaFolderUrl = (absDir: string): string => mediaUrlFor(absDir + sep)
 
 /** Must be called before the app is ready. */
 export function registerMediaScheme(): void {

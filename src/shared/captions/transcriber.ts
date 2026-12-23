@@ -142,6 +142,8 @@ export interface WhisperCppOptions {
   ffmpeg: string
   /** path to the whisper-cli program */
   cliPath: string
+  /** arguments before ours, for a program that is started through another one */
+  cliArgs?: string[]
   /** path to the speech model file */
   modelPath: string
   /** e.g. 'es'; found out from the audio when absent */
@@ -195,7 +197,7 @@ export function createWhisperCppTranscriber(opts: WhisperCppOptions): Transcribe
           { windowsHide: true }
         )
         const args = whisperArgs(relative(req.workDir, opts.modelPath), `${base}.wav`, base, opts.language)
-        await runWhisper(opts.cliPath, args, req.workDir, req.onProgress)
+        await runWhisper(opts.cliPath, [...(opts.cliArgs ?? []), ...args], req.workDir, req.onProgress)
         const words = parseWhisperJson(JSON.parse(await readFile(json, 'utf8')) as unknown, req.durationSec)
         if (words.length === 0) throw new Error('no speech was found in this recording')
         return words

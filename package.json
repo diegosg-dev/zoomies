@@ -1,6 +1,6 @@
 {
   "name": "punchin",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "PunchIn - a Windows screen recorder for YouTubers. Press record, use the computer, press stop, get a finished video. No editing required.",
   "main": "out/main/index.js",
@@ -13,13 +13,15 @@
     "test": "vitest run",
     "plan": "vite-node scripts/plan.ts",
     "ffmpeg:setup": "node scripts/ensure-ffmpeg.mjs",
-    "dist:win": "node scripts/fetch-win-tools.mjs && electron-vite build && electron-builder --win --x64"
+    "dist:win": "node scripts/fetch-win-tools.mjs && electron-vite build && electron-builder --win --x64",
+    "icon": "node scripts/make-icon.mjs"
   },
   "build": {
     "appId": "app.punchin.desktop",
     "productName": "PunchIn",
     "files": [
       "out/**/*",
+      "assets/icon.png",
       "package.json",
       "!**/node_modules/@koromix/koffi-{linux,darwin,freebsd,openbsd,android}*/**",
       "!**/node_modules/uiohook-napi/{src,libuiohook,binding.gyp}",
@@ -41,7 +43,8 @@
     "win": {
       "target": [
         "zip"
-      ]
+      ],
+      "icon": "assets/icon.png"
     },
     "npmRebuild": false,
     "asarUnpack": [
@@ -72,13 +75,16 @@
   },
   "license": "MIT",
   "devDependencies": {
+    "@fontsource-variable/mona-sans": "5.3.1",
     "@fontsource/inter": "5.3.2",
     "@napi-rs/canvas": "1.2.1",
+    "@preact/signals": "2.12.0",
     "@types/node": "^26.6.12",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "mediabunny": "1.66.8",
+    "preact": "11.3.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vite-node": "^6.0.0",

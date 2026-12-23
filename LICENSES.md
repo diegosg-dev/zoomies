@@ -11,6 +11,10 @@
 | koffi 3.5.1 | MIT | https://github.com/Koromix/koffi |
 | mediabunny 1.66.8 | MPL-2.0, unmodified | https://github.com/Vanilagy/mediabunny |
 | Inter (font for captions) | OFL-1.1 | https://github.com/rsms/inter |
+| Mona Sans (font of the app) | OFL-1.1 | https://github.com/github/mona-sans |
+| Preact 11.3.0 | MIT | https://github.com/preactjs/preact |
+| @preact/signals 2.12.0 | MIT | https://github.com/preactjs/signals |
+| Lucide (shapes of the icons) | ISC | https://github.com/lucide-icons/lucide |
 
 FFmpeg and whisper.cpp are separate programs that PunchIn starts; they are not
 linked into it. Whoever hands the app to others must also offer the source code
@@ -53,6 +57,7 @@ As declared in their package.json.
 | @electron/rebuild@4.2.1 | MIT |
 | @electron/universal@2.0.3 | MIT |
 | @electron/windows-sign@1.2.2 | BSD-2-Clause |
+| @fontsource-variable/mona-sans@5.3.1 | OFL-1.1 |
 | @fontsource/inter@5.3.2 | OFL-1.1 |
 | @isaacs/fs-minipass@4.0.1 | ISC |
 | @jridgewell/gen-mapping@0.3.13 | MIT |
@@ -61,9 +66,11 @@ As declared in their package.json.
 | @jridgewell/sourcemap-codec@1.6.0 | MIT |
 | @jridgewell/trace-mapping@0.3.31 | MIT |
 | @koromix/koffi-linux-x64@3.5.1 | MIT |
+| @koromix/koffi-win32-x64@3.5.1 | MIT |
 | @malept/cross-spawn-promise@2.0.0 | Apache-2.0 |
 | @malept/flatpak-bundler@0.4.0 | MIT |
 | @napi-rs/canvas-linux-x64-gnu@1.2.1 | MIT |
+| @napi-rs/canvas-win32-x64-msvc@1.2.1 | MIT |
 | @napi-rs/canvas@1.2.1 | MIT |
 | @noble/hashes@1.8.0 | MIT |
 | @noble/hashes@1.8.2 | MIT |
@@ -73,8 +80,12 @@ As declared in their package.json.
 | @peculiar/json-schema@1.1.12 | MIT |
 | @peculiar/utils@2.0.3 | MIT |
 | @peculiar/webcrypto@1.7.2 | MIT |
+| @preact/signals-core@1.15.0 | MIT |
+| @preact/signals@2.12.0 | MIT |
 | @rolldown/binding-linux-x64-gnu@1.2.19 | MIT |
 | @rolldown/binding-linux-x64-gnu@1.5.1 | MIT |
+| @rolldown/binding-win32-x64-msvc@1.2.19 | MIT |
+| @rolldown/binding-win32-x64-msvc@1.5.1 | MIT |
 | @rolldown/pluginutils@1.1.2 | MIT |
 | @sindresorhus/is@4.6.0 | MIT |
 | @szmarczak/http-timer@4.0.6 | MIT |
@@ -93,6 +104,7 @@ As declared in their package.json.
 | @types/node@26.6.12 | MIT |
 | @types/responselike@1.0.3 | MIT |
 | @typescript/typescript-linux-x64@7.1.2 | Apache-2.0 |
+| @typescript/typescript-win32-x64@7.1.2 | Apache-2.0 |
 | @vitest/mocker@5.1.2 | MIT |
 | @vitest/spy@5.1.2 | MIT |
 | @xmldom/xmldom@0.8.15 | MIT |
@@ -244,6 +256,7 @@ As declared in their package.json.
 | koffi@3.5.1 | MIT |
 | lazy-val@1.0.5 | MIT |
 | lightningcss-linux-x64-gnu@1.33.0 | MPL-2.0 |
+| lightningcss-win32-x64-msvc@1.33.0 | MPL-2.0 |
 | lightningcss@1.33.0 | MPL-2.0 |
 | lodash@4.18.1 | MIT |
 | lowercase-keys@2.0.0 | MIT |
@@ -268,6 +281,7 @@ As declared in their package.json.
 | mkdirp@0.5.6 | MIT |
 | ms@2.1.3 | MIT |
 | nanoid@3.3.20 | MIT |
+| napi-windows-process-start-time@0.1.0 | MIT |
 | node-abi@4.45.0 | MIT |
 | node-api-version@0.2.1 | MIT |
 | node-gyp-build@4.8.4 | MIT |
@@ -292,6 +306,7 @@ As declared in their package.json.
 | plist@3.1.0 | MIT |
 | postcss@8.5.35 | MIT |
 | postject@1.0.0-alpha.6 | MIT |
+| preact@11.3.0 | MIT |
 | proc-log@6.1.0 | ISC |
 | process-nextick-args@2.0.1 | MIT |
 | progress@2.0.3 | MIT |
@@ -380,4 +395,4 @@ As declared in their package.json.
 | yargs@17.7.3 | MIT |
 | yocto-queue@0.1.0 | MIT |
 
-Total: 354 packages.
+Total: 365 packages.

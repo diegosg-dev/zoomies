@@ -1,18 +1,20 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, shell } from 'electron'
-import { writeFile } from 'node:fs/promises'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, shell } from 'electron'
 import { join, resolve, sep } from 'node:path'
-import type { CaptureSettings } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
-import type { CaptionProgress, RecordingMedia } from '../shared/ipc'
-import { findRecoverableRecordings, listRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
-import { RECORDING_FILES, readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
+import type { CaptionProgress, ExportOptions, RecordingMedia } from '../shared/ipc'
+import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
+import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
 import { captionsDownloadBytes, makeCaptions } from './captions'
-import { createCaptureBackend } from './capture/backend'
+import { createCaptureBackend, displayOf, sourcePicture } from './capture/backend'
 import { captureEncoder } from './capture/screenRecorder'
 import { EngineClient } from './engineClient'
 import { cutsOf, exportVideo } from './exporter'
-import { mediaUrlFor, registerMediaScheme, serveMedia } from './media'
+import { adoptBackground, IMAGE_TYPES, library, makePoster, savePoster, writeProject } from './library'
+import { mediaFolderUrl, mediaUrlFor, registerMediaScheme, serveMedia } from './media'
+import { Countdown, Hud, OWN_WINDOWS } from './overlays'
+import { RecordingController, type RecordingRequest } from './recording'
+import { SettingsStore } from './settings'
 
 // a second copy would fight over the shortcut, the microphone and the recordings folder
 if (!app.requestSingleInstanceLock()) app.exit(0)
@@ -20,7 +22,18 @@ if (!app.requestSingleInstanceLock()) app.exit(0)
 registerMediaScheme()
 
 const recordingsRoot = resolve(process.env.PUNCHIN_RECORDINGS_DIR ?? join(app.getPath('userData'), 'recordings'))
-const exportsRoot = resolve(process.env.PUNCHIN_EXPORTS_DIR ?? join(app.getPath('videos'), 'PunchIn'))
+const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'), {
+  countdown: 3,
+  exportsFolder: resolve(process.env.PUNCHIN_EXPORTS_DIR ?? join(app.getPath('videos'), 'PunchIn')),
+  mic: true,
+  systemAudio: process.platform === 'win32', // offered by Windows only
+  webcam: false,
+  micId: null,
+  webcamId: null,
+  sourceId: null
+})
+/** videos made since the app was started; windows may ask for these and no other files */
+const exported = new Set<string>()
 const STOP_SHORTCUT = 'CommandOrControl+Shift+X'
 
 const isInside = (root: string, abs: string): boolean => abs === root || abs.startsWith(root + sep)
@@ -32,7 +45,8 @@ const insideRecordings = (p: string): string => {
   return abs
 }
 
-const page = (win: BrowserWindow, name: 'renderer' | 'engine'): Promise<void> =>
+type Page = 'renderer' | 'engine' | 'hud' | 'countdown'
+const page = (win: BrowserWindow, name: Page): Promise<void> =>
   process.env.ELECTRON_RENDERER_URL
     ? win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/${name}/index.html`)
     : win.loadFile(join(__dirname, `../renderer/${name}/index.html`))
@@ -42,9 +56,6 @@ let win: BrowserWindow | null = null
 let returnedAt: number | null = null
 
 const engine = new EngineClient((w) => page(w, 'engine'))
-const requestStop = (): void => {
-  if (session.recording) win?.webContents.send('record:stop-requested')
-}
 const session = new RecorderSession({
   recorderFactory: () => backend.createRecorder(),
   recordingsRoot
@@ -54,24 +65,54 @@ const backend = createCaptureBackend({
     return resolveFfmpegPath()
   },
   engine,
-  busyWithApp: () => win?.isFocused() ?? false,
-  onEnded: requestStop
+  busyWithApp: () => (win?.isFocused() ?? false) || hud.hoveredSince !== null,
+  isOwnWindow: (name) => OWN_WINDOWS.includes(name),
+  onEnded: () => void recording.stop()
+})
+const hud = new Hud(page, (action) => recording.act(action))
+engine.onLevel = (value) => hud.level(value)
+const recording = new RecordingController({
+  session,
+  hud,
+  countdown: new Countdown(page),
+  displayOf: (r) => displayOf(r.source),
+  countdownSec: () => settings.get().countdown,
+  onEscape: (cb) => {
+    if (cb) globalShortcut.register('Escape', cb)
+    else globalShortcut.unregister('Escape')
+  },
+  report: (action) => win?.webContents.send('record:event', action),
+  stepAside: () => {
+    returnedAt = null
+    win?.minimize()
+  },
+  comeBack: () => {
+    if (win?.isMinimized()) win.restore()
+    win?.focus()
+  }
 })
 
 const mediaOf = (dir: string, meta: RecordingMeta): RecordingMedia => {
   const url = (f: string | null): string | null => (f ? mediaUrlFor(join(dir, f)) : null)
   const { files } = meta.manifest
-  return { video: url(files.video)!, micAudio: url(files.micAudio), systemAudio: url(files.systemAudio), webcam: url(files.webcam) }
+  return {
+    folder: mediaFolderUrl(dir),
+    video: url(files.video)!, micAudio: url(files.micAudio), systemAudio: url(files.systemAudio), webcam: url(files.webcam)
+  }
 }
 
 const createWindow = (): void => {
   win = new BrowserWindow({
-    width: 1120,
-    height: 860,
-    minWidth: 640,
+    width: 1360,
+    height: 880,
+    minWidth: 980,
     minHeight: 640,
-    backgroundColor: '#0b0d10',
+    backgroundColor: '#100f0e',
     title: 'PunchIn',
+    show: false,
+    // the app draws its own title bar; Windows adds its three buttons to it
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#100f0e', symbolColor: '#b3aca2', height: 47 },
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -79,10 +120,12 @@ const createWindow = (): void => {
       nodeIntegration: false
     }
   })
+  win.setMenu(null)
   // keeps PunchIn itself out of the recording (Windows 10 version 2004 and later)
   win.setContentProtection(true)
   // titles would otherwise follow the page and break leaving PunchIn out of the source list
   win.on('page-title-updated', (e) => e.preventDefault())
+  win.once('ready-to-show', () => win?.show())
   win.on('focus', () => {
     if (session.recording) returnedAt = Date.now()
   })
@@ -102,23 +145,28 @@ app.on('second-instance', () => {
 app.whenReady().then(() => {
   serveMedia(insideRecordings)
 
+  /** a finished video, and nothing else on the computer */
+  const exportedFile = (path: unknown): string => {
+    const abs = resolve(String(path))
+    if (!exported.has(abs)) throw new Error('not a video made by PunchIn')
+    return abs
+  }
+  /** a folder with a readable recording inside the recordings folder */
+  const recordingAt = async (dir: string): Promise<{ dir: string; meta: RecordingMeta }> => {
+    const safe = insideRecordings(dir)
+    return { dir: safe, meta: await readRecordingMeta(safe) }
+  }
+
   ipcMain.handle('sources:list', () => backend.listSources())
-  ipcMain.handle('record:start', async (_e, settings: Omit<CaptureSettings, 'outDir'>) => {
-    returnedAt = null
-    const dir = await session.start(settings)
-    win?.minimize() // out of the way; the shortcut or the taskbar brings it back
-    return dir
+  ipcMain.handle('sources:picture', (_e, id: string) => sourcePicture(id))
+  ipcMain.handle('record:start', (_e, request: RecordingRequest) => void recording.start(request))
+  ipcMain.handle('record:stop', (_e, viaButton: boolean) => void recording.stop(viaButton && returnedAt ? returnedAt : undefined))
+
+  ipcMain.handle('recordings:list', async () => {
+    const all = await library(recordingsRoot)
+    for (const r of all.filter((x) => !x.poster)) await makePoster(resolveFfmpegPath(), r.dir, r.manifest)
+    return all.every((r) => r.poster) ? all : library(recordingsRoot)
   })
-  ipcMain.handle('record:stop', async (_e, viaButton: boolean) => {
-    const dir = session.activeDir
-    // reaching for the stop button is not part of the video
-    const meta = await session.stop(viaButton && returnedAt ? returnedAt : undefined).finally(() => {
-      if (win?.isMinimized()) win.restore()
-      win?.focus()
-    })
-    return { dir, manifest: meta.manifest }
-  })
-  ipcMain.handle('recordings:list', () => listRecordings(recordingsRoot))
   ipcMain.handle('recordings:recoverable', async () => {
     const all = await findRecoverableRecordings(recordingsRoot)
     return all.filter((r) => resolve(r.dir) !== session.activeDir) // the running one has not crashed
@@ -126,58 +174,109 @@ app.whenReady().then(() => {
   ipcMain.handle('recordings:recover', async (_e, dir: string) => {
     await recoverRecording(insideRecordings(dir), resolveFfmpegPath())
   })
-  ipcMain.handle('recording:load', async (_e, dir: string) => {
+  ipcMain.handle('recordings:rename', async (_e, dir: string, title: string) => {
+    const r = await recordingAt(dir)
+    await writeProject(r.dir, sanitizeProject({ ...r.meta.project, title: String(title) }))
+  })
+  ipcMain.handle('recordings:trash', async (_e, dir: string) => {
     const safe = insideRecordings(dir)
-    const meta = await readRecordingMeta(safe)
-    return { meta, media: mediaOf(safe, meta), cuts: await cutsOf(resolveFfmpegPath(), safe, meta), captionsDownloadBytes: captionsDownloadBytes() }
+    if (safe === recordingsRoot || safe === session.activeDir) throw new Error('This recording cannot be deleted right now.')
+    await shell.trashItem(safe)
+  })
+  ipcMain.handle('recordings:folder', (_e, dir: string) => shell.openPath(insideRecordings(dir)))
+  ipcMain.handle('recordings:poster', async (_e, dir: string, jpeg: Uint8Array, videoSec: number) =>
+    savePoster((await recordingAt(dir)).dir, jpeg, Number(videoSec))
+  )
+
+  ipcMain.handle('recording:load', async (_e, dir: string) => {
+    const r = await recordingAt(dir)
+    return {
+      meta: r.meta,
+      media: mediaOf(r.dir, r.meta),
+      cuts: await cutsOf(resolveFfmpegPath(), r.dir, r.meta),
+      captionsDownloadBytes: captionsDownloadBytes()
+    }
   })
   ipcMain.handle('project:save', async (_e, dir: string, project: unknown) => {
-    const safe = insideRecordings(dir)
-    await readRecordingMeta(safe) // must be a real recording folder
+    const r = await recordingAt(dir)
     const clean = sanitizeProject(project)
-    await writeFile(join(safe, RECORDING_FILES.project), JSON.stringify(clean, null, 2) + '\n', 'utf8')
+    await writeProject(r.dir, clean)
     return clean
   })
-  ipcMain.handle('captions:transcribe', async (e, dir: string) => {
-    const safe = insideRecordings(dir)
-    const report = (p: CaptionProgress): void => e.sender.send('captions:progress', p)
-    await makeCaptions(resolveFfmpegPath(), safe, await readRecordingMeta(safe), report).then(async (made) => {
-      // edits made in the meantime win over the project the captions started from
-      const project = { ...(await readRecordingMeta(safe)).project, captions: made.captions }
-      await writeFile(join(safe, RECORDING_FILES.project), JSON.stringify(project, null, 2) + '\n', 'utf8')
+  ipcMain.handle('project:background', async (_e, dir: string) => {
+    const r = await recordingAt(dir)
+    const picked = await dialog.showOpenDialog(win!, {
+      title: 'Choose a background',
+      properties: ['openFile'],
+      filters: [{ name: 'Pictures', extensions: IMAGE_TYPES }]
     })
-    return (await readRecordingMeta(safe)).project
+    return picked.filePaths[0] ? adoptBackground(r.dir, picked.filePaths[0]) : null
   })
+  ipcMain.handle('captions:transcribe', async (e, dir: string) => {
+    const r = await recordingAt(dir)
+    const report = (p: CaptionProgress): void => {
+      if (!e.sender.isDestroyed()) e.sender.send('captions:progress', p)
+    }
+    const made = await makeCaptions(resolveFfmpegPath(), r.dir, r.meta, report)
+    // edits made in the meantime win over the project the captions started from
+    const now = (await readRecordingMeta(r.dir)).project
+    const project = { ...now, captions: { ...now.captions, ...made.captions! } }
+    await writeProject(r.dir, project)
+    return project
+  })
+
   let exporting = false
-  ipcMain.handle('export:start', async (e, dir: string) => {
+  ipcMain.handle('export:start', async (e, dir: string, options: ExportOptions) => {
     if (exporting) throw new Error('Another export is still running.')
     exporting = true
     try {
-      const safe = insideRecordings(dir)
-      return await exportVideo({
+      const r = await recordingAt(dir)
+      const result = await exportVideo({
         ffmpeg: resolveFfmpegPath(),
         engine,
-        dir: safe,
-        folder: exportsRoot,
-        media: mediaOf(safe, await readRecordingMeta(safe)),
-        onProgress: (done, total) => {
-          e.sender.send('export:progress', { dir, done, total })
+        dir: r.dir,
+        folder: settings.get().exportsFolder,
+        media: mediaOf(r.dir, r.meta),
+        options,
+        onProgress: (done, total, picture) => {
+          if (!e.sender.isDestroyed()) e.sender.send('export:progress', { dir, done, total, picture })
           win?.setProgressBar(done / total)
         }
       })
+      exported.add(resolve(result.outPath))
+      if (win && !win.isFocused()) win.flashFrame(true)
+      return result
     } finally {
       exporting = false
       win?.setProgressBar(-1)
     }
   })
   ipcMain.handle('export:cancel', () => engine.cancelRender())
-  ipcMain.handle('export:reveal', (_e, path: string) => {
-    const abs = resolve(path)
-    if (!isInside(exportsRoot, abs)) throw new Error('path outside the exports folder')
-    shell.showItemInFolder(abs)
+  ipcMain.handle('export:reveal', (_e, path: string) => shell.showItemInFolder(exportedFile(path)))
+  ipcMain.handle('export:play', async (_e, path: string) => {
+    const problem = await shell.openPath(exportedFile(path))
+    if (problem) throw new Error(problem)
+  })
+  ipcMain.on('export:drag', (e, path: string) => {
+    e.sender.startDrag({ file: exportedFile(path), icon: nativeImage.createFromPath(join(__dirname, '../../assets/icon.png')).resize({ width: 64 }) })
   })
 
-  globalShortcut.register(STOP_SHORTCUT, requestStop)
+  ipcMain.handle('settings:get', () => settings.get())
+  ipcMain.handle('settings:save', (_e, change: unknown) => {
+    // the folder is only ever set through its dialog
+    const { exportsFolder: _, ...rest } = (change ?? {}) as Record<string, unknown>
+    return settings.save(rest)
+  })
+  ipcMain.handle('settings:exports-folder', async () => {
+    const picked = await dialog.showOpenDialog(win!, {
+      title: 'Where should finished videos go?',
+      defaultPath: settings.get().exportsFolder,
+      properties: ['openDirectory', 'createDirectory']
+    })
+    return picked.filePaths[0] ? settings.save({ exportsFolder: picked.filePaths[0] }) : settings.get()
+  })
+
+  globalShortcut.register(STOP_SHORTCUT, () => void recording.stop())
 
   createWindow()
   // both take a moment the first time; do it now, not when record is pressed

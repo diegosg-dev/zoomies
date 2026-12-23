@@ -3,10 +3,12 @@ import { existsSync } from 'node:fs'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import type { CaptureMarks } from '../capture/capture'
+import { addCut } from '../edit/cuts'
 import { probeMediaInfo } from '../ffmpeg'
 import { RECORDING_FILES, readRecordingMeta, writeRecordingMeta, type RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
-import { defaultProjectFile, type RecordedEvent, type RecordingManifest } from '../recording/types'
+import { defaultProjectFile, type ProjectFile, type RecordedEvent, type RecordingManifest } from '../recording/types'
 
 const execFileAsync = promisify(execFile)
 
@@ -28,7 +30,7 @@ export interface CapturedTrack {
  * is wall clock, which is how separately recorded tracks are lined up. After a
  * crash this file and the partial media are enough to rebuild the recording.
  */
-export interface CaptureInfo {
+export interface CaptureInfo extends CaptureMarks {
   version: 1
   createdAt: string
   /** wall clock of the first video frame */
@@ -71,6 +73,29 @@ export function eventsOnVideoClock(captured: CapturedEvent[], startedAtMs: numbe
   const before = all.filter((e) => e.t < 0 && 'x' in e).pop()
   if (before && 'x' in before) inside.unshift({ t: 0, type: 'move', x: before.x, y: before.y })
   return inside
+}
+
+/**
+ * Turn the marks of a capture into ordinary edits. Nothing is thrown away: the
+ * user can pull the beginning back or restore what was said during a pause.
+ */
+export function applyMarks(project: ProjectFile, marks: CaptureMarks, startedAtMs: number, durationSec: number): ProjectFile {
+  const at = (ms: number): number => Math.min(durationSec, Math.max(0, (ms - startedAtMs) / 1000))
+  let out = project
+  const begin = marks.beginAtMs === undefined ? 0 : at(marks.beginAtMs)
+  // nothing would be left of a recording stopped during its countdown
+  if (begin > 0 && durationSec - begin >= 0.5) out = { ...out, trim: { start: begin, end: durationSec } }
+  for (const p of marks.pauses ?? []) {
+    const range = { start: at(p.fromMs), end: p.toMs === undefined ? durationSec : at(p.toMs) }
+    if (range.end > range.start) out = addCut(out, range)
+  }
+  return out
+}
+
+/** Clicks and typing before the video begins or during a pause must not move its camera. */
+export function dropHiddenActions(events: RecordedEvent[], project: ProjectFile): RecordedEvent[] {
+  const hidden = [...(project.trim ? [{ start: 0, end: project.trim.start }] : []), ...(project.cuts ?? [])]
+  return events.filter((e) => e.type === 'move' || !hidden.some((r) => e.t >= r.start && e.t < r.end))
 }
 
 const run = (ffmpeg: string, args: string[]): Promise<unknown> =>
@@ -173,9 +198,10 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
   const project = await readFile(join(dir, RECORDING_FILES.project), 'utf8')
     .then((s) => sanitizeProject(JSON.parse(s)))
     .catch(() => defaultProjectFile())
+    .then((p) => sanitizeProject(applyMarks(p, info, info.startedAtMs, durationSec)))
   await writeRecordingMeta(dir, {
     manifest,
-    events: { version: 1, clock: 'seconds-since-record-start', events },
+    events: { version: 1, clock: 'seconds-since-record-start', events: dropHiddenActions(events, project) },
     project
   })
   const meta = await readRecordingMeta(dir)

@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
  * PunchIn calls FFmpeg as a separate program (never a library). For development
  * and tests on machines whose `ffmpeg` on PATH is too limited, run
  * `node scripts/ensure-ffmpeg.mjs` once (also runs automatically before
- * `npm test`); it places a full static build at `.tools/ffmpeg`.
+ * `npm test`); it places a full build in `.tools/`.
  */
 
 export function isCapableFfmpeg(bin: string): boolean {
@@ -39,7 +39,7 @@ export function resolveFfmpegPath(projectRoot = process.cwd()): string {
   const candidates = [
     process.env.PUNCHIN_FFMPEG,
     resourcesPath && resolve(resourcesPath, 'ffmpeg', EXE),
-    resolve(projectRoot, '.tools', EXE),
+    resolve(projectRoot, '.tools', process.platform === 'win32' ? `win/ffmpeg/${EXE}` : EXE),
     'ffmpeg'
   ].filter((c): c is string => typeof c === 'string' && c.length > 0 && (c === 'ffmpeg' || existsSync(c)))
   for (const c of candidates) if (isCapableFfmpeg(c)) return (resolved = c)

@@ -1,0 +1,164 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { clock } from '../shared/edit/timeAxis'
+import { wallpaperCss, wallpaperOf } from '../shared/render/wallpapers'
+import type { EditorSession } from './editorSession'
+import { Inspector } from './inspector'
+import { createPreviewPlayer } from './player'
+import { exportOpen, messageOf, toast } from './store'
+import { Timeline } from './timeline'
+import { Icon, IconButton } from './ui'
+
+const FRAME_SEC = 1 / 30
+
+export const togglePlay = (s: EditorSession): void => {
+  const player = s.player.value
+  if (s.playing.value) player?.pause()
+  else void player?.play()
+}
+
+/** What Delete does depends on what is chosen. */
+export function removeSelected(s: EditorSession): void {
+  const chosen = s.selection.value
+  if (chosen?.kind === 'zoom' && s.selectedZoom.value) s.deleteZoom(s.selectedZoom.value)
+  if (chosen?.kind === 'range') s.cutOut(chosen.range)
+}
+
+function useShortcuts(s: EditorSession): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const at = e.target as HTMLElement
+      if (document.querySelector('dialog[open]')) return
+      if (at.matches('input:not([type=range]):not([type=checkbox]), textarea')) return
+      const mod = e.ctrlKey || e.metaKey
+      const key = e.key.toLowerCase()
+      const step = (by: number): void => {
+        s.player.value?.pause()
+        s.player.value?.seek(s.time.value.t + by)
+      }
+      if (mod && key === 'z') e.shiftKey ? s.redo() : s.undo()
+      else if (mod && key === 'y') s.redo()
+      else if (mod && key === 'e') exportOpen.value = true
+      else if (mod || e.altKey) return
+      // a button reached with the keyboard is pressed by Space, as everywhere
+      else if (key === ' ' && !at.matches('button:focus-visible, input[type=checkbox]:focus-visible')) togglePlay(s)
+      else if ((key === 'arrowleft' || key === 'arrowright') && !at.matches('input[type=range]')) {
+        step((key === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 1 : FRAME_SEC))
+      } else if (key === 'home') step(-Infinity)
+      else if (key === 'end') step(1e9)
+      else if (key === 'z') s.addZoom(s.time.value.moment)
+      else if (key === 'delete' || key === 'backspace') removeSelected(s)
+      else if (key === 'escape') s.selection.value = null
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [s])
+}
+
+/** The finished video, played live. */
+function Preview({ session }: { session: EditorSession }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const ready = session.player.value !== null
+  useEffect(() => {
+    let gone = false
+    createPreviewPlayer({
+      canvas: canvas.current!,
+      load: session.load,
+      project: session.project.value,
+      onTime: (t) => (session.time.value = t),
+      onPlayingChange: (p) => (session.playing.value = p),
+      onPeaks: (track, values, perSec) => (session.peaks.value = { ...session.peaks.value, [track]: values, perSec }),
+      onError: (m) => toast('error', m)
+    }).then(
+      (player) => {
+        if (gone) return player.destroy() // left before it was ready
+        player.setProject(session.project.value) // it may have been edited while loading
+        session.player.value = player
+      },
+      (e: unknown) => !gone && setProblem(messageOf(e))
+    )
+    return () => {
+      gone = true
+    }
+  }, [session])
+  const { background } = session.project.value
+  const light =
+    background.backdrop === 'wallpaper' || !background.backdrop ? wallpaperCss(wallpaperOf(background.wallpaper))
+    : background.backdrop === 'blur' || background.backdrop === 'image' ? 'none'
+    : background.color
+  return (
+    <div class="preview">
+      <div class="preview-light" style={{ background: light }} aria-hidden="true" />
+      <canvas
+        ref={canvas} class="preview-picture" data-ready={ready} role="img" aria-label="Preview of the finished video"
+        onClick={() => togglePlay(session)}
+      />
+      {!ready && !problem && <p class="preview-note">Opening…</p>}
+      {problem && <p class="preview-note"><Icon name="alert" /> {problem}</p>}
+    </div>
+  )
+}
+
+const Timecode = ({ session }: { session: EditorSession }) => {
+  const { t, duration } = session.time.value
+  return (
+    <div class="timecode tabular" aria-label="Position in the finished video">
+      <b>{clock(t, 1)}</b>
+      <span>{clock(duration, 1)}</span>
+    </div>
+  )
+}
+
+function Transport({ session }: { session: EditorSession }) {
+  const playing = session.playing.value
+  const chosen = session.selection.value
+  const saved = session.duration - session.time.value.duration
+  return (
+    <div class="transport">
+      <div class="transport-side">
+        <button type="button" class="tool" title="Add a zoom at the playhead (Z)" onClick={() => session.addZoom(session.time.value.moment)}>
+          <Icon name="zoom" />Add zoom
+        </button>
+        {chosen?.kind === 'range' && (
+          <button type="button" class="tool strong" title="Cut out the marked part (Delete)" onClick={() => session.cutOut(chosen.range)}>
+            <Icon name="scissors" />Cut out {clock(chosen.range.end - chosen.range.start, 1)}
+          </button>
+        )}
+        {chosen?.kind === 'cut' && (
+          <button type="button" class="tool strong" onClick={() => session.bringBack(chosen.range)}>
+            <Icon name="restore" />Bring back {clock(chosen.range.end - chosen.range.start, 1)}
+          </button>
+        )}
+        {session.selectedZoom.value && (
+          <button type="button" class="tool" title="Remove this zoom (Delete)" onClick={() => removeSelected(session)}>
+            <Icon name="trash" />Remove zoom
+          </button>
+        )}
+      </div>
+      <div class="transport-middle">
+        <IconButton icon="toStart" label="Back to the start (Home)" onClick={() => session.player.value?.seek(0)} />
+        <button type="button" class="play" aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'} disabled={!session.player.value} onClick={() => togglePlay(session)}>
+          <Icon name={playing ? 'pause' : 'play'} size={20} />
+        </button>
+        <Timecode session={session} />
+      </div>
+      <div class="transport-side end">
+        {saved >= 0.5 && <span class="saved tabular"><Icon name="scissors" size={14} />{clock(saved)} cut out</span>}
+      </div>
+    </div>
+  )
+}
+
+export function Editor({ session }: { session: EditorSession }) {
+  useShortcuts(session)
+  return (
+    <main class="editor">
+      <Preview session={session} />
+      <Inspector session={session} />
+      <Transport session={session} />
+      <Timeline session={session} />
+    </main>
+  )
+}

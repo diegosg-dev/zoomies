@@ -2,7 +2,8 @@
 // Ensures a full FFmpeg (mp4/wav muxers, libx264, pcm_s16le, lavfi) is available
 // for development and tests. Resolution order: $PUNCHIN_FFMPEG, `ffmpeg` on
 // PATH, `.tools/ffmpeg` (bootstrapped here from the imageio-ffmpeg static build
-// into a gitignored project-local `.tools/` dir). Prints the resolved binary.
+// into a gitignored project-local `.tools/` dir). On Windows it is the pinned
+// build that ships inside the app. Prints the resolved binary.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -10,7 +11,8 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const toolsDir = resolve(root, '.tools')
-const target = resolve(toolsDir, 'ffmpeg')
+const isWindows = process.platform === 'win32'
+const target = isWindows ? resolve(toolsDir, 'win', 'ffmpeg', 'ffmpeg.exe') : resolve(toolsDir, 'ffmpeg')
 
 function capable(bin) {
   try {
@@ -28,11 +30,22 @@ if (process.env.PUNCHIN_FFMPEG && capable(process.env.PUNCHIN_FFMPEG)) {
   console.log(process.env.PUNCHIN_FFMPEG)
   process.exit(0)
 }
-if (capable('ffmpeg')) {
+// on Windows the shipped build is used even if there is another one, so tests run what users get
+if (!isWindows && capable('ffmpeg')) {
   console.log('ffmpeg')
   process.exit(0)
 }
 if (capable(target)) {
+  console.log(target)
+  process.exit(0)
+}
+
+if (isWindows) {
+  await import('./fetch-win-tools.mjs')
+  if (!capable(target)) {
+    console.error('The downloaded FFmpeg does not work on this computer.')
+    process.exit(1)
+  }
   console.log(target)
   process.exit(0)
 }

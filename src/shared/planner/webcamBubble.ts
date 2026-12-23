@@ -1,4 +1,4 @@
-import type { Rect, ScreenSize } from '../recording/types'
+import { CORNERS, type Corner, type Rect, type ScreenSize } from '../recording/types'
 import { cameraAt, visibleRect, type CameraPath } from './zoomPlanner'
 import { portraitRect } from './verticalPlanner'
 
@@ -62,6 +62,8 @@ export interface WebcamBubbleOptions {
   transitionSec: number
   /** planning sample rate, Hz */
   sampleHz: number
+  /** where the bubble rests while the camera is not zoomed in */
+  homeCorner: Corner
 }
 
 export const defaultWebcamBubbleOptions = (
@@ -79,12 +81,9 @@ export const defaultWebcamBubbleOptions = (
   shrinkDuringZoom: 0.62,
   zoomThreshold: 1.15,
   transitionSec: 0.35,
-  sampleHz: 30
+  sampleHz: 30,
+  homeCorner: 'br'
 })
-
-type Corner = 'tl' | 'tr' | 'bl' | 'br'
-
-const CORNERS: Corner[] = ['tl', 'tr', 'bl', 'br']
 
 /** Bubble rect (content fractions) for a corner at a given size. */
 function cornerRect(corner: Corner, w: number, h: number, margin: number): Rect {
@@ -148,7 +147,7 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
   let i = 0
   while (i <= n) {
     if (!focus[i]!.zoomed) {
-      target[i] = cornerRect('br', home.w, home.h, margin)
+      target[i] = cornerRect(opts.homeCorner, home.w, home.h, margin)
       i++
       continue
     }
