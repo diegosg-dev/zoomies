@@ -1,7 +1,14 @@
 # PunchIn — progress log
 
 Nightly job file: `/home/dev/.local/share/nightly/PUNCHIN.md` (with `COMMON.md`).
-Repo: this folder. Local only — commits go to `main`, no remote, no push.
+Repo: this folder. Remote added 2026-12-23 at Diego's explicit request
+("init a repo push to main", overriding the local-only rule for this push):
+`origin` = https://github.com/diegosg-dev/punchin (PRIVATE). All history was
+rewritten to the account noreply email (234304475+diegosg-dev@users.noreply.github.com)
+because GitHub blocked the push under email-privacy restrictions; commit hashes
+changed accordingly. Repo-local `user.email` is set to the noreply address so
+future commits (including nightly runs) push cleanly. Nightly runs still commit
+locally only per PUNCHIN.md — they do NOT auto-push unless the job file changes.
 
 ## Run 1 — 2026-12-23 (first run)
 
