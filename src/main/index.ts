@@ -1,9 +1,18 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, net, protocol, shell } from 'electron'
+import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { CaptureSettings } from '../shared/capture/capture'
 import { createFakeBackend } from '../shared/capture/capture'
+import { applyTranscription } from '../shared/captions/captions'
+import {
+  createSpeechScriptTranscriber,
+  createUnavailableTranscriber,
+  createWhisperCppTranscriber,
+  WHISPER_NOT_CONFIGURED_MESSAGE,
+  type Transcriber
+} from '../shared/captions/transcriber'
 import { RECORDING_FILES, readRecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
 import { exportRecording } from '../shared/render/export'
@@ -123,6 +132,35 @@ app.whenReady().then(() => {
     await writeFile(join(safe, RECORDING_FILES.project), JSON.stringify(clean, null, 2) + '\n', 'utf8')
     return clean
   })
+  ipcMain.handle('captions:transcribe', async (_e, dir: string) => {
+    const safe = insideRecordings(dir)
+    const meta = await readRecordingMeta(safe)
+    const audioRel = meta.manifest.files.micAudio ?? meta.manifest.files.systemAudio
+    if (!audioRel) throw new Error('this recording has no audio track to transcribe')
+    const audioPath = join(safe, audioRel)
+    if (!existsSync(audioPath)) throw new Error('the audio file is missing from the recording folder')
+    // Backend choice, in order: scripted speech (generated/demo recordings
+    // only — real captures never have speech.json), whisper.cpp when the user
+    // has configured it, otherwise a loud not-configured error. No model is
+    // ever downloaded by the app itself.
+    let transcriber: Transcriber
+    const scriptRel = meta.manifest.files.speechScript
+    if (scriptRel && existsSync(join(safe, scriptRel))) {
+      transcriber = createSpeechScriptTranscriber(join(safe, scriptRel))
+    } else if (process.env.PUNCHIN_WHISPER_CLI && process.env.PUNCHIN_WHISPER_MODEL) {
+      transcriber = createWhisperCppTranscriber({
+        cliPath: process.env.PUNCHIN_WHISPER_CLI,
+        modelPath: process.env.PUNCHIN_WHISPER_MODEL,
+        ...(process.env.PUNCHIN_WHISPER_LANG ? { language: process.env.PUNCHIN_WHISPER_LANG } : {})
+      })
+    } else {
+      transcriber = createUnavailableTranscriber(WHISPER_NOT_CONFIGURED_MESSAGE)
+    }
+    const words = await transcriber.transcribe({ audioPath, durationSec: meta.manifest.durationSec, workDir: safe })
+    const next = sanitizeProject(applyTranscription(meta.project, words, meta.manifest.durationSec))
+    await writeFile(join(safe, RECORDING_FILES.project), JSON.stringify(next, null, 2) + '\n', 'utf8')
+    return next
+  })
   ipcMain.handle('export:start', async (e, dir: string) => {
     const safe = insideRecordings(dir)
     const outPath = join(safe, 'export.mp4')
@@ -131,7 +169,7 @@ app.whenReady().then(() => {
       outPath,
       onProgress: (done, total) => e.sender.send('export:progress', { dir: safe, done, total })
     })
-    return { outPath: result.outPath }
+    return { outPath: result.outPath, srtPath: result.srtPath }
   })
   ipcMain.handle('export:reveal', (_e, path: string) => {
     shell.showItemInFolder(insideRecordings(path))

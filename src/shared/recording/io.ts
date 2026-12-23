@@ -16,7 +16,9 @@ export const RECORDING_FILES = {
   video: 'video.mp4',
   micAudio: 'mic.wav',
   systemAudio: 'system.wav',
-  webcam: 'webcam.mp4'
+  webcam: 'webcam.mp4',
+  /** scripted speech for generated test recordings only (fake transcriber input) */
+  speechScript: 'speech.json'
 } as const
 
 export interface RecordingMeta {

@@ -1,4 +1,4 @@
-import type { BackgroundStyle, ProjectFile, ZoomEdit } from './types'
+import type { BackgroundStyle, CaptionSegment, CaptionsSettings, CaptionWord, ProjectFile, ZoomEdit } from './types'
 
 const HEX = /^#?([0-9a-fA-F]{6})$/
 
@@ -31,6 +31,51 @@ export function sanitizeZoomEdit(v: unknown): ZoomEdit | null {
   }
 }
 
+/** Sanitize one caption word; null when unusable. */
+export function sanitizeCaptionWord(v: unknown): CaptionWord | null {
+  if (typeof v !== 'object' || v === null) return null
+  const w = v as Partial<CaptionWord>
+  if (typeof w.text !== 'string') return null
+  const text = w.text.slice(0, 40)
+  if (text.trim().length === 0) return null
+  const startSec = num(w.startSec, NaN, 0, 24 * 3600)
+  const endSec = num(w.endSec, NaN, 0, 24 * 3600)
+  if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec) return null
+  return { text, startSec, endSec }
+}
+
+/** Sanitize one caption segment; null when unusable. Empty text is kept (the user may be mid-edit). */
+export function sanitizeCaptionSegment(v: unknown, index: number): CaptionSegment | null {
+  if (typeof v !== 'object' || v === null) return null
+  const s = v as Partial<CaptionSegment>
+  if (typeof s.text !== 'string') return null
+  const startSec = num(s.startSec, NaN, 0, 24 * 3600)
+  const endSec = num(s.endSec, NaN, 0, 24 * 3600)
+  if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec) return null
+  const words = Array.isArray(s.words)
+    ? s.words.map(sanitizeCaptionWord).filter((w): w is CaptionWord => w !== null)
+    : []
+  return {
+    id: typeof s.id === 'string' && s.id.length > 0 ? s.id : `cap-${index}`,
+    startSec,
+    endSec,
+    text: s.text.slice(0, 300),
+    words: words.length > 0 ? words.sort((a, b) => a.startSec - b.startSec) : null
+  }
+}
+
+/** Sanitize the captions block; undefined when absent. Segments are sorted by start. */
+export function sanitizeCaptions(v: unknown): CaptionsSettings | undefined {
+  if (typeof v !== 'object' || v === null) return undefined
+  const c = v as Partial<CaptionsSettings>
+  if (!Array.isArray(c.segments)) return undefined
+  const segments = c.segments
+    .map(sanitizeCaptionSegment)
+    .filter((s): s is CaptionSegment => s !== null)
+    .sort((a, b) => a.startSec - b.startSec)
+  return { enabled: c.enabled !== false, segments }
+}
+
 /**
  * Validate and clamp an untrusted project.json (disk or UI) into a safe
  * ProjectFile. Unknown fields are dropped, out-of-range values clamped, bad
@@ -43,6 +88,7 @@ export function sanitizeProject(input: unknown): ProjectFile {
     ? p.zooms.map(sanitizeZoomEdit).filter((z): z is ZoomEdit => z !== null)
     : []
   const strength = num(p.zoomStrength, 1, 0, 2)
+  const captions = sanitizeCaptions(p.captions)
   return {
     version: 1,
     zooms,
@@ -53,6 +99,7 @@ export function sanitizeProject(input: unknown): ProjectFile {
       backdrop: bg.backdrop === 'solid' ? 'solid' : 'blur'
     },
     cutSilences: p.cutSilences === false ? false : true,
-    ...(strength !== 1 ? { zoomStrength: strength } : {})
+    ...(strength !== 1 ? { zoomStrength: strength } : {}),
+    ...(captions ? { captions } : {})
   }
 }

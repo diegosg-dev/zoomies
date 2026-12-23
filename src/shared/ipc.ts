@@ -37,7 +37,9 @@ export interface PunchinApi {
   markComplete(dir: string): Promise<void>
   loadRecording(dir: string): Promise<RecordingLoad>
   saveProject(dir: string, project: ProjectFile): Promise<ProjectFile>
-  exportVideo(dir: string): Promise<{ outPath: string }>
+  /** transcribe the recording's audio into captions (local engine only) */
+  transcribeCaptions(dir: string): Promise<ProjectFile>
+  exportVideo(dir: string): Promise<{ outPath: string; srtPath: string | null }>
   revealInFolder(path: string): Promise<void>
   onStopShortcut(cb: () => void): void
   onExportProgress(cb: (p: ExportProgress) => void): void

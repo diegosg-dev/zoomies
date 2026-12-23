@@ -24,6 +24,11 @@ export interface RecordingManifest {
     systemAudio: string | null
     webcam: string | null
     events: string
+    /**
+     * Scripted speech for GENERATED test recordings only (never written by a
+     * real capture). Lets the fake transcriber produce deterministic words.
+     */
+    speechScript?: string
   }
 }
 
@@ -66,6 +71,32 @@ export interface BackgroundStyle {
   backdrop?: 'blur' | 'solid'
 }
 
+/** One transcribed word on the recording's original timeline. */
+export interface CaptionWord {
+  text: string
+  startSec: number
+  endSec: number
+}
+
+/**
+ * One caption shown at the bottom of the video. `text` is what is drawn and
+ * exported to SRT. `words` carries per-word timings for karaoke-style
+ * highlighting; it is null after the text was edited by hand (timings would
+ * be fabricated), and the whole segment then renders without highlighting.
+ */
+export interface CaptionSegment {
+  id: string
+  startSec: number
+  endSec: number
+  text: string
+  words: CaptionWord[] | null
+}
+
+export interface CaptionsSettings {
+  enabled: boolean
+  segments: CaptionSegment[]
+}
+
 /**
  * All user edits live here. The raw recording is never altered; an empty
  * `zooms` list means "fully automatic" and every edit can be undone.
@@ -81,6 +112,8 @@ export interface ProjectFile {
    * to zooms without an explicit per-zoom scale override.
    */
   zoomStrength?: number
+  /** burned-in captions + SRT export; absent means no captions */
+  captions?: CaptionsSettings
 }
 
 export const defaultProjectFile = (): ProjectFile => ({

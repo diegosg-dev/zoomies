@@ -2,6 +2,8 @@ import type { ScreenSize } from '../recording/types'
 import type { CameraPath, CameraState } from '../planner/zoomPlanner'
 import { cameraAt, visibleRect } from '../planner/zoomPlanner'
 import { portraitRect } from '../planner/verticalPlanner'
+import type { CaptionOverlay } from '../captions/captions'
+import { GLYPH_ADVANCE, GLYPH_H, GLYPH_LINE_H, glyphFor, textWidthGlyphs } from '../captions/font'
 import type { CursorState } from './cursor'
 
 export interface Rgb {
@@ -26,6 +28,15 @@ export interface RenderStyle {
   cursorScalePx: number
   clickColor: Rgb
   clickEffectSec: number
+  /** caption cap height in screen pixels */
+  captionFontPx: number
+  captionColor: Rgb
+  /** karaoke highlight color for the word being spoken */
+  captionHighlightColor: Rgb
+  captionBgColor: Rgb
+  captionBgAlpha: number
+  /** gap between the caption pill and the bottom edge of the content area, in screen pixels */
+  captionBottomMarginPx: number
 }
 
 export interface SpringOpts {
@@ -57,7 +68,13 @@ export const defaultRenderStyle = (): RenderStyle => ({
   shadowOffsetYPx: 12,
   cursorScalePx: 30,
   clickColor: { r: 255, g: 213, b: 79 },
-  clickEffectSec: 0.45
+  clickEffectSec: 0.45,
+  captionFontPx: 30,
+  captionColor: { r: 245, g: 245, b: 247 },
+  captionHighlightColor: { r: 255, g: 213, b: 79 },
+  captionBgColor: { r: 0, g: 0, b: 0 },
+  captionBgAlpha: 0.66,
+  captionBottomMarginPx: 44
 })
 
 /**
@@ -247,6 +264,93 @@ function drawPolygon(
 const maskCache = new Map<string, { mask: Float32Array; blurred: Float32Array }>()
 
 /**
+ * Draw the caption overlay: a rounded translucent pill near the bottom of the
+ * content area with the caption text, the currently-spoken word in the
+ * highlight color (karaoke). Text comes from the shared 5x7 bitmap font so
+ * preview and export draw identical glyphs at any resolution. Pure function
+ * of (output frame, overlay, style, content geometry).
+ */
+export function drawCaption(
+  out: FrameOutput,
+  caption: CaptionOverlay,
+  style: RenderStyle,
+  scale: number,
+  cx0: number,
+  cy0: number,
+  cw: number,
+  ch: number
+): void {
+  const lines = caption.lines.filter((l) => l.text.length > 0)
+  if (lines.length === 0) return
+  const W = out.width
+  const H = out.height
+  const data = out.data
+  const gs = Math.max(1, Math.round((style.captionFontPx * scale) / GLYPH_H))
+  const lineH = GLYPH_LINE_H * gs
+  const blockW = Math.max(...lines.map((l) => textWidthGlyphs(l.text))) * gs
+  const blockH = (lines.length * GLYPH_LINE_H - (GLYPH_LINE_H - GLYPH_H)) * gs
+  const padX = Math.max(2, Math.round(0.5 * style.captionFontPx * scale))
+  const padY = Math.max(2, Math.round(0.32 * style.captionFontPx * scale))
+  const pillW = blockW + 2 * padX
+  const pillH = blockH + 2 * padY
+  const radius = pillH / 2
+  const centerX = cx0 + cw / 2
+  const pillBottom = cy0 + ch - Math.round(style.captionBottomMarginPx * scale)
+  const pillTop = pillBottom - pillH
+  const pillLeft = Math.max(cx0, Math.min(centerX - pillW / 2, cx0 + cw - pillW))
+
+  // translucent pill behind the text
+  const bg = style.captionBgColor
+  const x0 = Math.max(0, Math.floor(pillLeft))
+  const y0 = Math.max(0, Math.floor(pillTop))
+  const x1 = Math.min(W - 1, Math.ceil(pillLeft + pillW))
+  const y1 = Math.min(H - 1, Math.ceil(pillTop + pillH))
+  for (let oy = y0; oy <= y1; oy++) {
+    for (let ox = x0; ox <= x1; ox++) {
+      const a = roundedRectAlpha(ox + 0.5, oy + 0.5, pillLeft, pillTop, pillW, pillH, radius) * style.captionBgAlpha
+      if (a <= 0.004) continue
+      const p = (oy * W + ox) * 4
+      data[p] = data[p]! * (1 - a) + bg.r * a
+      data[p + 1] = data[p + 1]! * (1 - a) + bg.g * a
+      data[p + 2] = data[p + 2]! * (1 - a) + bg.b * a
+    }
+  }
+
+  // glyphs, line by line; the active word's columns get the highlight color
+  const normal = style.captionColor
+  const highlight = style.captionHighlightColor
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li]!
+    const lineW = textWidthGlyphs(line.text) * gs
+    const startX = Math.round(centerX - lineW / 2)
+    const topY = Math.round(pillTop + padY + li * lineH)
+    const active = caption.activeWord && caption.activeWord.line === li ? line.words[caption.activeWord.word] : undefined
+    for (let ci = 0; ci < line.text.length; ci++) {
+      const isActive = active !== undefined && ci >= active.colStart && ci < active.colEnd
+      const color = isActive ? highlight : normal
+      const glyph = glyphFor(line.text[ci]!)
+      const gx = startX + ci * GLYPH_ADVANCE * gs
+      for (let row = 0; row < GLYPH_H; row++) {
+        const bits = glyph[row]!
+        for (let col = 0; col < bits.length; col++) {
+          if (bits[col] !== '#') continue
+          const px0 = gx + col * gs
+          const py0 = topY + row * gs
+          for (let oy = Math.max(0, py0); oy < Math.min(H, py0 + gs); oy++) {
+            for (let ox = Math.max(0, px0); ox < Math.min(W, px0 + gs); ox++) {
+              const p = (oy * W + ox) * 4
+              data[p] = color.r
+              data[p + 1] = color.g
+              data[p + 2] = color.b
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
  * Render one output frame: background, soft shadow under a rounded-corner
  * content area, the camera-cropped screen content, click ripples and the
  * enlarged smoothed cursor on top. Pure function of (input frame, camera
@@ -258,7 +362,8 @@ export function renderFrame(
   t: number,
   cursor: CursorState,
   opts: RenderOptions,
-  out: FrameOutput
+  out: FrameOutput,
+  caption?: CaptionOverlay | null
 ): void {
   const { screen, style, spring } = opts
   const W = out.width
@@ -422,4 +527,7 @@ export function renderFrame(
     const poly = ARROW.map(([x, y]) => [ox + x * h, oy + y * h] as const)
     drawPolygon(out, poly, { r: 255, g: 255, b: 255 }, { r: 20, g: 20, b: 20 }, 1.18)
   }
+
+  // burned-in captions on top of everything, inside the content area
+  if (caption) drawCaption(out, caption, style, scale, cx0, cy0, cw, ch)
 }

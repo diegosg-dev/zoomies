@@ -55,3 +55,16 @@ Nothing below has been run on Windows.
    Note: the preview renders below full resolution for speed, so it can
    look softer than the export, and on long recordings it may drop frames
    (milestone 10 speed work) — audio must stay in sync regardless.
+6. Captions: open Review, click **Transcribe audio** in the Captions section.
+   Expected on a DEMO recording: captions appear (demo recordings carry a
+   scripted speech file, so this works without a speech model). On a REAL
+   recording: a clear error explains that no local speech model is
+   configured — real transcription needs whisper.cpp, whose binary and model
+   are downloaded only when you ask (set `PUNCHIN_WHISPER_CLI` and
+   `PUNCHIN_WHISPER_MODEL` to point at them; the whisper.cpp JSON output
+   parsing is written but NOT yet verified against a real binary).
+   Then toggle captions off/on, edit a caption text, and Export.
+   Expected: the preview shows the caption pill with the spoken word
+   highlighted; the exported MP4 has the captions burned in and a matching
+   `.srt` sits next to it, timed to the exported (silence-cut) video;
+   editing a text removes that segment's word highlighting.

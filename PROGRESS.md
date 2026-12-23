@@ -263,3 +263,58 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
   a few ms (both snap to the 30 fps grid). The cut-silences toggle is not
   in the review UI (out of milestone scope). Preload still reports version
   0.1.0 (pre-existing staleness).
+
+## Run 3 — 2026-12-23 (nightly) — milestone 7: captions
+
+- **Caption data + pure logic** ([src/shared/captions/captions.ts](src/shared/captions/captions.ts)),
+  node-free so the renderer imports it: `groupWordsIntoSegments` (splits on
+  pauses > 0.7 s and before word/char/duration budgets; lead 0.08 s, tail
+  0.35 s, min duration 0.9 s; stable ids `cap-0`…), fixed-width word wrap
+  (22 chars/line, max 2 lines — identical at preview and export resolutions),
+  `captionStateAt` (binary search on the ORIGINAL timeline + karaoke active
+  word: last started word stays lit through gaps), `captionsToSrt` (maps times
+  through the silence-cut timeline; skips segments a cut removed), and
+  `applyTranscription`. Captions live in project.json (`captions.enabled` +
+  `segments[{id,startSec,endSec,text,words}]`); `words: null` after a hand
+  edit (no fabricated timings) — sanitized on read/save in
+  [project.ts](src/shared/recording/project.ts).
+- **Burned-in rendering** ([font.ts](src/shared/captions/font.ts) +
+  [frameRenderer.ts](src/shared/render/frameRenderer.ts)): a shared 5x7 bitmap
+  font (uppercase style; lowercase renders as uppercase, original casing kept
+  in project.json/SRT) drawn by the same renderFrame preview and export use —
+  translucent rounded pill at the bottom of the content area, white text, the
+  spoken word in the amber accent. New RenderStyle caption fields
+  (font size, colors, pill alpha, bottom margin).
+- **Transcription behind an interface** ([transcriber.ts](src/shared/captions/transcriber.ts)),
+  same pattern as capture: speech-script fake for generated recordings
+  (generator now writes a deterministic `speech.json`, manifest
+  `files.speechScript`), a whisper.cpp backend (spawns `whisper-cli -oj -wt`,
+  defensive JSON parser handling token-level and segment-level output), and a
+  loud not-configured stub. **No model was downloaded** (job rules: only when
+  the user asks); the whisper JSON parsing is unit-tested against representative
+  samples but NOT verified against a real binary. Main picks per recording:
+  speech script > `PUNCHIN_WHISPER_CLI`/`PUNCHIN_WHISPER_MODEL` env > stub.
+  New IPC `captions:transcribe`.
+- **Export + preview wired**: export burns captions per frame (original
+  timeline, so cuts never desync them) and writes `export.srt` next to the MP4
+  timed on the cut timeline (`ExportResult.srtPath`); the preview player draws
+  the same overlay via `captionStateAt`. Review screen gains a Captions
+  section: Transcribe button, enable toggle, per-segment editable text
+  (targeted DOM updates — the player stays mounted).
+- Checked: 149/149 tests pass (44 new: grouping/wrap/karaoke/SRT rules,
+  sanitize rules, font rendering incl. highlight-only-active-word and
+  resolution scaling, fake transcriber, whisper JSON parser, generator speech
+  script, plus 2 real-ffmpeg integration tests — captions burned into the MP4
+  verified on a solid-gray video through h264 noise, and SRT times verified
+  against the silence-cut timeline), typecheck and build clean. Visual check on
+  `recordings/sample-05` (1280x720, 10 s, seed 11, script `scripts/caption-demo.ts`):
+  exported frames inspected — pill + readable text at 3 caption segments,
+  karaoke highlight on the active word ("TO", "FOR"), no caption outside
+  segments; SRT correct.
+- Known problems / limits: captions render uppercase-only (bitmap font; a real
+  font rasterizer is future polish); hand-edited segments lose word
+  highlighting by design; whisper.cpp backend unverified against a real binary
+  (needs the model, which is downloaded only on the user's word); long edited
+  texts can overflow the 2-line wrap (kept, not truncated); the caption pill is
+  not yet styleable from the review UI; "Reset all edits" does not clear
+  captions (they are content, not style — the enable toggle is the undo).

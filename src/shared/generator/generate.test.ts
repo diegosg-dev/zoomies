@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -59,4 +59,46 @@ describe('generateTestRecording (integration, real ffmpeg)', () => {
     expect(cameraAt(path, 0).zoom).toBe(1)
     expect(cameraAt(path, manifest.durationSec).zoom).toBe(1)
   }, 60000)
+})
+
+describe('generated speech script (fake transcriber input)', () => {
+  it('writes speech.json with deterministic words and sets the manifest field', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'punchin-gen-speech-'))
+    const screen = { width: 640, height: 360 }
+    const { manifest } = await generateTestRecording({ outDir: dir, screen, durationSec: 8, fps: 10, seed: 5, webcam: false, runFfmpeg: false })
+    expect(manifest.files.speechScript).toBe(RECORDING_FILES.speechScript)
+    const raw = JSON.parse(await readFile(join(dir, RECORDING_FILES.speechScript), 'utf8')) as Array<{ text: string; startSec: number; endSec: number }>
+    expect(raw.length).toBeGreaterThan(0)
+    for (const w of raw) {
+      expect(w.text.length).toBeGreaterThan(0)
+      expect(w.endSec).toBeGreaterThan(w.startSec)
+      expect(w.startSec).toBeGreaterThanOrEqual(0)
+      expect(w.endSec).toBeLessThanOrEqual(8)
+    }
+    // deterministic per seed
+    const dir2 = await mkdtemp(join(tmpdir(), 'punchin-gen-speech-'))
+    try {
+      await generateTestRecording({ outDir: dir2, screen, durationSec: 8, fps: 10, seed: 5, webcam: false, runFfmpeg: false })
+      const raw2 = JSON.parse(await readFile(join(dir2, RECORDING_FILES.speechScript), 'utf8'))
+      expect(raw2).toEqual(raw)
+    } finally {
+      await rm(dir2, { recursive: true, force: true })
+    }
+  })
+
+  it('omits the speech script when speech is off', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'punchin-gen-nospeech-'))
+    const { manifest } = await generateTestRecording({
+      outDir: dir,
+      screen: { width: 640, height: 360 },
+      durationSec: 3,
+      fps: 10,
+      seed: 5,
+      webcam: false,
+      mic: false,
+      runFfmpeg: false
+    })
+    expect(manifest.files.speechScript).toBeUndefined()
+    expect(existsSync(join(dir, RECORDING_FILES.speechScript))).toBe(false)
+  })
 })

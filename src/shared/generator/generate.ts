@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { validateEvents } from '../recording/events'
@@ -20,6 +21,8 @@ export interface GenerateOptions {
   webcam?: boolean
   mic?: boolean
   systemAudio?: boolean
+  /** write scripted speech (speech.json) for the fake transcriber; default: same as mic */
+  speech?: boolean
   ffmpegPath?: string
   /** false writes only the metadata files (fast tests of the pure parts) */
   runFfmpeg?: boolean
@@ -43,6 +46,7 @@ export async function generateTestRecording(opts: GenerateOptions): Promise<Gene
   const webcam = opts.webcam ?? true
   const mic = opts.mic ?? true
   const systemAudio = opts.systemAudio ?? true
+  const speech = opts.speech ?? mic
   const runFfmpeg = opts.runFfmpeg ?? true
 
   const scene = scriptScene({ screen, durationSec, seed })
@@ -62,10 +66,14 @@ export async function generateTestRecording(opts: GenerateOptions): Promise<Gene
       micAudio: mic ? RECORDING_FILES.micAudio : null,
       systemAudio: systemAudio ? RECORDING_FILES.systemAudio : null,
       webcam: webcam ? RECORDING_FILES.webcam : null,
-      events: RECORDING_FILES.events
+      events: RECORDING_FILES.events,
+      ...(speech ? { speechScript: RECORDING_FILES.speechScript } : {})
     }
   }
   await writeRecordingMeta(opts.outDir, { manifest, events, project: defaultProjectFile() })
+  if (speech) {
+    await writeFile(join(opts.outDir, RECORDING_FILES.speechScript), JSON.stringify(scene.speech, null, 2) + '\n', 'utf8')
+  }
 
   if (runFfmpeg) {
     const ffmpeg = opts.ffmpegPath ?? resolveFfmpegPath()

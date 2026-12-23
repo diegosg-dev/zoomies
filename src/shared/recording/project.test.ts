@@ -65,3 +65,72 @@ describe('sanitizeZoomEdit', () => {
     expect(sanitizeZoomEdit({ id: 5 })).toBeNull()
   })
 })
+
+describe('sanitizeProject captions', () => {
+  it('omits captions when absent or malformed', () => {
+    expect(sanitizeProject({}).captions).toBeUndefined()
+    expect(sanitizeProject({ captions: null }).captions).toBeUndefined()
+    expect(sanitizeProject({ captions: { enabled: true } }).captions).toBeUndefined()
+    expect(sanitizeProject({ captions: 'nope' }).captions).toBeUndefined()
+  })
+
+  it('keeps valid segments, sorts them, and defaults enabled to true', () => {
+    const p = sanitizeProject({
+      captions: {
+        segments: [
+          { id: 'b', startSec: 5, endSec: 6, text: 'later', words: null },
+          { id: 'a', startSec: 1, endSec: 2, text: 'first', words: [{ text: 'first', startSec: 1, endSec: 1.5 }] }
+        ]
+      }
+    })
+    expect(p.captions?.enabled).toBe(true)
+    expect(p.captions?.segments.map((s) => s.id)).toEqual(['a', 'b'])
+    expect(p.captions?.segments[0]!.words).toHaveLength(1)
+    expect(p.captions?.segments[1]!.words).toBeNull()
+  })
+
+  it('respects enabled: false', () => {
+    const p = sanitizeProject({ captions: { enabled: false, segments: [] } })
+    expect(p.captions?.enabled).toBe(false)
+  })
+
+  it('drops unusable segments and words, clamps the rest', () => {
+    const p = sanitizeProject({
+      captions: {
+        enabled: true,
+        segments: [
+          null,
+          { id: 'x', startSec: 'no', endSec: 2, text: 'bad start' },
+          { id: 'y', startSec: 3, endSec: 3, text: 'zero length' },
+          { id: 'z', startSec: -5, endSec: 1e9, text: 'T'.repeat(400), words: [{ text: '', startSec: 0, endSec: 1 }, { text: 'ok', startSec: 2, endSec: 1 }, 'junk', { text: 'fine', startSec: 0.5, endSec: 0.9 }] }
+        ]
+      }
+    })
+    const segs = p.captions?.segments ?? []
+    expect(segs).toHaveLength(1)
+    expect(segs[0]!.id).toBe('z')
+    expect(segs[0]!.startSec).toBe(0)
+    expect(segs[0]!.endSec).toBe(24 * 3600)
+    expect(segs[0]!.text.length).toBe(300)
+    expect(segs[0]!.words).toEqual([{ text: 'fine', startSec: 0.5, endSec: 0.9 }])
+  })
+
+  it('keeps empty text (user may be mid-edit) and generates missing ids', () => {
+    const p = sanitizeProject({
+      captions: { enabled: true, segments: [{ startSec: 1, endSec: 2, text: '' }] }
+    })
+    expect(p.captions?.segments).toHaveLength(1)
+    expect(p.captions?.segments[0]!.id).toBe('cap-0')
+    expect(p.captions?.segments[0]!.text).toBe('')
+  })
+
+  it('round-trips a project with captions unchanged', () => {
+    const original = sanitizeProject({
+      captions: {
+        enabled: true,
+        segments: [{ id: 'cap-0', startSec: 1, endSec: 2, text: 'hello', words: [{ text: 'hello', startSec: 1, endSec: 1.5 }] }]
+      }
+    })
+    expect(sanitizeProject(original)).toEqual(original)
+  })
+})

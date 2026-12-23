@@ -1,4 +1,5 @@
 import { buildTimelineMap, floatToInt16, segmentsToSchedule, type TimelineMap } from '../shared/audio/silence'
+import { captionStateAt } from '../shared/captions/captions'
 import type { RecordingLoad } from '../shared/ipc'
 import { effectiveCameraPath } from '../shared/planner/projectEdits'
 import type { RecordingMeta } from '../shared/recording/io'
@@ -199,7 +200,9 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength)
     }
     const cursor = cursorStateAt(events, tOld, defaultCursorOptions())
-    renderFrame(input, path, tOld, cursor, renderOpts, outFrame)
+    // captions are timed on the original timeline, same clock as tOld
+    const caption = captionStateAt(project.captions, tOld)
+    renderFrame(input, path, tOld, cursor, renderOpts, outFrame, caption)
     outCtx.putImageData(outImage, 0, 0)
   }
 

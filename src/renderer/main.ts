@@ -49,6 +49,7 @@ interface ReviewState {
   saveTimer: number | null
   saveInFlight: boolean
   dirty: boolean
+  transcribing: boolean
 }
 let review: ReviewState | null = null
 let seekDragging = false
@@ -520,7 +521,8 @@ const openReview = async (dir: string): Promise<void> => {
       error: null,
       saveTimer: null,
       saveInFlight: false,
-      dirty: false
+      dirty: false,
+      transcribing: false
     }
     render()
   } catch (err) {
@@ -571,6 +573,94 @@ const mountReviewPlayer = async (): Promise<void> => {
 }
 
 const BG_SWATCHES = ['#0f1115', '#1a1023', '#0b1220', '#0d1f16', '#2b1a12', '#e8e2d6']
+
+// ---------- captions ----------
+
+const captionsBody = (): string => {
+  const r = review!
+  const caps = r.project.captions
+  if (r.transcribing) {
+    return `<div class="caption-empty"><span class="muted">Transcribing audio on this computer…</span></div>`
+  }
+  if (!caps || caps.segments.length === 0) {
+    return `<div class="caption-empty">
+      <span class="muted">No captions yet. Transcription runs locally — audio never leaves this computer.</span>
+      <button class="btn secondary" data-action="transcribe">${icon('captions', 14)}Transcribe audio</button>
+    </div>`
+  }
+  const rows = caps.segments
+    .map(
+      (s) => `<div class="caption-row">
+        <span class="meta">${fmtTime(s.startSec)}–${fmtTime(s.endSec)}</span>
+        <input class="caption-edit" data-caption-text="${esc(s.id)}" value="${esc(s.text)}" aria-label="Caption text ${fmtTime(s.startSec)}">
+      </div>`
+    )
+    .join('')
+  return `<div class="control-row" style="border-bottom:1px solid var(--border)">
+      <span class="label">Burned in + SRT</span>
+      <label class="toggle" title="${caps.enabled ? 'Disable captions' : 'Enable captions'}">
+        <input type="checkbox" data-captions-enabled ${caps.enabled ? 'checked' : ''} aria-label="Captions enabled">
+        <span class="switch"></span>
+      </label>
+    </div>
+    <div>${rows}</div>
+    <p class="caption-note">Export writes the MP4 with captions burned in, plus a matching .srt next to it. Editing a text removes its word-level highlighting.</p>`
+}
+
+/** Re-render just the captions card body — never a full render (player stays mounted). */
+const refreshCaptionsDom = (): void => {
+  const body = root.querySelector<HTMLElement>('#captions-body')
+  if (!body || !review) return
+  body.innerHTML = captionsBody()
+  bindCaptions(body)
+}
+
+const bindCaptions = (scope: ParentNode): void => {
+  const r = review
+  if (!r) return
+  scope.querySelector('[data-action="transcribe"]')?.addEventListener('click', () => void transcribeCaptions())
+  scope.querySelector<HTMLInputElement>('[data-captions-enabled]')?.addEventListener('change', (e) => {
+    const on = (e.target as HTMLInputElement).checked
+    mutateProject((p) => {
+      if (p.captions) p.captions.enabled = on
+    })
+  })
+  scope.querySelectorAll<HTMLInputElement>('[data-caption-text]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const id = el.dataset.captionText!
+      const text = el.value
+      mutateProject((p) => {
+        const seg = p.captions?.segments.find((s) => s.id === id)
+        if (seg) {
+          seg.text = text
+          seg.words = null // hand-edited text has no trustworthy word timings
+        }
+      })
+    })
+  })
+}
+
+const transcribeCaptions = async (): Promise<void> => {
+  const r = review
+  if (!r || !api || r.transcribing) return
+  r.transcribing = true
+  refreshCaptionsDom()
+  try {
+    const next = await api.transcribeCaptions(r.dir)
+    if (review === r) {
+      r.project = next
+      r.dirty = false
+      r.player?.setProject(next)
+    }
+  } catch (err) {
+    if (review === r) setReviewError(`Could not transcribe: ${msg(err)}`)
+  } finally {
+    if (review === r) {
+      r.transcribing = false
+      refreshCaptionsDom()
+    }
+  }
+}
 
 const zoomRow = (z: AutoZoom, i: number): string => {
   const r = review!
@@ -665,6 +755,10 @@ const reviewTemplate = (): string => {
       </div>
     </section>
     <section class="section">
+      <p class="section-label">Captions</p>
+      <div class="card" id="captions-body">${captionsBody()}</div>
+    </section>
+    <section class="section">
       <p class="section-label">Export</p>
       <div class="card">
         <div class="row" style="border-bottom:0;padding:0;min-height:0">
@@ -682,6 +776,7 @@ const reviewTemplate = (): string => {
 const bindReview = (): void => {
   const r = review
   if (!r) return
+  bindCaptions(root)
   root.querySelector('[data-action="close-review"]')?.addEventListener('click', () => closeReview())
   root.querySelector('[data-action="playpause"]')?.addEventListener('click', () => {
     if (!r.player) return

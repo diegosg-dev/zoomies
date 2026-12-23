@@ -1,4 +1,4 @@
-import type { RecordedEvent, Rect, ScreenSize } from '../recording/types'
+import type { CaptionWord, RecordedEvent, Rect, ScreenSize } from '../recording/types'
 import { mulberry32 } from './prng'
 
 export interface SceneSpec {
@@ -19,6 +19,8 @@ export interface ScriptedWindow {
 export interface ScriptedScene {
   events: RecordedEvent[]
   windows: ScriptedWindow[]
+  /** scripted "speech" for the fake transcriber: deterministic words with timings */
+  speech: CaptionWord[]
 }
 
 const round3 = (n: number): number => Math.round(n * 1000) / 1000
@@ -101,5 +103,25 @@ export function scriptScene(spec: SceneSpec): ScriptedScene {
     if (e.t < 0) e.t = 0
   }
   events.sort((a, b) => a.t - b.t)
-  return { events, windows }
+
+  // scripted speech: three utterances spread over the recording, words ~0.3 s
+  // each with small gaps, so grouping, karaoke and SRT mapping all have real
+  // material to work with. Deterministic per seed. Only ever written into
+  // GENERATED recordings (speech.json) — never recorded from a real mic.
+  const utterances = [
+    { at: D * 0.12, words: ['welcome', 'back', 'to', 'the', 'channel'] },
+    { at: D * 0.45, words: ['let', 'me', 'show', 'you', 'this', 'trick'] },
+    { at: D * 0.78, words: ['thanks', 'for', 'watching'] }
+  ]
+  const speech: CaptionWord[] = []
+  for (const u of utterances) {
+    let t = u.at + rnd() * 0.1
+    for (const w of u.words) {
+      if (t >= D - 0.15) break
+      const dur = 0.22 + rnd() * 0.16
+      speech.push({ text: w, startSec: round3(t), endSec: round3(Math.min(D, t + dur)) })
+      t += dur + 0.05 + rnd() * 0.08
+    }
+  }
+  return { events, windows, speech }
 }

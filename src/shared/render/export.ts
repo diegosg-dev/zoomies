@@ -1,12 +1,13 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, open, rm, stat } from 'node:fs/promises'
+import { mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
 import { buildTimelineMap, type TimelineMap } from '../audio/silence'
 import { decodeAudioPcm } from '../audio/decode'
+import { captionStateAt, captionsToSrt } from '../captions/captions'
 import { effectiveCameraPath } from '../planner/projectEdits'
 import { planVerticalCamera } from '../planner/verticalPlanner'
 import { RECORDING_FILES, readRecordingMeta } from '../recording/io'
@@ -36,6 +37,8 @@ export interface ExportOptions {
   cutSilences?: boolean
   /** '9:16' exports a vertical Shorts version from the same recording */
   aspect?: '16:9' | '9:16'
+  /** burn in captions + write an SRT; defaults to project.json captions.enabled */
+  captions?: boolean
   onProgress?: (done: number, total: number) => void
 }
 
@@ -47,6 +50,8 @@ export interface ExportResult {
   height: number
   /** seconds removed by silence cutting (0 when disabled or nothing found) */
   timeSavedSec: number
+  /** SRT written next to the MP4 when captions are enabled, else null */
+  srtPath: string | null
 }
 
 /**
@@ -92,6 +97,13 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
   }
   const effectiveDuration = timeline ? timeline.durationNew : durationSec
   const timeSavedSec = timeline ? timeline.timeSaved : 0
+
+  // Milestone 7: captions. Timed on the ORIGINAL timeline (transcribed from
+  // the raw audio); frames are rendered at original time t, so cuts never
+  // desync them. The SRT is mapped to the exported (cut) timeline instead.
+  const captionsCfg = meta.project.captions
+  const wantCaptions = (opts.captions ?? captionsCfg?.enabled ?? false) && (captionsCfg?.segments.length ?? 0) > 0
+  const captionSegments = wantCaptions ? captionsCfg!.segments : []
 
   const tmpDir = await mkdtemp(join(tmpdir(), 'punchin-export-'))
   const rawPath = join(tmpDir, 'in.rgba')
@@ -196,7 +208,8 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
           data: new Uint8Array(inBuf.buffer, inBuf.byteOffset, inBuf.byteLength)
         }
         const cursor = cursorStateAt(meta.events.events, t, defaultCursorOptions())
-        renderFrame(input, path, t, cursor, renderOpts, { width: outW, height: outH, data: outData })
+        const caption = wantCaptions ? captionStateAt(meta.project.captions, t) : null
+        renderFrame(input, path, t, cursor, renderOpts, { width: outW, height: outH, data: outData }, caption)
         const chunk = Buffer.from(outData.buffer, outData.byteOffset, outData.byteLength)
         if (!encoder.stdin!.write(chunk)) {
           await new Promise<void>((res) => encoder.stdin!.once('drain', res))
@@ -212,13 +225,23 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
       encoder.on('close', (c) => res(c ?? 1))
     })
     if (code !== 0) throw new Error(`ffmpeg encoder failed (exit ${code}): ${encErr}`)
+
+    // SRT next to the MP4, timed on the exported (cut) timeline
+    let srtPath: string | null = null
+    if (wantCaptions) {
+      srtPath = opts.outPath.replace(/\.mp4$/i, '') + '.srt'
+      const srt = captionsToSrt(captionSegments, timeline ? timeline.toNew : undefined)
+      if (srt.length > 0) await writeFile(srtPath, srt, 'utf8')
+      else srtPath = null
+    }
     return {
       outPath: opts.outPath,
       frames: totalFrames,
       durationSec: effectiveDuration,
       width: outW,
       height: outH,
-      timeSavedSec
+      timeSavedSec,
+      srtPath
     }
   } finally {
     await rm(tmpDir, { recursive: true, force: true })

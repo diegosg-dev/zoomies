@@ -15,7 +15,9 @@ const api: PunchinApi = {
   loadRecording: (dir: string) => ipcRenderer.invoke('recording:load', dir) as Promise<RecordingLoad>,
   saveProject: (dir: string, project: ProjectFile) =>
     ipcRenderer.invoke('project:save', dir, project) as Promise<ProjectFile>,
-  exportVideo: (dir: string) => ipcRenderer.invoke('export:start', dir) as Promise<{ outPath: string }>,
+  transcribeCaptions: (dir: string) => ipcRenderer.invoke('captions:transcribe', dir) as Promise<ProjectFile>,
+  exportVideo: (dir: string) =>
+    ipcRenderer.invoke('export:start', dir) as Promise<{ outPath: string; srtPath: string | null }>,
   revealInFolder: (path: string) => ipcRenderer.invoke('export:reveal', path) as Promise<void>,
   onStopShortcut: (cb: () => void) => {
     ipcRenderer.on('record:stop-shortcut', () => cb())
