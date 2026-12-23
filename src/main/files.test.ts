@@ -3,7 +3,7 @@ import type { AppSettings } from '../shared/ipc'
 import { exportPath, safeFileName } from './exporter'
 import { mergeSettings } from './settings'
 
-const base: AppSettings = { countdown: 3, exportsFolder: process.cwd(), mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null }
+const base: AppSettings = { countdown: 3, autoZoom: true, liveView: true, exportsFolder: process.cwd(), mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null }
 
 describe('names of finished videos', () => {
   it('removes what Windows does not allow', () => {

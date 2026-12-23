@@ -4,7 +4,7 @@ import { signal } from '@preact/signals'
 import { render } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { clock } from '../shared/edit/timeAxis'
-import type { HudAction, HudState, OverlayApi } from '../shared/ipc'
+import { ZOOM_SHORTCUT, type HudAction, type HudState, type OverlayApi } from '../shared/ipc'
 import { recordedSec } from '../shared/recorder/hudTime'
 
 declare global {
@@ -23,11 +23,13 @@ overlay.onLevel((v) => document.documentElement.style.setProperty('--level', v.t
 const SHAPES = {
   pause: <path fill="currentColor" d="M7 5h3v14H7zM14 5h3v14h-3z" />,
   resume: <path fill="currentColor" d="M7 4.5v15l12-7.5z" />,
+  zoomIn: <path d="M21 21l-4.3-4.3M11 8v6M8 11h6M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0" />,
+  zoomOut: <path d="M21 21l-4.3-4.3M8 11h6M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0" />,
   restart: <path d="M3 12a9 9 0 1 0 9-9 9.7 9.7 0 0 0-6.7 2.7L3 8M3 3v5h5" />,
   discard: <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
 }
-const Tool = ({ shape, label, act }: { shape: keyof typeof SHAPES; label: string; act(): void }) => (
-  <button type="button" class="tool" title={label} aria-label={label} onClick={act}>
+const Tool = ({ shape, label, on, act }: { shape: keyof typeof SHAPES; label: string; on?: boolean; act(): void }) => (
+  <button type="button" class="tool" data-on={on} title={label} aria-label={label} onClick={act}>
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">{SHAPES[shape]}</svg>
   </button>
 )
@@ -65,6 +67,7 @@ function Bar() {
           <span class="time">{clock(recordedSec(state, Date.now()))}</span>
           {state.mic && <span class="meter" aria-hidden="true">{BARS.map((at) => <i key={at} style={{ '--at': at }} />)}</span>}
           <span class="grow" />
+          <Tool shape={state.zoomed ? 'zoomOut' : 'zoomIn'} on={state.zoomed} label={`${state.zoomed ? 'Zoom out' : 'Zoom in where the pointer was'} (${ZOOM_SHORTCUT})`} act={() => act('zoom')} />
           <Tool shape={paused ? 'resume' : 'pause'} label={paused ? 'Go on' : 'Pause'} act={() => act('pause')} />
           <Tool shape="restart" label="Start over" act={() => setSure('restart')} />
           <Tool shape="discard" label="Delete" act={() => setSure('discard')} />

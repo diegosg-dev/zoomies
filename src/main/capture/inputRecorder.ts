@@ -21,7 +21,9 @@ const FLUSH_MS = 500
 export async function startInputRecording(
   logPath: string,
   where: () => InputArea,
-  ignore: () => boolean
+  ignore: () => boolean,
+  /** hears everything that is written down, at once */
+  onEvent: (e: CapturedEvent) => void = () => undefined
 ): Promise<() => Promise<void>> {
   const { uIOhook } = await import('uiohook-napi')
   let pending: CapturedEvent[] = []
@@ -29,6 +31,10 @@ export async function startInputRecording(
   let lastMove = 0
   let lastTyping = 0
 
+  const note = (e: CapturedEvent): void => {
+    pending.push(e)
+    onEvent(e)
+  }
   const flush = (): Promise<void> => {
     const lines = pending.map((e) => JSON.stringify(e)).join('\n')
     pending = []
@@ -51,7 +57,7 @@ export async function startInputRecording(
     const p = place(e)
     if (!p) return
     lastMove = at
-    pending.push({ at, type: 'move', ...p })
+    note({ at, type: 'move', ...p })
   }
   const onDown = (e: MouseEvent): void => {
     const button = BUTTONS[Number(e.button)]
@@ -59,24 +65,25 @@ export async function startInputRecording(
     if (!button || !p || ignore()) return
     const at = Date.now()
     // counted as a click at the moment of pressing, so dragging counts too
-    pending.push({ at, type: 'down', ...p, button }, { at, type: 'click', ...p, button })
+    note({ at, type: 'down', ...p, button })
+    note({ at, type: 'click', ...p, button })
   }
   const onUp = (e: MouseEvent): void => {
     const button = BUTTONS[Number(e.button)]
     const p = place(e)
-    if (button && p && !ignore()) pending.push({ at: Date.now(), type: 'up', ...p, button })
+    if (button && p && !ignore()) note({ at: Date.now(), type: 'up', ...p, button })
   }
   const onWheel = (e: { x: number; y: number; rotation: number; direction: number }): void => {
     const p = place(e)
     if (!p || ignore()) return
     const horizontal = e.direction === 4
-    pending.push({ at: Date.now(), type: 'scroll', ...p, dx: horizontal ? e.rotation : 0, dy: horizontal ? 0 : e.rotation })
+    note({ at: Date.now(), type: 'scroll', ...p, dx: horizontal ? e.rotation : 0, dy: horizontal ? 0 : e.rotation })
   }
   const onKey = (): void => {
     const at = Date.now()
     if (at - lastTyping < TYPING_INTERVAL_MS || ignore()) return
     lastTyping = at
-    pending.push({ at, type: 'typing' })
+    note({ at, type: 'typing' })
   }
 
   uIOhook.on('mousemove', onMove)

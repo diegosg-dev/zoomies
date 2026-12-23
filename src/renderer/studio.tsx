@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { CaptureSource } from '../shared/capture/capture'
 import { loudness } from '../shared/audio/loudness'
 import { clock } from '../shared/edit/timeAxis'
-import { COUNTDOWNS } from '../shared/ipc'
+import { COUNTDOWNS, ZOOM_SHORTCUT } from '../shared/ipc'
 import {
   api, chooseDevice, chooseSource, micId, mics, recorder, recordingSince, refreshSources, remember, settings, source, sources,
   startRecording, toggleInput, webcamId, webcams, windowActive
@@ -229,9 +229,21 @@ function CountdownPicker() {
   )
 }
 
+/** On/off button for a choice that is remembered. */
+function Choice(p: { field: 'autoZoom' | 'liveView'; icon: IconName; label: string; on: string; off: string }) {
+  const active = settings.value?.[p.field] !== false
+  return (
+    <button type="button" class="dock-item" aria-pressed={active} title={active ? p.on : p.off} onClick={() => remember({ [p.field]: !active })}>
+      <Icon name={p.icon} size={18} />
+      <span class="dock-text">{p.label}</span>
+    </button>
+  )
+}
+
 export function Studio() {
   const now = source.value
   const { systemAudio } = recorder.value
+  const auto = settings.value?.autoZoom !== false
   const nothing = sources.value !== null && sources.value.length === 0
   return (
     <section class="studio">
@@ -259,12 +271,25 @@ export function Studio() {
           </button>
         )}
         <Input field="webcam" on="camera" off="cameraOff" label="Camera" devices={webcams.value} chosen={webcamId.value} />
+        <span class="dock-line" />
+        <Choice
+          field="autoZoom" icon="zoom" label={auto ? 'Auto zoom' : 'Zoom by hand'}
+          on="PunchIn zooms in where you click. Click to zoom only by hand." off={`Only you zoom, with ${ZOOM_SHORTCUT} while recording or later in the editor. Click for automatic zooms.`}
+        />
+        {(sources.value ?? []).filter((s) => s.kind === 'screen').length > 1 && (
+          <Choice
+            field="liveView" icon="monitor" label="Live view"
+            on="While recording, your other screen shows what is filmed, with the zooms" off="Your other screen stays free while recording"
+          />
+        )}
         <CountdownPicker />
         <button type="button" class="record" disabled={!now} onClick={() => void startRecording()}>
           <i /> Record
         </button>
       </div>
-      <p class="hint">Just use your computer. PunchIn adds the zooms and cuts the pauses. Stop with <Keys keys="Ctrl+Shift+X" /></p>
+      <p class="hint">
+        {auto ? 'Just use your computer. PunchIn zooms and cuts the pauses.' : 'PunchIn cuts the pauses, you do the zooms.'} Zoom yourself with <Keys keys={ZOOM_SHORTCUT} /> Stop with <Keys keys="Ctrl+Shift+X" />
+      </p>
     </section>
   )
 }

@@ -1,15 +1,16 @@
-import { BrowserWindow, ipcMain, type Display } from 'electron'
+import { BrowserWindow, ipcMain, session, type DesktopCapturerSource, type Display } from 'electron'
 import { join } from 'node:path'
-import type { HudAction, HudState } from '../shared/ipc'
+import type { HudAction, HudState, LiveState } from '../shared/ipc'
+import type { HeldZoom, LiveInput } from '../shared/planner/liveCamera'
 
 /** Names of the small windows; the main window is called PunchIn. */
-export const OWN_WINDOWS = ['PunchIn', 'PunchIn countdown', 'PunchIn recorder']
+export const OWN_WINDOWS = ['PunchIn', 'PunchIn countdown', 'PunchIn recorder', 'PunchIn live view']
 
-const HUD = { width: 372, height: 76 }
+const HUD = { width: 412, height: 76 }
 
-type Load = (win: BrowserWindow, page: 'hud' | 'countdown') => Promise<void>
+type Load = (win: BrowserWindow, page: 'hud' | 'countdown' | 'liveView') => Promise<void>
 
-function overlayWindow(title: string, bounds: Electron.Rectangle): BrowserWindow {
+function overlayWindow(title: string, bounds: Electron.Rectangle, more: Electron.BrowserWindowConstructorOptions = {}): BrowserWindow {
   const win = new BrowserWindow({
     ...bounds,
     title,
@@ -24,7 +25,9 @@ function overlayWindow(title: string, bounds: Electron.Rectangle): BrowserWindow
     hasShadow: false,
     // clicking it must not take the keyboard away from the program being recorded
     focusable: false,
+    ...more,
     webPreferences: {
+      ...more.webPreferences,
       preload: join(__dirname, '../preload/overlay.js'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -105,6 +108,82 @@ export class Hud {
     if (this.win && !this.win.isDestroyed()) this.win.destroy()
     this.win = null
     this.hoveredSince = null
+  }
+
+  private send(channel: string, value: unknown): void {
+    if (this.win && !this.win.isDestroyed()) this.win.webContents.send(channel, value)
+  }
+}
+
+interface LiveActions {
+  onHold(zoom: HeldZoom | null): void
+  onAutoZoom(on: boolean): void
+}
+
+/** What is being filmed, with its zooms, on a screen that is not. */
+export class LiveView {
+  private win: BrowserWindow | null = null
+  /** where the user left the window, until the app is closed */
+  private place: { display: number; bounds: Electron.Rectangle } | null = null
+  private source: () => Promise<DesktopCapturerSource | null> = async () => null
+  private state: LiveState | null = null
+  hovered = false
+
+  constructor(private readonly load: Load, actions: LiveActions) {
+    const on = <T>(channel: string, act: (value: T) => void): void =>
+      void ipcMain.on(channel, (e, value: T) => {
+        if (this.win && !this.win.isDestroyed() && e.sender === this.win.webContents) act(value)
+      })
+    on<HeldZoom | null>('live:hold', (z) => {
+      const part = (v: unknown): number => Math.min(1, Math.max(0, Number(v) || 0))
+      actions.onHold(z ? { x: part(z.x), y: part(z.y), still: z.still === true } : null)
+    })
+    on<boolean>('live:auto', (v) => actions.onAutoZoom(v === true))
+    on<boolean>('live:hover', (v) => (this.hovered = v === true))
+    on('live:close', () => this.close())
+  }
+
+  async open(display: Display, source: () => Promise<DesktopCapturerSource | null>, state: LiveState): Promise<void> {
+    this.close()
+    this.source = source
+    this.state = state
+    const { x, y, width, height } = display.workArea
+    const w = Math.round(Math.min(width * 0.7, (height * 0.75 - 92) * (16 / 9)))
+    const h = Math.round((w * 9) / 16) + 92
+    const bounds = this.place?.display === display.id
+      ? this.place.bounds
+      : { x: Math.round(x + (width - w) / 2), y: Math.round(y + (height - h) / 2), width: w, height: h }
+    // its own session, because the engine's answers the same question with the sound of the computer
+    const own = session.fromPartition('live-view')
+    own.setDisplayMediaRequestHandler((_req, respond) => {
+      this.source().then((s) => respond(s ? { video: s } : {}), () => respond({}))
+    })
+    const win = overlayWindow('PunchIn live view', bounds, {
+      transparent: false, backgroundColor: '#191715', resizable: true, hasShadow: true, minWidth: 420, minHeight: 300, webPreferences: { session: own }
+    })
+    this.win = win
+    const remember = (): void => void (this.place = { display: display.id, bounds: win.getBounds() })
+    win.on('moved', remember)
+    win.on('resized', remember)
+    await this.load(win, 'liveView')
+    if (win.isDestroyed()) return
+    this.send('live:state', this.state)
+    win.showInactive()
+  }
+
+  update(state: LiveState): void {
+    this.state = state
+    this.send('live:state', state)
+  }
+
+  input(e: LiveInput): void {
+    this.send('live:input', e)
+  }
+
+  close(): void {
+    if (this.win && !this.win.isDestroyed()) this.win.destroy()
+    this.win = null
+    this.hovered = false
   }
 
   private send(channel: string, value: unknown): void {

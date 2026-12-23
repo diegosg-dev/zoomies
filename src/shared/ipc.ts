@@ -3,6 +3,7 @@ import type { CutRange } from './audio/silence'
 import type { RecordingMeta } from './recording/io'
 import type { ProjectFile, RecordingManifest } from './recording/types'
 import type { UiAction } from './recorder/uiState'
+import type { HeldZoom, LiveInput } from './planner/liveCamera'
 
 export interface RecordingInfo {
   dir: string
@@ -69,6 +70,10 @@ export const COUNTDOWNS = [0, 3, 5] as const
 /** Choices that stay from one start of the app to the next. */
 export interface AppSettings {
   countdown: (typeof COUNTDOWNS)[number]
+  /** zoom in where the user clicks */
+  autoZoom: boolean
+  /** show what is filmed on another screen while recording */
+  liveView: boolean
   exportsFolder: string
   mic: boolean
   systemAudio: boolean
@@ -87,9 +92,21 @@ export interface HudState {
   pausedSinceMs: number | null
   mic: boolean
   finishing: boolean
+  /** the user holds a zoom */
+  zoomed: boolean
 }
 
-export type HudAction = 'stop' | 'pause' | 'restart' | 'discard'
+export type HudAction = 'stop' | 'pause' | 'restart' | 'discard' | 'zoom'
+
+/** What the live view on another screen shows. */
+export interface LiveState {
+  /** null until the recording has begun */
+  hud: HudState | null
+  autoZoom: boolean
+  held: HeldZoom | null
+}
+
+export const ZOOM_SHORTCUT = 'Ctrl+Alt+Z'
 
 /** Typed API exposed by the preload bridge to the main window. */
 export interface PunchinApi {
@@ -135,6 +152,18 @@ export interface PunchinApi {
   getSettings(): Promise<AppSettings>
   saveSettings(change: Partial<AppSettings>): Promise<AppSettings>
   pickExportsFolder(): Promise<AppSettings>
+}
+
+/** API of the live view. */
+export interface LiveViewApi {
+  onState(cb: (s: LiveState) => void): void
+  /** what the user does in the filmed area */
+  onInput(cb: (e: LiveInput) => void): void
+  /** zoom in there until told otherwise; null = back to the whole picture */
+  hold(zoom: HeldZoom | null): void
+  setAutoZoom(on: boolean): void
+  hover(inside: boolean): void
+  close(): void
 }
 
 /** API of the two small windows shown while recording. */

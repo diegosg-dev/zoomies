@@ -6,9 +6,11 @@ import { promisify } from 'node:util'
 import type { CaptureMarks } from '../capture/capture'
 import { addCut } from '../edit/cuts'
 import { probeMediaInfo } from '../ffmpeg'
+import { MIN_ZOOM_SEC, yieldToOwnZooms } from '../planner/projectEdits'
+import { defaultPlannerOptions } from '../planner/zoomPlanner'
 import { RECORDING_FILES, readRecordingMeta, writeRecordingMeta, type RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
-import { defaultProjectFile, type ProjectFile, type RecordedEvent, type RecordingManifest } from '../recording/types'
+import { defaultProjectFile, type ProjectFile, type RecordedEvent, type RecordingManifest, type ScreenSize, type ZoomEdit } from '../recording/types'
 
 const execFileAsync = promisify(execFile)
 
@@ -92,6 +94,30 @@ export function applyMarks(project: ProjectFile, marks: CaptureMarks, startedAtM
     if (range.end > range.start) out = addCut(out, range)
   }
   return out
+}
+
+/** The camera sets off this long before the user asked for a zoom, to be there soon after. */
+const ZOOM_LEAD_SEC = 0.5
+
+/** Zooms the user made while recording become zooms made by hand, to be changed in the editor like any other. */
+export function applyZooms(project: ProjectFile, marks: CaptureMarks, startedAtMs: number, durationSec: number, screen: ScreenSize): ProjectFile {
+  const at = (ms: number): number => Math.min(durationSec, Math.max(0, (ms - startedAtMs) / 1000))
+  const { maxZoom, mergeSec } = defaultPlannerOptions(screen, durationSec)
+  const own: ZoomEdit[] = []
+  for (const [i, z] of (marks.zooms ?? []).entries()) {
+    const startSec = Math.max(0, at(z.fromMs) - ZOOM_LEAD_SEC)
+    const before = own.at(-1)
+    if (before && before.endSec > startSec - mergeSec) {
+      // straight on to another place: the one before ends where this one sets off
+      before.endSec = startSec - mergeSec
+      if (before.endSec - before.startSec < MIN_ZOOM_SEC) own.pop()
+    }
+    own.push({
+      id: `live-${i}`, startSec, endSec: Math.max(startSec + MIN_ZOOM_SEC, z.toMs === undefined ? durationSec : at(z.toMs)),
+      center: { x: z.x * screen.width, y: z.y * screen.height }, scale: maxZoom, added: true, ...(z.still ? { still: true } : {})
+    })
+  }
+  return { ...project, zooms: [...project.zooms, ...own], ...(marks.autoZoom === false ? { autoZoom: false } : {}) }
 }
 
 /** Clicks and typing before the video begins or during a pause must not move its camera. */
@@ -201,12 +227,14 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
   const project = await readFile(join(dir, RECORDING_FILES.project), 'utf8')
     .then((s) => sanitizeProject(JSON.parse(s)))
     .catch(() => defaultProjectFile())
-    .then((p) => sanitizeProject(applyMarks(p, info, info.startedAtMs, durationSec)))
-  await writeRecordingMeta(dir, {
+    .then((p) => applyZooms(applyMarks(p, info, info.startedAtMs, durationSec), info, info.startedAtMs, durationSec, manifest.screen))
+    .then(sanitizeProject)
+  const made: RecordingMeta = {
     manifest,
     events: { version: 1, clock: 'seconds-since-record-start', events: dropHiddenActions(events, project) },
     project
-  })
+  }
+  await writeRecordingMeta(dir, { ...made, project: yieldToOwnZooms(made) })
   const meta = await readRecordingMeta(dir)
   for (const p of partials) await rm(p, { force: true })
   return meta

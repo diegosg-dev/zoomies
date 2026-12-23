@@ -1,7 +1,8 @@
-import { desktopCapturer, screen, type Display } from 'electron'
+import { desktopCapturer, screen, type DesktopCapturerSource, type Display } from 'electron'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CaptureBackend, CaptureSettings, CaptureSource, Recorder } from '../../shared/capture/capture'
+import type { LiveInput } from '../../shared/planner/liveCamera'
 import type { ScreenTarget } from '../../shared/capture/screenArgs'
 import { CAPTURE_FILES, finalizeCapture, writeCaptureInfo, type CaptureInfo } from '../../shared/recorder/finalize'
 import { RECORDING_FILES, writeRecordingMeta } from '../../shared/recording/io'
@@ -37,6 +38,8 @@ export interface BackendDeps {
   busyWithApp: () => boolean
   /** names of PunchIn's own windows, which are no use as a source */
   isOwnWindow: (name: string) => boolean
+  /** what the user does in the filmed area while it is recorded */
+  onInput?: (e: LiveInput) => void
   /** the capture stopped by itself */
   onEnded: () => void
 }
@@ -77,17 +80,22 @@ export function createCaptureBackend(deps: BackendDeps): CaptureBackend {
   }
 }
 
-/** The picture of one source, for the live view. Null when it is gone. */
-export async function sourcePicture(id: string): Promise<Buffer | null> {
+/** Electron's own entry for a source. Null when it is gone. */
+export async function capturable(id: string, thumbnailSize = { width: 0, height: 0 }): Promise<DesktopCapturerSource | null> {
   const isScreen = id.startsWith('screen:')
   const found = await desktopCapturer.getSources({
     types: [isScreen ? 'screen' : 'window'],
-    thumbnailSize: { width: 1280, height: 1280 }
+    thumbnailSize
   })
   const displays = screen.getAllDisplays()
-  const one = found.find((s, i) =>
+  return found.find((s, i) =>
     isScreen ? `screen:${(displays.find((d) => String(d.id) === s.display_id) ?? displays[i])?.id}` === id : s.id === id
-  )
+  ) ?? null
+}
+
+/** The picture of one source, for the start screen. Null when it is gone. */
+export async function sourcePicture(id: string): Promise<Buffer | null> {
+  const one = await capturable(id, { width: 1280, height: 1280 })
   return one && !one.thumbnail.isEmpty() ? one.thumbnail.toJPEG(82) : null
 }
 
@@ -103,6 +111,8 @@ export function displayOf(source: CaptureSource): Display {
 function createRecorder(deps: BackendDeps): Recorder {
   let dir = ''
   let info: CaptureInfo | null = null
+  /** the notes go into one file, so they are written one after another */
+  let writing: Promise<void> = Promise.resolve()
   let video: ScreenRecording | null = null
   let stopInput: (() => Promise<void>) | null = null
   let watcher: NodeJS.Timeout | null = null
@@ -137,7 +147,11 @@ function createRecorder(deps: BackendDeps): Recorder {
         stopInput = await startInputRecording(
           join(dir, CAPTURE_FILES.events),
           () => ({ area, video: size }),
-          deps.busyWithApp
+          deps.busyWithApp,
+          (e) => {
+            if (e.type === 'typing') deps.onInput?.({ type: 'typing' })
+            else if (e.type === 'move' || e.type === 'click') deps.onInput?.({ type: e.type, x: e.x / size.width, y: e.y / size.height })
+          }
         )
         if (target.hwnd) {
           // a window can be moved while it is being recorded
@@ -163,17 +177,21 @@ function createRecorder(deps: BackendDeps): Recorder {
     },
     async mark(marks) {
       if (!info) return
-      info = { ...info, ...marks }
-      await writeCaptureInfo(dir, info)
+      const now = (info = { ...info, ...marks })
+      const written = writing.then(() => writeCaptureInfo(dir, now))
+      writing = written.catch(() => undefined)
+      await written
     },
     async discard() {
       await release()
+      await writing
       await rm(dir, { recursive: true, force: true })
     },
     async stop(endAtMs) {
       if (!info) throw new Error('recorder was not started')
       const done = { ...info, endAtMs: endAtMs ?? Date.now() }
       await release()
+      await writing
       await writeCaptureInfo(dir, done)
       return finalizeCapture(dir, deps.ffmpeg)
     }

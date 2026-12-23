@@ -1,17 +1,19 @@
 import type { Display } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
-import type { HudState } from '../shared/ipc'
+import type { HudState, LiveState } from '../shared/ipc'
 import { recordedSec } from '../shared/recorder/hudTime'
 import type { UiAction } from '../shared/recorder/uiState'
 import { RecordingController, type ControllerDeps, type RecordingRequest } from './recording'
 
 const request: RecordingRequest = { source: { id: 'screen:1', kind: 'screen', name: 'Screen' }, mic: true, systemAudio: false, webcam: false }
 
-function setup(over: { countdown?: number; startFails?: boolean } = {}) {
+function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boolean } = {}) {
   const calls: string[] = []
   const reports: UiAction[] = []
   const marks: object[] = []
   let escape: (() => void) | null = null
+  let zoomKey: (() => void) | null = null
+  let live: LiveState | null = null
   let hudState: HudState | null = null
   const hud: ControllerDeps['hud'] = {
     open: async (_d, s) => { calls.push('hud'); hudState = s },
@@ -34,6 +36,12 @@ function setup(over: { countdown?: number; startFails?: boolean } = {}) {
     session: session as unknown as ControllerDeps['session'],
     countdown: { open: async () => void calls.push('numbers'), show: (n) => calls.push(`n${n}`), close: () => calls.push('numbers closed') },
     hud,
+    live: { open: async (_d, _r, s) => {
+      if (over.liveFails) throw new Error('no window')
+      live = s
+    }, update: (s) => void (live = s), close: () => void (live = null) },
+    onZoomKey: (cb) => (zoomKey = cb),
+    pointer: () => ({ x: 0.25, y: 0.75 }),
     displayOf: () => ({}) as Display,
     countdownSec: () => over.countdown ?? 3,
     onEscape: (cb) => (escape = cb),
@@ -42,7 +50,7 @@ function setup(over: { countdown?: number; startFails?: boolean } = {}) {
     comeBack: () => calls.push('back'),
     wait: () => new Promise((r) => setTimeout(r, 1))
   })
-  return { c, calls, reports, marks, session, hud, hudState: () => hudState!, escape: () => escape?.(), types: () => reports.map((r) => r.type) }
+  return { c, calls, reports, marks, session, hud, hudState: () => hudState!, escape: () => escape?.(), zoomKey: () => zoomKey?.(), live: () => live, types: () => reports.map((r) => r.type) }
 }
 
 describe('RecordingController', () => {
@@ -108,6 +116,38 @@ describe('RecordingController', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('notes zooms made while recording, by key and in the live view', async () => {
+    const t = setup({ countdown: 0 })
+    t.zoomKey() // before the recording there is nothing to zoom
+    await t.c.start(request)
+    t.zoomKey()
+    expect(t.live()).toMatchObject({ held: { x: 0.25, y: 0.75, still: false }, hud: { zoomed: true } })
+    t.c.holdZoom({ x: 0.9, y: 0.1, still: true }) // straight on to another place
+    t.c.act('zoom')
+    expect(t.hudState().zoomed).toBe(false)
+    const ms = expect.any(Number)
+    await vi.waitFor(() => expect(t.marks.at(-1)).toEqual({ zooms: [{ fromMs: ms, toMs: ms, x: 0.25, y: 0.75 }, { fromMs: ms, toMs: ms, x: 0.9, y: 0.1, still: true }] }))
+    await t.c.stop()
+    expect(t.live()).toBeNull()
+    t.zoomKey()
+    expect(t.c.running).toBe(false)
+  })
+
+  it('can do without automatic zooms, from the start or from the middle', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start({ ...request, autoZoom: false })
+    await vi.waitFor(() => expect(t.marks).toEqual([{ autoZoom: false }]))
+    t.c.setAutoZoom(true)
+    expect(t.live()?.autoZoom).toBe(true)
+    await vi.waitFor(() => expect(t.marks.at(-1)).toEqual({ autoZoom: true }))
+  })
+
+  it('records although the live view cannot be opened', async () => {
+    const t = setup({ countdown: 0, liveFails: true })
+    await t.c.start(request)
+    expect(t.c.running).toBe(true)
   })
 
   it('starts over with the same settings', async () => {

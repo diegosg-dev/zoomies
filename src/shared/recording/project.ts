@@ -155,6 +155,7 @@ export function sanitizeProject(input: unknown): ProjectFile {
     },
     cutSilences: p.cutSilences === false ? false : true,
     ...(aspect && aspect !== '16:9' ? { aspect } : {}),
+    ...(p.autoZoom === false ? { autoZoom: false } : {}),
     ...(strength !== 1 ? { zoomStrength: strength } : {}),
     ...(captions ? { captions } : {}),
     ...(webcamBubble ? { webcamBubble } : {}),

@@ -154,6 +154,8 @@ export interface ProjectFile {
   version: 1
   zooms: ZoomEdit[]
   background: BackgroundStyle
+  /** false: only zooms made by hand (default true) */
+  autoZoom?: boolean
   /** automatic silence cutting at export (default true) */
   cutSilences?: boolean
   /**

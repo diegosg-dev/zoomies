@@ -190,7 +190,7 @@ function FocusPad({ session, block }: P & { block: ZoomBlock }) {
 
 function Zoom({ session }: P) {
   const block = session.selectedZoom.value
-  const { zoomStrength, zooms } = session.project.value
+  const { zoomStrength, zooms, autoZoom } = session.project.value
   const off = session.zooms.value.filter((z) => z.disabled)
   const count = session.zooms.value.length - off.length
   if (block) {
@@ -216,6 +216,10 @@ function Zoom({ session }: P) {
   }
   return (
     <Group title="All zooms">
+      <Switch
+        on={autoZoom !== false} label="Automatic zooms" hint="Off: only the zooms you make yourself"
+        onChange={(on) => session.edit(({ autoZoom: _, ...p }) => (on ? p : { ...p, autoZoom: false }))}
+      />
       <Slider label="Strength" value={zoomStrength ?? 1} min={0.5} max={1.8} normal={1} onChange={(v) => session.edit((p) => ({ ...p, zoomStrength: v }), 'strength')} />
       <p class="fine">
         {count === 0 ? 'There are no zooms in this video.' : `${count} ${count === 1 ? 'zoom' : 'zooms'}. Click one below to change it.`}

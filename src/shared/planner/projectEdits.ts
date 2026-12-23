@@ -95,8 +95,10 @@ function plannedZooms(meta: RecordingMeta): Planned[] {
       }
     })
   }
-  const actions = collectClickActions(meta.events.events, opts)
-  planZoomSegments(actions, opts, meta.events.events).forEach((s, i) => add(`auto-${i}`, s, edits.get(`auto-${i}`)))
+  if (project.autoZoom !== false) {
+    const actions = collectClickActions(meta.events.events, opts)
+    planZoomSegments(actions, opts, meta.events.events).forEach((s, i) => add(`auto-${i}`, s, edits.get(`auto-${i}`)))
+  }
   for (const e of project.zooms ?? []) {
     if (!e.added) continue
     add(e.id, { start: e.startSec, end: e.endSec, x: e.center.x, y: e.center.y, zoom: e.scale, actionT0: e.startSec, actionT1: e.endSec, clicks: 0 }, e)
@@ -142,6 +144,26 @@ export function editZoom(project: ProjectFile, block: ZoomBlock, change: Partial
 /** Remove a zoom: one made by hand disappears, a planned one is switched off. */
 export const removeZoom = (project: ProjectFile, block: ZoomBlock): ProjectFile =>
   block.added ? { ...project, zooms: project.zooms.filter((z) => z.id !== block.id) } : editZoom(project, block, { disabled: true })
+
+/**
+ * Zooms made while recording come before the planned ones: a planned zoom that
+ * begins during one of them waits until it is over, or is switched off when
+ * hardly anything would be left of it. Both are ordinary edits.
+ */
+export function yieldToOwnZooms(meta: RecordingMeta): ProjectFile {
+  const gap = zoomGapSec(meta)
+  const blocks = zoomBlocks(meta)
+  const own = blocks.filter((b) => b.added)
+  let { project } = meta
+  for (const b of blocks) {
+    if (b.added || b.disabled) continue
+    let start = b.startSec
+    for (const o of own) if (start > o.startSec - gap && start < o.endSec + gap) start = o.endSec + gap
+    if (start === b.startSec) continue
+    project = editZoom(project, b, b.endSec - start < 2 * MIN_ZOOM_SEC ? { disabled: true } : { startSec: start, moved: true })
+  }
+  return project
+}
 
 /** The free stretch around `t` in which a zoom could be placed or grow; null inside an existing one. */
 export function freeSpan(meta: RecordingMeta, t: number, except?: string): { start: number; end: number } | null {
@@ -202,6 +224,7 @@ export function finishedPointer(events: RecordedEvent[], { kept, durationNew }: 
  * - a zoom edit with `disabled` removes that zoom (camera stays full screen);
  * - an edit with an explicit `scale`/`center` overrides that zoom;
  * - `added` zooms are the user's own, `moved` ones have their own times;
+ * - `autoZoom: false` leaves only the `added` ones;
  * - `zoomStrength` multiplies the zoom of every segment WITHOUT an explicit
  *   scale override (per-zoom overrides always win);
  * - the result never shows outside the screen (clamping happens in

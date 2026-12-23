@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
 import { decodeAudioPcm } from '../audio/decode'
+import { effectiveZoomSegments } from '../planner/projectEdits'
 import { sanitizeProject } from '../recording/project'
-import { applyMarks, CAPTURE_FILES, dropHiddenActions, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo } from './finalize'
+import { applyMarks, applyZooms, CAPTURE_FILES, dropHiddenActions, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo } from './finalize'
 
 const T0 = 1_800_000_000_000
 let dir = ''
@@ -113,6 +114,33 @@ describe('finalizeCapture', () => {
     expect(meta.events.events).toHaveLength(1)
   }, 60000)
 
+  it('turns zooms made while recording into zooms of the editor, before the automatic ones', async () => {
+    video(12)
+    const click = (sec: number) => ({ at: T0 + sec * 1000, type: 'click', x: 40, y: 40, button: 'left' })
+    log([click(5), click(9)])
+    await writeCaptureInfo(dir, {
+      version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, endAtMs: T0 + 12000, scaleFactor: 1, fps: 30,
+      zooms: [{ fromMs: T0 + 3000, toMs: T0 + 6500, x: 0.75, y: 0.5, still: true }]
+    })
+    const meta = await finalizeCapture(dir, resolveFfmpegPath())
+    const [own, later, ...rest] = effectiveZoomSegments(meta)
+    expect(own).toMatchObject({ start: 2.5, end: 6.5, x: 240, y: 90, zoom: 2, still: true })
+    expect(later!.actionT0).toBeCloseTo(9) // the click at 5 s happened during the user's own zoom
+    expect(rest).toEqual([])
+  }, 60000)
+
+  it('makes no automatic zooms when they were switched off, and can bring them back', async () => {
+    video(8)
+    log([{ at: T0 + 4000, type: 'click', x: 40, y: 40, button: 'left' }])
+    await writeCaptureInfo(dir, {
+      version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, endAtMs: T0 + 8000, scaleFactor: 1, fps: 30, autoZoom: false
+    })
+    const meta = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(effectiveZoomSegments(meta)).toEqual([])
+    const { autoZoom: _, ...project } = meta.project
+    expect(effectiveZoomSegments({ ...meta, project })).toHaveLength(1)
+  }, 60000)
+
   it('keeps the partial files when the video is unusable', async () => {
     writeFileSync(join(dir, CAPTURE_FILES.video), 'not a video')
     await writeCaptureInfo(dir, { version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, scaleFactor: 1, fps: 30 })
@@ -133,6 +161,15 @@ describe('captured events', () => {
 })
 
 describe('marks made while recording', () => {
+  it('goes straight from one zoom to the next without overlap, and drops one that was hardly there', () => {
+    const at = { x: 0.5, y: 0.5 }
+    const zooms = [
+      { fromMs: T0 + 3000, toMs: T0 + 6000, ...at }, { fromMs: T0 + 6000, toMs: T0 + 9000, ...at },
+      { fromMs: T0 + 12000, toMs: T0 + 12300, ...at }, { fromMs: T0 + 12300, ...at }
+    ]
+    const p = applyZooms(sanitizeProject({}), { zooms }, T0, 20, { width: 100, height: 100 })
+    expect(p.zooms.map((z) => [z.id, z.startSec, z.endSec])).toEqual([['live-0', 2.5, 5.15], ['live-1', 5.5, 9], ['live-3', 11.8, 20]])
+  })
   const empty = sanitizeProject({})
   it('begins after the countdown and cuts out pauses, all of it as edits', () => {
     const p = applyMarks(empty, { beginAtMs: T0 + 3000, pauses: [{ fromMs: T0 + 10000, toMs: T0 + 15000 }, { fromMs: T0 + 18000 }] }, T0, 20)

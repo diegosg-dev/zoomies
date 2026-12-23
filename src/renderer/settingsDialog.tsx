@@ -1,9 +1,10 @@
-import { COUNTDOWNS } from '../shared/ipc'
+import { COUNTDOWNS, ZOOM_SHORTCUT } from '../shared/ipc'
 import { api, failed, remember, settings } from './store'
 import { Dialog, IconButton, Keys, Segmented } from './ui'
 
 const SHORTCUTS: Array<[string, string]> = [
   ['Ctrl+Shift+X', 'Stop recording, from anywhere'],
+  [ZOOM_SHORTCUT, 'While recording: zoom in at the pointer, and out again'],
   ['Space', 'Play or pause'],
   ['←+→', 'One frame back or on; with Shift one second'],
   ['Z', 'Add a zoom at the playhead'],

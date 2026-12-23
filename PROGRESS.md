@@ -637,3 +637,27 @@ NVIDIA and AMD encoders, whose settings changed too. The limit of 120 was measur
 movement: the laptop got locked, and behind the lock screen Windows draws late, with the
 old limit as well. Encoding without delay is slower on Intel: 134 instead of 194 pictures
 per second at 1080p.
+
+## Live view and zooming by hand — 2026-12-23 (Diego: "see what I am filming", "not all automatic") — version 0.6.0
+
+- **Live view:** with two screens, the one that is not filmed shows what is, during the
+  countdown and the recording. "With zooms" moves like the video, "Whole screen" draws a
+  frame around what the camera shows. It can be moved, resized, closed, or switched off on
+  the start screen. It never appears in the recording. If it fails, the recording goes on.
+- **Zooming by hand while recording:** click a place in the live view (the camera stays
+  there), or press Ctrl+Alt+Z or the magnifier in the recorder bar (it follows the
+  pointer). The same again zooms out. These become ordinary zooms in the editor.
+- **Automatic zooms can be switched off** on the start screen, in the live view and in the
+  editor. The switch counts for the whole recording and can be turned back any time.
+- Where a zoom by hand and an automatic one meet, the one by hand wins.
+
+**Good to know:** the live view cannot know what comes next, so its zooms start about a
+second later than in the finished video and move more simply (`liveCamera.ts`, while the
+video uses `zoomPlanner.ts`). Background, margin and vertical shape are not shown there.
+
+**Checked:** 299/299 tests, typecheck, package; the whole app on Diego's two screens, filming
+only a small test window: clicking to zoom, moving on, the recorder bar, the switch, the
+result in the editor. The live view costs the recording nothing (59.8 pictures per second
+with it, 59.3 without).
+**Not checked:** pressing Ctrl+Alt+Z on a real keyboard, and automatic zooms in the live view
+with a real mouse (only their logic is tested).

@@ -25,6 +25,8 @@ export interface CaptureSettings {
   /** chosen devices; absent = system default */
   micId?: string
   webcamId?: string
+  /** false: only zooms the user makes (default true) */
+  autoZoom?: boolean
   outDir: string
   durationSec?: number
   seed?: number
@@ -51,6 +53,19 @@ export interface CaptureMarks {
   beginAtMs?: number
   /** the user paused; the last one may still be open */
   pauses?: Array<{ fromMs: number; toMs?: number }>
+  /** zooms the user made while recording; the last one may still be open */
+  zooms?: MarkedZoom[]
+  /** false: only those, no automatic ones */
+  autoZoom?: boolean
+}
+
+export interface MarkedZoom {
+  fromMs: number
+  toMs?: number
+  /** place as a part (0..1) of the width and height of the picture */
+  x: number
+  y: number
+  still?: boolean
 }
 
 export interface CaptureBackend {

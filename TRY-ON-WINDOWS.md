@@ -4,7 +4,7 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Start `dist\0.5.2\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.5.2-win.zip` and
+Start `dist\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.6.0-win.zip` and
 start `PunchIn.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -36,7 +36,15 @@ app is not signed: "More info", "Run anyway".
 
 If recording does not start, the message says why; please copy it.
 
-## 2. Other things to record
+## 2. Live view and your own zooms (two screens)
+
+1. Choose one screen and press **Record**. *Expected:* the live view opens on the other one.
+2. Click a few things on the filmed screen. *Expected:* the live view zooms in there, and out again.
+3. Click a place in the live view: it zooms in and stays. Click again: back.
+4. Press Ctrl+Alt+Z, move the mouse, press it again. *Expected:* it zooms in and follows.
+5. Stop. *Expected:* your own zooms are in the timeline and can be changed.
+
+## 3. Other things to record
 
 - One window instead of the screen; move and resize it while recording.
   Close it while recording: the recording should end by itself and be usable.
@@ -47,7 +55,7 @@ If recording does not start, the message says why; please copy it.
 - A game or a video in full screen, at 60 frames per second.
 - Start again and delete, both in the recorder bar.
 
-## 3. Editing and export
+## 4. Editing and export
 
 - **Captions with real speech**: the first time it downloads a speech model
   (190 MB) after you press the button; later it works offline. *Only tested with
@@ -58,7 +66,7 @@ If recording does not start, the message says why; please copy it.
   0.5.0 exports have a variable frame rate; sound and picture must stay together.
 - Dragging the finished file from the export window into a folder or browser.
 
-## 4. When things go wrong
+## 5. When things go wrong
 
 - End PunchIn in the Task Manager while recording, start it again.
   *Expected:* the recording is offered for recovery, and works.
