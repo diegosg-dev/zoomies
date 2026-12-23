@@ -7,6 +7,7 @@ import { loadBackdrop } from '../shared/render/backdropImage'
 import { browserKit } from '../shared/render/browserKit'
 import { loadCaptionFont } from '../shared/render/captionFont'
 import { drawScene, type Picture, type SceneFrame } from '../shared/render/scene'
+import { SmoothClock } from '../shared/render/smoothClock'
 import { appOutputSize, planScene, sceneAt, type ScenePlan } from '../shared/render/scenePlan'
 
 /**
@@ -120,6 +121,9 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   let pausedAt = 0
   let startedFrom = 0
   let startedClock = 0
+  const clock = new SmoothClock()
+  /** the time of the sound, evened out for the picture; null when it has just started */
+  let shown: number | null = null
   let raf = 0
   let sources: AudioBufferSourceNode[] = []
   let backdrop: SceneFrame['backdropImage'] = null
@@ -128,7 +132,14 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
 
   const duration = (): number => timeline?.durationNew ?? recorded
   const toOld = (t: number): number => (timeline ? timeline.toOld(t) : t)
-  const now = (): number => (playing ? Math.min(duration(), startedFrom + audio.currentTime - startedClock) : pausedAt)
+  const heard = (): number => startedFrom + audio.currentTime - startedClock
+  const now = (): number => (playing ? Math.min(duration(), shown ?? heard()) : pausedAt)
+  const restart = (): void => {
+    startedFrom = pausedAt
+    startedClock = audio.currentTime
+    clock.reset()
+    shown = null
+  }
 
   const setGains = (): void => {
     for (const { name, gain } of tracks) gain.gain.value = project.audio?.[name] ?? 1
@@ -164,7 +175,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     const showWebcam = project.webcamBubble?.enabled ?? true
     plan = planScene(
       { ...meta, project },
-      { out, aspect: project.aspect, webcam: showWebcam ? webcamPicture : null }
+      { out, aspect: project.aspect, webcam: showWebcam ? webcamPicture : null, timeline }
     )
   }
 
@@ -206,8 +217,9 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     if (webcam) webcam.currentTime = Math.min(Math.max(0, toOld(t) - webcamOffset), webcam.duration)
   }
 
-  const tick = (): void => {
+  const tick = (refresh: number): void => {
     if (!playing || destroyed) return
+    shown = clock.tick(heard(), refresh / 1000)
     const t = now()
     if (t >= duration()) {
       player.pause()
@@ -228,8 +240,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       if (playing || destroyed) return
       if (pausedAt >= duration() - 0.05) pausedAt = 0
       place(pausedAt)
-      startedFrom = pausedAt
-      startedClock = audio.currentTime
+      restart()
       playing = true
       startSound(pausedAt)
       opts.onPlayingChange(true)
@@ -252,8 +263,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       pausedAt = Math.max(0, Math.min(t, duration()))
       place(pausedAt)
       if (playing) {
-        startedFrom = pausedAt
-        startedClock = audio.currentTime
+        restart()
         startSound(pausedAt)
       }
       draw()

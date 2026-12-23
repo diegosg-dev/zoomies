@@ -1,11 +1,10 @@
 # Try on Windows
 
-**A real recording on Windows has still never been made.** Everything around it
-has now run on Diego's laptop (Windows 11, Intel Iris Xe): see "Already tried"
-at the end. A test recording shows the real screen, microphone and camera, so it
-waits for Diego. This list is what to check, most important first.
+Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) on
+2026-12-23; nobody has gone through the points below with them yet. What was
+tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Start `dist\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.5.0-win.zip` and
+Start `dist\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.5.1-win.zip` and
 start `PunchIn.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 

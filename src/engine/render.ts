@@ -157,7 +157,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     check()
     const lanes = Math.min(segments.length, encoders.length)
 
-    const plan = planScene(meta, { out, aspect: req.aspect, webcam })
+    const plan = planScene(meta, { out, aspect: req.aspect, webcam, timeline })
     const { folder } = media
     const image = meta.project.background.image
     const backdrop = image && meta.project.background.backdrop === 'image' ? await loadBackdrop(folder, image) : null

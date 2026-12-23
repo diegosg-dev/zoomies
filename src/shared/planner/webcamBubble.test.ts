@@ -158,4 +158,15 @@ describe('bubbleAt', () => {
     expect(mid.w).toBeGreaterThanOrEqual(Math.min(first.w, path.keyframes[1]!.w) - 1e-9)
     expect(mid.w).toBeLessThanOrEqual(Math.max(first.w, path.keyframes[1]!.w) + 1e-9)
   })
+
+  it('moves evenly between keyframes instead of stopping at each one', () => {
+    const path = planWebcamBubble(zoomPath(384, 216), [{ start: 2, end: 6, x: 1700, y: 950 }], opts({ homeCorner: 'tl' }))
+    const x = (t: number): number => bubbleAt(path, t).w
+    for (let t = 1.8; t < 2.4; t += 1 / 60) {
+      const early = Math.abs(x(t + 0.002) - x(t))
+      const middle = Math.abs(x(t + 0.01) - x(t + 0.008))
+      expect(early).toBeGreaterThan(middle * 0.7)
+      expect(early).toBeLessThan(middle * 1.4)
+    }
+  })
 })

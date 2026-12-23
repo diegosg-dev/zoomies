@@ -579,3 +579,31 @@ pictures match (3,414 compared, camera and cuts included, the worst 52.5 dB). Ex
 
 **Not checked:** the new recording command on a real screen (only with a made-up
 one), and other graphics cards than Intel. No existing test was changed.
+
+## Smoother motion — 2026-12-23 (Diego: "the zoom-in and all that is clunky") — version 0.5.1
+
+**What was wrong**
+- The camera was planned on the uncut recording, so it jumped wherever a pause was
+  cut out: in one recording from 2x to almost 1x within one frame.
+- Zooms reached full speed after 0.08 s. They now start gently, land softly and take
+  1 s instead of 0.6 s.
+- Between two near actions it went out and in again. It now goes straight across
+  (at most 1.5 s between the zooms), rising a little on a long way.
+- It chased the pointer with a spring. The way is now averaged over past and
+  future, so it neither trails behind nor starts abruptly. Same for vertical videos.
+- The camera bubble stopped at each of its 30 positions per second.
+- The preview was timed by the sound card, whose clock moves in steps of 8-21 ms.
+
+**Measured** on the mouse data and cuts of three real recordings (the videos were not
+looked at): largest change of zoom speed between two frames 39 -> 0.11 (logarithm
+per second), jerky frames 28 -> 0.
+
+**Checked:** 278/278 tests, typecheck, package; the packaged app plays a made-up
+recording at 60 fps and exports it no slower than 0.5.0.
+**Not checked:** how it feels to Diego; dragging zooms in the editor by hand.
+
+**Test that changed, not only grew:** "eases like a spring that does not bounce"
+demanded the old quick start (over 85 % done halfway). It now demands soft ends.
+
+**Good to know:** zooms start 0.35 s earlier than before. Which clicks share a zoom has
+not changed, so edits saved in a recording still belong to the same zooms.

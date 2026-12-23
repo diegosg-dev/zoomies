@@ -1,5 +1,6 @@
 import type { RecordingMeta } from '../recording/io'
-import type { ProjectFile, ZoomEdit } from '../recording/types'
+import type { ProjectFile, RecordedEvent, ZoomEdit } from '../recording/types'
+import type { TimelineMap } from '../audio/silence'
 import {
   buildPathFromSegments,
   collectClickActions,
@@ -48,7 +49,7 @@ const clampZoom = (z: number): number => Math.min(8, Math.max(1, z))
 
 /** Shortest zoom that can be made by hand, and the pause the camera needs between two. */
 export const MIN_ZOOM_SEC = 0.5
-export const zoomGapSec = (meta: RecordingMeta): number => plannerOpts(meta).rampSec
+export const zoomGapSec = (meta: RecordingMeta): number => plannerOpts(meta).mergeSec
 
 /** A zoom as the editor shows it: planned or made by hand, with all edits applied. */
 export interface ZoomBlock {
@@ -119,7 +120,7 @@ export function effectiveZoomSegments(meta: RecordingMeta): ZoomSegment[] {
     if (block.disabled) continue
     const prev = out[out.length - 1]
     if (prev && segment.start < prev.end + gap) {
-      // the camera has to get back first; the later zoom keeps its place
+      // the camera needs time to get there; the later zoom keeps its place
       prev.end = segment.start - gap
       if (prev.end - prev.start < 0.3) out.pop()
     }
@@ -146,7 +147,7 @@ export const removeZoom = (project: ProjectFile, block: ZoomBlock): ProjectFile 
 export function freeSpan(meta: RecordingMeta, t: number, except?: string): { start: number; end: number } | null {
   const gap = zoomGapSec(meta)
   let start = 0
-  let end = Math.max(0, meta.manifest.durationSec - gap)
+  let end = Math.max(0, meta.manifest.durationSec - plannerOpts(meta).rampSec) // room for zooming out
   for (const b of zoomBlocks(meta)) {
     if (b.disabled || b.id === except) continue
     if (t >= b.startSec - gap && t <= b.endSec + gap) return null
@@ -154,6 +155,45 @@ export function freeSpan(meta: RecordingMeta, t: number, except?: string): { sta
     else end = Math.min(end, b.startSec - gap)
   }
   return end - start >= MIN_ZOOM_SEC ? { start, end } : null
+}
+
+/**
+ * The zooms in seconds of the finished video. A pause that was cut out next to
+ * an action would leave the camera no time to get there, so a zoom keeps its
+ * full run-up and ends early enough to zoom out.
+ */
+export function finishedZooms(meta: RecordingMeta, timeline: TimelineMap | null): ZoomSegment[] {
+  const zooms = effectiveZoomSegments(meta)
+  if (!timeline) return zooms
+  const { rampSec } = plannerOpts(meta)
+  const lastEnd = Math.max(0, timeline.durationNew - rampSec)
+  const out: ZoomSegment[] = []
+  for (const z of zooms) {
+    const actionT0 = timeline.toNew(z.actionT0)
+    const actionT1 = timeline.toNew(z.actionT1)
+    if (timeline.toNew(z.end) - timeline.toNew(z.start) < 0.2) continue // its action was cut out
+    const start = Math.min(Math.max(0, actionT0 - (z.actionT0 - z.start)), lastEnd)
+    const seen = actionT1 + Math.min(MIN_ZOOM_SEC, z.end - z.actionT1)
+    out.push({ ...z, start, actionT0, actionT1, end: Math.max(start + 0.05, Math.min(lastEnd, Math.max(seen, timeline.toNew(z.end)))) })
+  }
+  return out
+}
+
+/** The way of the pointer in seconds of the finished video. */
+export function finishedPointer(events: RecordedEvent[], { kept, durationNew }: TimelineMap): RecordedEvent[] {
+  const out: RecordedEvent[] = []
+  let i = 0
+  let before = 0 // length of the finished video before kept[i]
+  for (const e of events) {
+    if (!('x' in e)) continue
+    while (i < kept.length && e.t > kept[i]!.end) {
+      before += kept[i]!.end - kept[i]!.start
+      i++
+    }
+    const k = kept[i]
+    out.push({ ...e, t: k ? before + Math.max(0, e.t - k.start) : durationNew })
+  }
+  return out
 }
 
 /**
@@ -167,9 +207,14 @@ export function freeSpan(meta: RecordingMeta, t: number, except?: string): { sta
  * - the result never shows outside the screen (clamping happens in
  *   buildPathFromSegments via clampCenter) and still ends at full screen.
  *
+ * With a timeline the path is in seconds of the finished video: planned on the
+ * recording, the camera would jump wherever a pause was cut out.
+ *
  * Preview and export both call this, so what you see is what you export.
  */
-export function effectiveCameraPath(meta: RecordingMeta): CameraPath {
+export function effectiveCameraPath(meta: RecordingMeta, timeline: TimelineMap | null = null): CameraPath {
   const opts = plannerOpts(meta)
-  return buildPathFromSegments(effectiveZoomSegments(meta), meta.events.events, opts)
+  const zooms = finishedZooms(meta, timeline)
+  if (!timeline) return buildPathFromSegments(zooms, meta.events.events, opts)
+  return buildPathFromSegments(zooms, finishedPointer(meta.events.events, timeline), { ...opts, durationSec: timeline.durationNew })
 }

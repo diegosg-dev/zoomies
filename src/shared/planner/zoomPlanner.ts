@@ -1,4 +1,5 @@
 import type { RecordedEvent, Rect, ScreenSize } from '../recording/types'
+import { smooth } from './smooth'
 
 export interface PlannerOptions {
   screen: ScreenSize
@@ -15,14 +16,16 @@ export interface PlannerOptions {
   groupTimeSec: number
   /** Clicks within this distance of the running centroid group into one action. */
   groupRadiusPx: number
+  /** Actions whose zooms would have less than this between them share one zoom. */
+  mergeSec: number
   /** Length of the zoom-in / zoom-out transition. */
   rampSec: number
-  /** Natural frequency of the follow spring, rad/s (higher = snappier). */
-  followOmega: number
+  /** With no more than this between two zooms the camera goes straight from one to the other. */
+  bridgeSec: number
+  /** How softly the camera follows the cursor: time over which its way is averaged. */
+  followSmoothSec: number
   /** The camera ignores the cursor while it stays within this fraction of the view from its center. */
   followDeadZone: number
-  /** The planner knows the future: aim the follow this far ahead of the cursor. */
-  followLookaheadSec: number
   /** While typing goes on (gaps up to this), a zoom stays on the field being typed into. */
   typingHoldSec: number
   /** Rate of the precomputed camera samples. */
@@ -33,16 +36,17 @@ export const defaultPlannerOptions = (screen: ScreenSize, durationSec: number): 
   screen,
   durationSec,
   maxZoom: 2,
-  anticipationSec: 0.8,
+  anticipationSec: 1.15,
   holdSec: 1.2,
   minZoomSec: 1.0,
   groupTimeSec: 1.0,
   // 220 px on a 1080p screen; the same physical distance on a 4K one
   groupRadiusPx: 220 * Math.max(1, screen.height / 1080),
-  rampSec: 0.7,
-  followOmega: 7,
-  followDeadZone: 0.1,
-  followLookaheadSec: 0.15,
+  mergeSec: 0.35,
+  rampSec: 1,
+  bridgeSec: 1.5,
+  followSmoothSec: 0.24,
+  followDeadZone: 0.14,
   typingHoldSec: 1.6,
   sampleHz: 60
 })
@@ -155,7 +159,7 @@ export function planZoomSegments(
     let end = Math.min(lastActivity + opts.holdSec, maxEnd)
     if (end - start < opts.minZoomSec) end = Math.min(start + opts.minZoomSec, maxEnd)
     const prev = segments[segments.length - 1]
-    if (prev && start <= prev.end + opts.rampSec) {
+    if (prev && start <= prev.end + opts.mergeSec) {
       prev.box = unionBox(prev.box, a.box)
       prev.end = Math.max(prev.end, end)
       prev.actionT1 = Math.max(prev.actionT1, a.t1)
@@ -234,111 +238,180 @@ export function visibleRect(cam: CameraState, screen: ScreenSize): Rect {
 
 type PositionedEvent = Extract<RecordedEvent, { x: number; y: number }>
 
-const SPRING_STIFFNESS = 8
-const springRaw = (u: number): number => 1 - (1 + SPRING_STIFFNESS * u) * Math.exp(-SPRING_STIFFNESS * u)
-
-/** Critically damped spring response, normalized to run 0..1: quick to leave, soft to land, no bounce. */
-export function springEase(u: number): number {
+/**
+ * The movement of a zoom, 0..1: it starts gently, is fastest after a third of
+ * the time and lands softly. Speed and acceleration are zero at both ends, so
+ * the eye never notices a start or a stop.
+ */
+export function glide(u: number): number {
   if (u <= 0) return 0
   if (u >= 1) return 1
-  return springRaw(u) / springRaw(1)
+  return u * u * u * (35 + u * (-105 + u * (126 + u * (-70 + u * 15))))
 }
 
 /** Move `v` just enough that `target` is no further than `dead` away. */
 const chase = (v: number, target: number, dead: number): number =>
   target > v + dead ? target - dead : target < v - dead ? target + dead : v
 
+/** Center and width of what the camera shows; the height follows from the width. */
+interface Pose {
+  x: number
+  y: number
+  w: number
+}
+
+/** The camera position of one zoom at sample k: on its action, then after the cursor. */
+type Hold = (k: number) => Pose
+
+/** Rounds what the last corrections cannot smooth: the edges of the screen. */
+const FINISH_SEC = 0.05
+/** Time to go straight from one zoom to the next, more for a long way. */
+const TRAVEL_SEC = 1.1
+const TRAVEL_FAR_SEC = 0.5
+
+/**
+ * The way from one position to another. The size changes by equal factors, which
+ * the eye sees as an even speed, and the picture moves in a straight line to
+ * where it is going. On a long way between two zooms the camera rises a little,
+ * so that one can see where it goes.
+ */
+function between(a: Pose, b: Pose, e: number, direct: boolean): Pose {
+  let w = a.w * Math.pow(b.w / a.w, e)
+  const q = Math.abs(a.w - b.w) < a.w * 1e-3 ? e : (a.w - w) / (a.w - b.w)
+  const x = a.x + (b.x - a.x) * q
+  const y = a.y + (b.y - a.y) * q
+  if (direct) {
+    const way = Math.hypot(b.x - a.x, b.y - a.y) / Math.min(a.w, b.w)
+    const bell = 4 * e * (1 - e)
+    w *= 1 + Math.min(0.5, 0.4 * Math.max(0, way - 0.3)) * bell * bell
+  }
+  return { x, y, w }
+}
+
+/** The camera while zoomed in: still, until the cursor leaves the middle of the picture. */
+function holdOf(seg: ZoomSegment, cursor: PositionedEvent[], opts: PlannerOptions): Hold {
+  const { screen, sampleHz } = opts
+  const target = clampCenter(seg.x, seg.y, seg.zoom, screen)
+  const w = screen.width / target.zoom
+  const first = Math.ceil(seg.actionT0 * sampleHz)
+  const last = Math.floor(seg.end * sampleHz)
+  // the average reaches this far to both sides
+  const reach = Math.ceil(opts.followSmoothSec * sampleHz * 3)
+  if (seg.still || last <= first) return () => ({ x: target.cx, y: target.cy, w })
+  const n = last - first + 1 + 2 * reach
+  const xs = new Float64Array(n)
+  const ys = new Float64Array(n)
+  let { cx, cy } = target
+  let lo = 0
+  let hi = cursor.length // first event after the action began
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (cursor[mid]!.t < seg.actionT0) lo = mid + 1
+    else hi = mid
+  }
+  let i = lo - 1
+  for (let k = 0; k < n; k++) {
+    const t = Math.min(seg.end, (first - reach + k) / sampleHz)
+    while (i + 1 < cursor.length && cursor[i + 1]!.t <= t) i++
+    if (i >= lo) {
+      const p = cursor[i]!
+      const next = clampCenter(
+        chase(cx, p.x, w * opts.followDeadZone), chase(cy, p.y, (w * screen.height / screen.width) * opts.followDeadZone), target.zoom, screen)
+      cx = next.cx
+      cy = next.cy
+    }
+    xs[k] = cx
+    ys[k] = cy
+  }
+  const sx = smooth(xs, opts.followSmoothSec * sampleHz)
+  const sy = smooth(ys, opts.followSmoothSec * sampleHz)
+  return (k) => {
+    const at = Math.max(0, Math.min(n - 1, k - first + reach))
+    return { x: sx[at]!, y: sy[at]!, w }
+  }
+}
+
 /**
  * Build the camera path for a set of zoom segments: zoom in just before the
- * action, hold, follow the mouse gently, zoom out when idle. Pure function;
- * shared by the automatic planner and the project-edit pipeline so preview and
- * export always match.
+ * action, hold, follow the mouse gently, zoom out when idle, or go straight on
+ * when the next zoom is near. Pure function; shared by the automatic planner
+ * and the project-edit pipeline so preview and export always match.
  *
- * Inside a segment two things are simulated at a fixed rate and combined: a
- * spring that carries the camera center after the cursor (with a dead zone, so
- * small movements leave the picture still), and the spring ease between full
- * screen and the zoomed view. The follow keeps running through the zoom-out,
- * so nothing ever stops or changes direction abruptly.
+ * The whole way is known in advance, so nothing here reacts: the position while
+ * zoomed is averaged over past and future, and the ways between positions are
+ * blended over it while it keeps moving. The camera therefore never stops or
+ * changes direction abruptly, and never lags behind.
  */
 export function buildPathFromSegments(
   segments: ZoomSegment[],
   events: RecordedEvent[],
   opts: PlannerOptions
 ): CameraPath {
-  const { screen, durationSec } = opts
+  const { screen, durationSec, sampleHz } = opts
   const W = screen.width
   const H = screen.height
-  const dt = 1 / opts.sampleHz
-  const home: CameraState = { cx: W / 2, cy: H / 2, zoom: 1 }
-  const keyframes: CameraKeyframe[] = [{ t: 0, ...home }]
-  const push = (t: number, s: CameraState): void => {
-    const last = keyframes[keyframes.length - 1]!
-    if (t - last.t < 1e-6) {
-      if (keyframes.length > 1) Object.assign(last, s)
-      return
-    }
-    keyframes.push({ t, ...s })
-  }
-
-  const positioned = events
+  const home: Pose = { x: W / 2, y: H / 2, w: W }
+  const atHome: Hold = () => home
+  const cursor = events
     .filter((e): e is PositionedEvent => 'x' in e && 'y' in e)
     .sort((a, b) => a.t - b.t)
 
+  // ---------- when the camera goes from where to where ----------
+  const moves: Array<{ from: number; to: number; a: Hold; b: Hold; direct: boolean }> = []
+  let prev: { seg: ZoomSegment; hold: Hold; arrived: number } | null = null
+  const leave = (p: NonNullable<typeof prev>): void => {
+    const from = Math.max(p.arrived, p.seg.end)
+    moves.push({ from, to: Math.max(from + 1 / sampleHz, Math.min(durationSec, from + opts.rampSec)), a: p.hold, b: atHome, direct: false })
+  }
   for (const seg of segments) {
     const start = Math.max(0, seg.start)
-    const out = Math.min(durationSec, seg.end + opts.rampSec)
-    if (out - start < dt) continue
+    if (start >= durationSec) continue
+    const hold = holdOf(seg, cursor, opts)
     // reach full zoom shortly before the action itself
-    const rampIn = Math.min(opts.rampSec, Math.max(0.05, seg.actionT0 - start) * 0.9)
-    const rampOut = Math.max(dt, out - seg.end)
-    const target = clampCenter(seg.x, seg.y, seg.zoom, screen)
-    const z = target.zoom
-    const deadX = (W / z) * opts.followDeadZone
-    const deadY = (H / z) * opts.followDeadZone
-
-    let { cx, cy } = target
-    let vx = 0
-    let vy = 0
-    let ei = 0
-    push(start, home)
-    const steps = Math.ceil((out - start) / dt - 1e-9)
-    for (let i = 1; i <= steps; i++) {
-      const t = Math.min(out, start + i * dt)
-      // follow only once the action has begun: before that the cursor is still
-      // travelling towards the spot the camera is already looking at
-      if (t >= seg.actionT0 && !seg.still) {
-        const ahead = Math.min(seg.end, t + opts.followLookaheadSec)
-        while (ei + 1 < positioned.length && positioned[ei + 1]!.t <= ahead) ei++
-        const p = positioned[ei]
-        const seen = p && p.t <= ahead && p.t >= seg.actionT0
-        const want = seen ? clampCenter(chase(cx, p.x, deadX), chase(cy, p.y, deadY), z, screen) : { cx, cy }
-        const k = opts.followOmega
-        vx += (k * k * (want.cx - cx) - 2 * k * vx) * dt
-        vy += (k * k * (want.cy - cy) - 2 * k * vy) * dt
-        const next = clampCenter(cx + vx * dt, cy + vy * dt, z, screen)
-        cx = next.cx
-        cy = next.cy
-      }
-      const w = t < seg.end ? springEase((t - start) / rampIn) : 1 - springEase((t - seg.end) / rampOut)
-      if (w <= 0) {
-        push(t, home)
-        continue
-      }
-      if (w >= 1) {
-        push(t, { cx, cy, zoom: z })
-        continue
-      }
-      // blend the visible rectangles, not center and zoom separately: the
-      // action then travels in a straight line and never drifts off screen
-      const vw = W + (W / z - W) * w
-      const x = (cx - W / z / 2) * w
-      const y = (cy - H / z / 2) * w
-      const zoom = W / vw
-      push(t, clampCenter(x + vw / 2, y + H / zoom / 2, zoom, screen))
+    let arrived = start + Math.min(opts.rampSec, Math.max(0.05, seg.actionT0 - start) * 0.9)
+    if (prev && start - prev.seg.end <= opts.bridgeSec) {
+      const travel = TRAVEL_SEC + TRAVEL_FAR_SEC * Math.min(1, Math.hypot(seg.x - prev.seg.x, seg.y - prev.seg.y) / W)
+      // not before the last action has been seen, unless there is no time for that
+      const seen = Math.min(prev.seg.actionT1 + 0.2, arrived - 0.5)
+      const from = Math.max(prev.arrived, seen, arrived - travel)
+      arrived = Math.max(arrived, from + 0.3)
+      moves.push({ from, to: arrived, a: prev.hold, b: hold, direct: true })
+    } else {
+      if (prev) leave(prev)
+      const from = Math.max(start, moves[moves.length - 1]?.to ?? 0) // very short videos leave no room
+      arrived = Math.max(arrived, from + (from > start ? 0.3 : 0))
+      moves.push({ from, to: arrived, a: atHome, b: hold, direct: false })
     }
+    prev = { seg, hold, arrived }
   }
+  if (prev) leave(prev)
 
-  push(durationSec, home)
+  // ---------- where it is at every moment ----------
+  const n = Math.max(1, Math.ceil(durationSec * sampleHz - 1e-9)) + 1
+  const xs = new Float64Array(n)
+  const ys = new Float64Array(n)
+  const ws = new Float64Array(n)
+  let m = 0
+  for (let k = 0; k < n; k++) {
+    const t = Math.min(durationSec, k / sampleHz)
+    while (m < moves.length && moves[m]!.to <= t) m++
+    const move = moves[m]
+    let p: Pose
+    if (move && t > move.from) p = between(move.a(k), move.b(k), glide((t - move.from) / (move.to - move.from)), move.direct)
+    else p = move ? move.a(k) : home
+    const c = clampCenter(p.x, p.y, W / p.w, screen)
+    xs[k] = c.cx
+    ys[k] = c.cy
+    ws[k] = W / c.zoom
+  }
+  // averages of positions that lie on the screen lie on it as well
+  const soft = [xs, ys, ws].map((v) => smooth(v, FINISH_SEC * sampleHz))
+  const round = (v: number): number => Math.round(v * 1e6) / 1e6
+  const keyframes = Array.from({ length: n }, (_, k): CameraKeyframe => ({
+    t: Math.min(durationSec, k / sampleHz),
+    ...clampCenter(round(soft[0]![k]!), round(soft[1]![k]!), W / round(soft[2]![k]!), screen)
+  }))
+  for (const end of [keyframes[0]!, keyframes[n - 1]!]) Object.assign(end, { cx: W / 2, cy: H / 2, zoom: 1 })
   return { version: 1, screen, durationSec, keyframes: dropStillSamples(keyframes), sampled: true }
 }
 

@@ -64,7 +64,7 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
   const screenInfo = probeMediaInfo(ffmpeg, screenPath)
 
   const out = outputSize(meta.manifest.screen, opts.aspect, opts.outScale ?? 1)
-  const plan = planScene(meta, { out, aspect: opts.aspect, webcam: webcamInfo, style: opts.style, captions: opts.captions })
+  const plan = planScene(meta, { out, aspect: opts.aspect, webcam: webcamInfo, style: opts.style, captions: opts.captions, timeline })
   const duration = timeline ? timeline.durationNew : durationSec
   const totalFrames = Math.max(1, Math.round(duration * outFps))
 

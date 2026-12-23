@@ -1,4 +1,5 @@
 import { CORNERS, type Corner, type Rect, type ScreenSize } from '../recording/types'
+import { smooth } from './smooth'
 import { cameraAt, visibleRect, type CameraPath } from './zoomPlanner'
 import { portraitRect } from './verticalPlanner'
 
@@ -81,9 +82,12 @@ export const defaultWebcamBubbleOptions = (
   shrinkDuringZoom: 0.62,
   zoomThreshold: 1.15,
   transitionSec: 0.35,
-  sampleHz: 30,
+  sampleHz: 60,
   homeCorner: 'br'
 })
+
+/** width of the averaging window (standard deviation) as a share of transitionSec */
+const SMOOTH_SHARE = 0.8
 
 /** Bubble rect (content fractions) for a corner at a given size. */
 function cornerRect(corner: Corner, w: number, h: number, margin: number): Rect {
@@ -110,8 +114,8 @@ function bubbleSize(widthFrac: number, opts: WebcamBubbleOptions): { w: number; 
  * is the corner farthest from that focus at shrunk size; when idle the target
  * is the home corner at full size. Consecutive zoomed samples share one
  * corner choice (from their mean focus) so it never flickers mid-zoom, then
- * x/y/w/h are EMA-smoothed so moves glide instead of jumping. Rects are
- * clamped fully inside the content area.
+ * x/y/w/h are averaged over past and future, so moves start and land softly
+ * together with the camera. Rects are clamped fully inside the content area.
  */
 export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts: WebcamBubbleOptions): BubblePath {
   const dt = 1 / Math.max(1, opts.sampleHz)
@@ -176,33 +180,23 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
     i = j
   }
 
-  // EMA-smooth the targets; alpha from the time constant
-  const alpha = Math.min(1, dt / Math.max(0.05, opts.transitionSec))
-  const keyframes: BubbleKeyframe[] = []
-  let cur = { ...target[0]! }
-  for (let k = 0; k <= n; k++) {
-    const tg = target[k]!
-    cur = {
-      x: cur.x + alpha * (tg.x - cur.x),
-      y: cur.y + alpha * (tg.y - cur.y),
-      w: cur.w + alpha * (tg.w - cur.w),
-      h: cur.h + alpha * (tg.h - cur.h)
-    }
+  const soft = (get: (r: Rect) => number): Float64Array =>
+    smooth(Float64Array.from(target, get), Math.max(0.05, opts.transitionSec) * SMOOTH_SHARE * opts.sampleHz)
+  const [xs, ys, ws, hs] = [soft((r) => r.x), soft((r) => r.y), soft((r) => r.w), soft((r) => r.h)]
+  const keyframes = target.map((_, k): BubbleKeyframe => {
     // keep the bubble fully inside the content area
-    const w = Math.min(cur.w, 1 - 2 * margin)
-    const h = Math.min(cur.h, 1 - 2 * margin)
-    keyframes.push({
+    const w = Math.min(ws[k]!, 1 - 2 * margin)
+    const h = Math.min(hs[k]!, 1 - 2 * margin)
+    return {
       t: Math.min(opts.durationSec, k * dt),
-      x: Math.min(Math.max(cur.x, margin), 1 - margin - w),
-      y: Math.min(Math.max(cur.y, margin), 1 - margin - h),
+      x: Math.min(Math.max(xs[k]!, margin), 1 - margin - w),
+      y: Math.min(Math.max(ys[k]!, margin), 1 - margin - h),
       w,
       h
-    })
-  }
+    }
+  })
   return { version: 1, durationSec: opts.durationSec, keyframes }
 }
-
-const smootherstep = (u: number): number => u * u * u * (u * (u * 6 - 15) + 10)
 
 /** Sample the bubble path at time t (content-fraction rect). Continuous. */
 export function bubbleAt(path: BubblePath, t: number): Rect {
@@ -222,7 +216,9 @@ export function bubbleAt(path: BubblePath, t: number): Rect {
   const a = kfs[lo]!
   const b = kfs[hi]!
   const u = (t - a.t) / (b.t - a.t)
-  const s = smootherstep(u)
+  // the samples are a smooth curve already; easing between them would stop the
+  // bubble at every single one
+  const s = u
   return {
     x: a.x + (b.x - a.x) * s,
     y: a.y + (b.y - a.y) * s,

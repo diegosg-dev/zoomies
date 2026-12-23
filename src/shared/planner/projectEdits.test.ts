@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { RecordingMeta } from '../recording/io'
 import { defaultProjectFile } from '../recording/types'
 import type { ProjectFile, RecordedEvent } from '../recording/types'
+import { makeTimelineMap } from '../audio/silence'
 import { planRecording } from '../pipeline'
 import { cameraAt, visibleRect } from './zoomPlanner'
-import { autoZoomSegments, effectiveCameraPath, editZoom, effectiveZoomSegments, freeSpan, removeZoom, zoomBlocks, zoomGapSec } from './projectEdits'
+import { autoZoomSegments, effectiveCameraPath, editZoom, effectiveZoomSegments, finishedPointer, finishedZooms, freeSpan, removeZoom, zoomBlocks, zoomGapSec } from './projectEdits'
 
 const click = (t: number, x: number, y: number): RecordedEvent => ({ t, type: 'click', x, y, button: 'left' })
 const move = (t: number, x: number, y: number): RecordedEvent => ({ t, type: 'move', x, y })
@@ -160,5 +161,35 @@ describe('zooms edited by hand', () => {
     expect(own).toMatchObject({ added: true, scale: 1.8 })
     expect(removeZoom(m.project, own).zooms).toEqual([])
     expect(removeZoom(m.project, first!).zooms.find((z) => z.id === first!.id)?.disabled).toBe(true)
+  })
+})
+
+describe('camera in a video with cuts', () => {
+  const screen = { width: 1920, height: 1080 }
+  const viewsAt = (m: RecordingMeta, cuts: Array<{ start: number; end: number }>) => {
+    const timeline = makeTimelineMap(cuts, m.manifest.durationSec)
+    const path = effectiveCameraPath(m, timeline)
+    return { timeline, path }
+  }
+  it('does not jump where a pause was cut out in the middle of a zoom', () => {
+    // the second cut takes away most of the time the camera has to zoom in
+    const { timeline, path } = viewsAt(meta(twoClicks), [{ start: 3, end: 5 }, { start: 7, end: 7.8 }])
+    for (let t = 1 / 60; t < timeline.durationNew; t += 1 / 60) {
+      expect(Math.abs(Math.log(cameraAt(path, t).zoom / cameraAt(path, t - 1 / 60).zoom)) * 60).toBeLessThan(3)
+    }
+    expect(cameraAt(path, timeline.toNew(8)).zoom).toBeCloseTo(2, 3)
+    expect(cameraAt(path, timeline.durationNew).zoom).toBe(1)
+  })
+  it('keeps the pointer in sight and leaves out zooms whose action was cut out', () => {
+    const { timeline, path } = viewsAt(meta(twoClicks), [{ start: 0.5, end: 6 }])
+    const r = visibleRect(cameraAt(path, timeline.toNew(8)), screen)
+    expect(1500).toBeGreaterThan(r.x)
+    expect(1500).toBeLessThan(r.x + r.w)
+    expect(finishedZooms(meta(twoClicks), timeline)).toHaveLength(1)
+  })
+  it('puts the pointer where the timeline puts it', () => {
+    const timeline = makeTimelineMap([{ start: 2, end: 3 }, { start: 5, end: 7.5 }], 12)
+    const events = Array.from({ length: 120 }, (_, i) => move(i / 10, i, i))
+    finishedPointer(events, timeline).forEach((e, i) => expect(e.t).toBeCloseTo(timeline.toNew(events[i]!.t), 9))
   })
 })

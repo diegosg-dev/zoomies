@@ -1,4 +1,5 @@
 import type { RecordedEvent, Rect, ScreenSize } from '../recording/types'
+import { smooth } from './smooth'
 import { cameraAt, type CameraKeyframe, type CameraPath } from './zoomPlanner'
 
 /**
@@ -40,41 +41,41 @@ export function planVerticalCamera(path: CameraPath, aspect = 9 / 16): CameraPat
 
 /** A portrait crop is already a close-up; only this share of a landscape zoom is added on top. */
 const PORTRAIT_ZOOM_SHARE = 0.4
-const FOLLOW_OMEGA = 5
-const LOOKAHEAD_SEC = 0.3
+const FOLLOW_SMOOTH_SEC = 0.32
 const DEAD_ZONE = 0.14
 const SAMPLE_HZ = 60
 
 /**
  * Camera for the vertical version. A portrait crop shows less than a third of
  * the screen's width, so staying in the middle misses most of what happens.
- * This one travels sideways with the pointer for the whole video (spring, dead
- * zone, a little look-ahead) and zooms more gently than the landscape camera.
+ * This one travels sideways with the pointer for the whole video (dead zone,
+ * averaged over past and future) and zooms more gently than the landscape camera.
  */
 export function followVertically(path: CameraPath, events: RecordedEvent[], aspect = 9 / 16): CameraPath {
   const { screen, durationSec } = path
   const pts = events.filter((e): e is Extract<RecordedEvent, { x: number; y: number }> => 'x' in e && 'y' in e)
-  const dt = 1 / SAMPLE_HZ
-  const keyframes: CameraKeyframe[] = []
-  let i = 0
-  let cx = pts[0]?.x ?? screen.width / 2
-  let vx = 0
-  for (let k = 0; k <= Math.ceil(durationSec * SAMPLE_HZ); k++) {
-    const t = Math.min(durationSec, k * dt)
+  const n = Math.ceil(durationSec * SAMPLE_HZ) + 1
+  const view = Array.from({ length: n }, (_, k) => {
+    const t = Math.min(durationSec, k / SAMPLE_HZ)
     const base = cameraAt(path, t)
     const zoom = 1 + (base.zoom - 1) * PORTRAIT_ZOOM_SHARE
     const h = screen.height / zoom
-    const w = h * aspect
-    while (i + 1 < pts.length && pts[i + 1]!.t <= t + LOOKAHEAD_SEC) i++
+    return { t, zoom, w: h * aspect, cy: Math.min(Math.max(base.cy, h / 2), screen.height - h / 2) }
+  })
+  const xs = new Float64Array(n)
+  let i = 0
+  let cx = pts[0]?.x ?? screen.width / 2
+  view.forEach(({ t, w }, k) => {
+    while (i + 1 < pts.length && pts[i + 1]!.t <= t) i++
     const p = pts[i]
     const dead = w * DEAD_ZONE
-    let want = cx
-    if (p && p.x > cx + dead) want = p.x - dead
-    else if (p && p.x < cx - dead) want = p.x + dead
-    vx += (FOLLOW_OMEGA * FOLLOW_OMEGA * (want - cx) - 2 * FOLLOW_OMEGA * vx) * dt
-    cx = Math.min(Math.max(cx + vx * dt, w / 2), screen.width - w / 2)
-    const cy = Math.min(Math.max(base.cy, h / 2), screen.height - h / 2)
-    keyframes.push({ t, cx, cy, zoom })
-  }
+    if (p && p.x > cx + dead) cx = p.x - dead
+    else if (p && p.x < cx - dead) cx = p.x + dead
+    cx = Math.min(Math.max(cx, w / 2), screen.width - w / 2)
+    xs[k] = cx
+  })
+  const soft = smooth(xs, FOLLOW_SMOOTH_SEC * SAMPLE_HZ)
+  const keyframes = view.map(({ t, zoom, w, cy }, k): CameraKeyframe =>
+    ({ t, cx: Math.min(Math.max(soft[k]!, w / 2), screen.width - w / 2), cy, zoom }))
   return { version: 1, screen, durationSec, keyframes, sampled: true }
 }

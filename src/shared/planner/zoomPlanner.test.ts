@@ -7,8 +7,8 @@ import {
   clampCenter,
   collectClickActions,
   defaultPlannerOptions,
+  glide,
   planZoomSegments,
-  springEase,
   visibleRect
 } from './zoomPlanner'
 
@@ -280,21 +280,63 @@ describe('camera motion', () => {
     expect(segs[0]!.x).toBe(900)
   })
 
-  it('eases like a spring that does not bounce', () => {
-    expect(springEase(0)).toBe(0)
-    expect(springEase(1)).toBe(1)
+  it('glides: soft at both ends, landing softer than it starts, no bounce', () => {
+    expect(glide(0)).toBe(0)
+    expect(glide(1)).toBe(1)
     let prev = 0
     for (let u = 0.01; u <= 1; u += 0.01) {
-      expect(springEase(u)).toBeGreaterThan(prev)
-      expect(springEase(u)).toBeLessThanOrEqual(1)
-      prev = springEase(u)
+      expect(glide(u)).toBeGreaterThan(prev)
+      expect(glide(u)).toBeLessThanOrEqual(1)
+      prev = glide(u)
     }
-    expect(springEase(0.5)).toBeGreaterThan(0.85) // most of the way there early on
+    expect(glide(0.05)).toBeLessThan(0.01) // no snap at the start
+    expect(glide(0.95)).toBeGreaterThan(0.999)
+    expect(glide(0.5)).toBeGreaterThan(0.7)
     const path = buildCameraPath([click(4, 500, 400)], opts(12))
     for (let t = 0; t <= 12; t += 1 / 60) {
       const z = cameraAt(path, t).zoom
       expect(z).toBeGreaterThanOrEqual(1)
       expect(z).toBeLessThanOrEqual(opts().maxZoom + 1e-9)
     }
+  })
+
+  /** largest change of the picture's speed from one frame to the next: size (log per second), position (views per second) */
+  const roughness = (path: ReturnType<typeof buildCameraPath>, until: number): { zoom: number; pan: number } => {
+    const worst = { zoom: 0, pan: 0 }
+    let was: { zoom: number; pan: number } | null = null
+    for (let k = 1; k < until * 60; k++) {
+      const a = cameraAt(path, (k - 1) / 60)
+      const b = cameraAt(path, k / 60)
+      const now = { zoom: Math.log(b.zoom / a.zoom) * 60, pan: (Math.hypot(b.cx - a.cx, b.cy - a.cy) * 60 * b.zoom) / screen.width }
+      if (was) {
+        worst.zoom = Math.max(worst.zoom, Math.abs(now.zoom - was.zoom))
+        worst.pan = Math.max(worst.pan, Math.abs(now.pan - was.pan))
+      }
+      was = now
+    }
+    return worst
+  }
+
+  it('never changes speed abruptly, whatever is clicked', () => {
+    const rnd = mulberry32(11)
+    for (let trial = 0; trial < 20; trial++) {
+      const stops = [{ t: 0, x: 960, y: 540 }]
+      while (stops[stops.length - 1]!.t < 24) stops.push({ t: stops[stops.length - 1]!.t + 1 + rnd() * 5, x: rnd() * 1920, y: rnd() * 1080 })
+      const clicks = stops.slice(1).map((s) => click(s.t, s.x, s.y))
+      const r = roughness(buildCameraPath([...travel(stops), ...clicks].sort((a, b) => a.t - b.t), opts(32)), 32)
+      expect(r.zoom).toBeLessThan(0.3)
+      expect(r.pan).toBeLessThan(0.45)
+    }
+  })
+
+  it('goes straight from one action to the next instead of out and in again', () => {
+    const path = buildCameraPath([click(4, 300, 300), click(7.6, 1600, 800)], opts(14))
+    let least = Infinity
+    for (let t = 4; t < 7.6; t += 1 / 60) least = Math.min(least, cameraAt(path, t).zoom)
+    expect(least).toBeGreaterThan(1.25)
+    expect(cameraAt(path, 7.6).cx).toBeCloseTo(clampCenter(1600, 800, 2, screen).cx, 3)
+    // with more time between them it does return to the full screen
+    const apart = buildCameraPath([click(4, 300, 300), click(9, 1600, 800)], opts(14))
+    expect(cameraAt(apart, 6.5).zoom).toBe(1)
   })
 })
