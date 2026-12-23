@@ -78,4 +78,27 @@ describe('exportRecording (integration, real ffmpeg)', () => {
     const fullInfo = probeMediaInfo(ffmpeg, join(dir, 'full.mp4'))
     expect(Math.abs(fullInfo.durationSec - 4)).toBeLessThan(0.5)
   }, 180000)
+
+  it('exports a vertical 9:16 Shorts version from the same recording', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'punchin-export-vert-'))
+    const recDir = join(dir, 'rec')
+    await generateTestRecording({ outDir: recDir, screen: { width: 640, height: 360 }, durationSec: 3, fps: 10, seed: 3, webcam: false })
+    const outPath = join(dir, 'vertical.mp4')
+    const result = await exportRecording({
+      recordingDir: recDir,
+      outPath,
+      outFps: 10,
+      aspect: '9:16',
+      cutSilences: false
+    })
+    const ffmpeg = resolveFfmpegPath()
+    const info = probeMediaInfo(ffmpeg, outPath)
+    expect(info.height).toBe(360)
+    expect(info.width % 2).toBe(0) // h264 needs even dimensions
+    expect(info.width / info.height).toBeCloseTo(9 / 16, 1)
+    expect(info.hasAudio).toBe(true)
+    expect(Math.abs(info.durationSec - 3)).toBeLessThan(0.5)
+    expect(result.width).toBe(info.width)
+    expect(result.height).toBe(info.height)
+  }, 120000)
 })

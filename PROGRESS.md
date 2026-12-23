@@ -147,3 +147,19 @@ Repo: this folder. Local only — commits go to `main`, no remote, no push.
   gapped mic track), typecheck and build clean. Demo on recordings/sample-03
   (10 s with 4 s of pauses): full export 10.00 s -> cut export 6.71 s, 3.31 s
   (33%) saved, audio present.
+
+## Run 1 (continued) — milestone 9: vertical Shorts version (wired end to end)
+
+- Child agent (mistral-large-4-0, shared checkout) delivered the pure planner
+  in new files only: [src/shared/planner/verticalPlanner.ts](src/shared/planner/verticalPlanner.ts)
+  (`portraitRect` — portrait-aspect visible rect clamped on-screen;
+  `planVerticalCamera` — re-centers a landscape camera path for portrait crop).
+  Its 6 tests pass; reviewed and accepted.
+- Wired into export: `ExportOptions.aspect: '9:16'` produces a portrait MP4
+  (even dimensions for h264), `RenderOptions.viewAspect` makes renderFrame use
+  the portrait visible rect (blur backdrop, cursor, click glow all follow),
+  camera path re-centered via planVerticalCamera. New tests: portrait view
+  mapping in renderFrame, vertical export probe (dims/aspect/audio/duration).
+- Checked: 76/76 tests pass, typecheck and build clean. Demo:
+  recordings/sample-02/export-vertical.mp4 (406x720, 192 frames) — frames
+  inspected: portrait card with blurred backdrop, cursor, zoom follows action.

@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
 import { decodeAudioPcm, detectSilences, makeTimelineMap, type TimelineMap } from '../audio/silence'
 import { planRecording } from '../pipeline'
+import { planVerticalCamera } from '../planner/verticalPlanner'
 import { RECORDING_FILES, readRecordingMeta } from '../recording/io'
 import type { ScreenSize } from '../recording/types'
 import { cursorStateAt, defaultCursorOptions } from './cursor'
@@ -32,6 +33,8 @@ export interface ExportOptions {
   style?: Partial<RenderStyle>
   /** automatic silence cutting; defaults to project.json cutSilences, then true */
   cutSilences?: boolean
+  /** '9:16' exports a vertical Shorts version from the same recording */
+  aspect?: '16:9' | '9:16'
   onProgress?: (done: number, total: number) => void
 }
 
@@ -53,7 +56,7 @@ export interface ExportResult {
  */
 export async function exportRecording(opts: ExportOptions): Promise<ExportResult> {
   const meta = await readRecordingMeta(opts.recordingDir)
-  const path = planRecording(meta)
+  const basePath = planRecording(meta)
   const ffmpeg = opts.ffmpegPath ?? resolveFfmpegPath()
   const screen: ScreenSize = { width: meta.manifest.screen.width, height: meta.manifest.screen.height }
   const videoPath = join(opts.recordingDir, meta.manifest.files.video)
@@ -62,8 +65,11 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
   const inFps = info.fps > 0 ? info.fps : 30
   const outFps = opts.outFps ?? 30
   const outScale = opts.outScale ?? 1
-  const outW = Math.round(screen.width * outScale)
+  const vertical = opts.aspect === '9:16'
   const outH = Math.round(screen.height * outScale)
+  // h264/yuv420p needs even dimensions; vertical width derives from height
+  const outW = vertical ? 2 * Math.round((outH * 9) / 32) : Math.round(screen.width * outScale)
+  const path = vertical ? planVerticalCamera(basePath) : basePath
   const style: RenderStyle = { ...defaultRenderStyle(), ...styleFromProject(meta.project), ...(opts.style ?? {}) }
 
   // Milestone 6: automatic silence cutting. Cuts are detected on the mic
@@ -167,7 +173,8 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
       screen,
       out: { width: outW, height: outH },
       style,
-      spring: defaultSpring()
+      spring: defaultSpring(),
+      viewAspect: vertical ? 9 / 16 : undefined
     }
     const inBuf = Buffer.alloc(inFrameSize)
     const outData = new Uint8ClampedArray(outW * outH * 4)

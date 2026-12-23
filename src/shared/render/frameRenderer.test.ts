@@ -146,6 +146,37 @@ describe('renderFrame', () => {
     expect(centerGain).toBeGreaterThan(edgeGain) // and falls off with distance
   })
 
+  it('maps a portrait view rect when viewAspect is set (vertical Shorts)', () => {
+    const screen = { width: 40, height: 40 }
+    // red channel encodes x position (x * 4) so the mapping is readable
+    const data = new Uint8Array(40 * 40 * 4)
+    for (let y = 0; y < 40; y++) {
+      for (let x = 0; x < 40; x++) {
+        const p = (y * 40 + x) * 4
+        data[p] = x * 4
+        data[p + 1] = 0
+        data[p + 2] = 0
+        data[p + 3] = 255
+      }
+    }
+    const input: FrameInput = { width: 40, height: 40, data }
+    const out = { width: 20, height: 36, data: new Uint8ClampedArray(20 * 36 * 4) }
+    const opts: RenderOptions = {
+      screen,
+      out: { width: 20, height: 36 },
+      style: style({}),
+      spring: noSpring,
+      viewAspect: 9 / 16
+    }
+    renderFrame(input, flatPath(screen, 1), 2, cursorStateAt([], 2, defaultCursorOptions()), opts, out)
+    // portrait vis at zoom 1: h=40, w=22.5, x=8.75 -> left output edge shows input x≈8.75 (red≈35), not x=0
+    const left = px(out, 0, 18)[0]!
+    expect(left).toBeGreaterThan(20)
+    expect(left).toBeLessThan(60)
+    const right = px(out, 19, 18)[0]!
+    expect(right).toBeGreaterThan(100) // right edge shows input x≈30 (red≈120)
+  })
+
   it('uses a blurred, darkened copy of the frame as the backdrop', () => {
     const screen = { width: 128, height: 128 }
     // left half black, right half white

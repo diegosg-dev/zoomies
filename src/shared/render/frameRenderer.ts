@@ -1,6 +1,7 @@
 import type { ScreenSize } from '../recording/types'
 import type { CameraPath, CameraState } from '../planner/zoomPlanner'
 import { cameraAt, visibleRect } from '../planner/zoomPlanner'
+import { portraitRect } from '../planner/verticalPlanner'
 import type { CursorState } from './cursor'
 
 export interface Rgb {
@@ -40,6 +41,8 @@ export interface RenderOptions {
   out: ScreenSize
   style: RenderStyle
   spring: SpringOpts
+  /** portrait view aspect (w/h) for vertical Shorts exports; omit for landscape */
+  viewAspect?: number
 }
 
 export const defaultRenderStyle = (): RenderStyle => ({
@@ -254,7 +257,11 @@ export function renderFrame(
   const data = out.data
   const zoom = renderZoom(path, t, spring)
   const cam: CameraState = { ...cameraAt(path, t), zoom }
-  const vis = visibleRect(cam, screen)
+  // portrait exports use a portrait-aspect visible rect (clamped on-screen);
+  // landscape uses the classic full-width rect
+  const vis = opts.viewAspect
+    ? portraitRect(cam.cx, cam.cy, cam.zoom, screen, opts.viewAspect)
+    : visibleRect(cam, screen)
   const scale = W / screen.width
   const cx0 = Math.round(style.paddingPx * scale)
   const cy0 = Math.round(style.paddingPx * scale)
