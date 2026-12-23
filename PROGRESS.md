@@ -456,11 +456,14 @@ videos.
 - 218/218 tests, typecheck, build.
 - In the real app on this Linux machine, with a fake microphone and webcam:
   record, stop by shortcut, review, vertical, captions (stand-in program),
-  export, cancel, kill and recover. Pictures follow clicks by 50-125 ms, which
-  includes the time the clicked page needed to react.
+  export, cancel, kill and recover. Pictures follow clicks by 50-300 ms,
+  which includes the time the clicked page needed to react on this busy machine.
 - Export speed here, without a graphics card and with other work running: about
   5 frames/s for 720p with webcam, 3 for 1080x1920 (before: about 1 at 1080p).
   Real computers should be much faster; not measured.
+
+- `dist/PunchIn-0.3.0-win.zip` built; its Windows modules are found inside the
+  package (checked without running them).
 
 **Not checked:** anything on Windows, and captions with real speech. No speech
 model was downloaded, as PLAN.md leaves that to the user. See TRY-ON-WINDOWS.md.
