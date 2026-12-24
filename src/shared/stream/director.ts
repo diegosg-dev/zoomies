@@ -1,5 +1,4 @@
-import type { ZoomKey } from '../ipc'
-import { BARELY_ZOOM, CLOSEST_ZOOM, LiveCamera, NORMAL_ZOOM, ZOOM_STEP, type HeldZoom } from '../planner/liveCamera'
+import { LiveCamera, type HeldZoom } from '../planner/liveCamera'
 import type { ZoomSpeed, Rect, ScreenSize } from '../recording/types'
 import type { CursorState } from '../render/cursor'
 
@@ -11,7 +10,8 @@ export type StreamInput =
   | { t: number; type: 'leave' }
   /** typing or scrolling */
   | { t: number; type: 'active' }
-  | { t: number; type: 'key'; key: ZoomKey }
+  /** a zoom by hand, until the next one; null = none */
+  | { t: number; type: 'hold'; zoom: HeldZoom | null }
 
 /** How far the stream runs behind reality, so that zooms can begin before the click. */
 export const STREAM_DELAY_SEC = 1
@@ -43,9 +43,6 @@ export class StreamDirector {
   private track: Spot[] = []
   private clicks: CursorState['clicks'] = []
   private pressed = new Set<string>()
-  private held: HeldZoom | null = null
-  /** where the camera believes the pointer is, as parts of the picture */
-  private pointer = { x: 0.5, y: 0.5 }
 
   constructor(private readonly screen: ScreenSize, how: { auto: boolean; speed: ZoomSpeed }) {
     this.camera.auto = how.auto
@@ -77,34 +74,15 @@ export class StreamDirector {
   }
 
   private lead(e: StreamInput): void {
-    if (e.type === 'key') return this.key(e.key, e.t)
+    if (e.type === 'hold') return this.camera.hold(e.zoom)
     if (e.type === 'active') return this.camera.input(e, e.t)
     if (e.type === 'leave') return
     const at = { x: e.x / this.screen.width, y: e.y / this.screen.height }
-    this.pointer = at
     if (e.type === 'up') this.pressed.delete(e.button)
     else {
       if (e.type === 'down') this.pressed.add(e.button)
       this.camera.input({ type: e.type === 'down' ? 'click' : 'move', ...at }, e.t)
     }
-  }
-
-  /** The same keys as while recording. */
-  private key(key: ZoomKey, now: number): void {
-    const at = this.camera.aim(now)
-    if (key === 'toggle') this.hold(this.held ? null : { ...this.pointer, still: false, zoom: NORMAL_ZOOM })
-    else if (key === 'stay') {
-      if (this.held) this.hold({ ...(this.held.still ? this.pointer : { x: at.cx, y: at.cy }), still: !this.held.still, zoom: this.held.zoom })
-    } else {
-      const zoom = Math.min(CLOSEST_ZOOM, at.zoom * ZOOM_STEP ** (key === 'closer' ? 1 : -1))
-      if (zoom < BARELY_ZOOM) return this.hold(null)
-      this.hold({ ...(at.zoom === 1 ? this.pointer : { x: at.cx, y: at.cy }), still: this.held?.still ?? false, zoom })
-    }
-  }
-
-  private hold(zoom: HeldZoom | null): void {
-    this.held = zoom
-    this.camera.hold(zoom)
   }
 
   private spotAt(t: number): Spot | null {

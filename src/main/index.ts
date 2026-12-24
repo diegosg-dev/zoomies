@@ -2,7 +2,8 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, scree
 import { join, resolve, sep } from 'node:path'
 import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
-import { ZOOM_KEYS, type CaptionProgress, type ExportOptions, type RecordingMedia, type ZoomKey } from '../shared/ipc'
+import { ZOOM_KEYS, type CaptionProgress, type ExportOptions, type LiveState, type RecordingMedia, type ZoomKey } from '../shared/ipc'
+import type { LiveInput } from '../shared/planner/liveCamera'
 import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
 import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
@@ -112,7 +113,15 @@ const stopPictures = (of: Electron.WebContents): void => {
   pictures.delete(of)
 }
 let filmed: RecordingRequest['source'] | null = null
-const aim = new Aim(page, (a) => recording.aimed(a))
+const aim = new Aim(page, (a) => (stream.active ? stream.aimed(a) : recording.aimed(a)))
+const aiming = {
+  async open(source: CaptureSource, state: LiveState): Promise<void> {
+    if (process.platform === 'win32') await aim.open(await placeOf(source), await windowsApi(), state)
+  },
+  update: (s: LiveState) => aim.update(s),
+  input: (e: LiveInput) => aim.input(e),
+  close: () => aim.close()
+}
 /** The zoom keys work in every program, while something is there to be zoomed. */
 const onZoomKey = (cb: ((key: ZoomKey) => void) | null): void => {
   for (const [key, shortcut] of Object.entries(ZOOM_KEYS)) {
@@ -124,6 +133,7 @@ const stream = new StreamWindow({
   load: (w) => page(w, 'stream'),
   ffmpeg: resolveFfmpegPath,
   onZoomKey,
+  aim: aiming,
   onStatus: (s) => {
     if (win && !win.isDestroyed()) win.webContents.send('stream:status', s)
   }
@@ -143,14 +153,7 @@ const recording = new RecordingController({
     input: (e) => liveView.input(e),
     close: () => liveView.close()
   },
-  aim: {
-    async open(request, state) {
-      if (process.platform === 'win32') await aim.open(await placeOf(request.source), await windowsApi(), state)
-    },
-    update: (s) => aim.update(s),
-    input: (e) => aim.input(e),
-    close: () => aim.close()
-  },
+  aim: { ...aiming, open: (request, state) => aiming.open(request.source, state) },
   onZoomKey,
   displayOf: (r) => displayOf(r.source),
   countdownSec: () => settings.get().countdown,

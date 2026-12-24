@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import type { AimAction, ZoomKey } from '../ipc'
+import { ZoomSteering } from '../planner/steering'
 import { STREAM_DELAY_SEC, StreamDirector, type StreamInput, type StreamPicture } from './director'
 
 const screen = { width: 1920, height: 1080 }
@@ -22,6 +24,24 @@ const play = (events: StreamInput[], until: number, how: { auto?: boolean; fps?:
     d.push(known)
     const p = d.step(t)
     out.push({ t, ...p, zoom: screen.width / p.view.w })
+  }
+  return out
+}
+type ByHand = { t: number; key: ZoomKey } | { t: number; aim: AimAction }
+/** What the app makes of keys and of the mouse while Ctrl and Alt are held, on the clock of the user. */
+const steered = (events: StreamInput[], byHand: ByHand[], auto: boolean): StreamInput[] => {
+  let now = 0
+  const out = [...events]
+  const s: ZoomSteering = new ZoomSteering((zoom) => {
+    s.hold(zoom)
+    out.push({ t: now, type: 'hold', zoom })
+  }, () => now)
+  s.camera.auto = auto
+  for (const e of [...events, ...byHand].sort((a, b) => a.t - b.t)) {
+    now = e.t
+    if ('key' in e) s.key(e.key)
+    else if ('aim' in e) s.aimed(e.aim)
+    else if (e.type === 'move' || e.type === 'down' || e.type === 'up') s.input({ type: e.type === 'down' ? 'click' : 'move', x: e.x / screen.width, y: e.y / screen.height })
   }
   return out
 }
@@ -84,13 +104,38 @@ describe('StreamDirector', () => {
   })
 
   it('zooms only by hand when automatic zooms are off', () => {
-    const keys: StreamInput[] = [{ t: 4, type: 'key', key: 'toggle' }, { t: 8, type: 'key', key: 'closer' }, { t: 12, type: 'key', key: 'toggle' }]
-    const f = play([...click(2, 600, 400), ...keys], 16, { auto: false })
+    const keys: ByHand[] = [{ t: 4, key: 'toggle' }, { t: 8, key: 'closer' }, { t: 12, key: 'toggle' }]
+    const f = play(steered(click(2, 600, 400), keys, false), 16, { auto: false })
     expect(at(f, 3).zoom).toBeCloseTo(1)
     expect(at(f, 7).zoom).toBeGreaterThan(1.5)
     expect(shows(at(f, 7), 600, 400)).toBe(true)
     expect(at(f, 11).zoom).toBeGreaterThan(at(f, 7).zoom * 1.2)
     expect(at(f, 15).zoom).toBeLessThan(1.02)
+  })
+
+  it('goes where Ctrl+Alt and the mouse say: wheel, an area, back', () => {
+    const area = { x: 0.25, y: 0.75, still: true, zoom: 3 }
+    const f = play(steered([{ t: 1, type: 'move', x: 960, y: 540 }], [
+      { t: 2, aim: { kind: 'wheel', steps: 2, x: 0.8, y: 0.2 } },
+      { t: 6, aim: { kind: 'area', zoom: area } },
+      { t: 10, aim: { kind: 'click', x: 0.5, y: 0.5 } }
+    ], true), 14)
+    expect(at(f, 5).zoom).toBeCloseTo(1.25 ** 2, 1)
+    expect(at(f, 9).zoom).toBeCloseTo(3, 1)
+    const { view } = at(f, 9)
+    expect(view.x + view.w / 2).toBeCloseTo(480, -1)
+    expect(view.y + view.h / 2).toBeCloseTo(810, -1)
+    expect(at(f, 13).zoom).toBeLessThan(1.02)
+  })
+
+  it('goes on zooming by itself after a zoom by hand', () => {
+    const clicks = [...click(4, 600, 400), ...click(9, 1200, 700)]
+    const f = play(steered(clicks, [{ t: 2, aim: { kind: 'area', zoom: { x: 0.8, y: 0.8, still: true, zoom: 3 } } }, { t: 6, key: 'toggle' }], true), 12)
+    // the click during the zoom by hand does not take the camera away
+    expect(shows(at(f, 5), 600, 400)).toBe(false)
+    expect(at(f, 7.9).zoom).toBeLessThan(1.05)
+    expect(at(f, 10).zoom).toBeGreaterThan(1.5)
+    expect(shows(at(f, 10), 1200, 700)).toBe(true)
   })
 
   it('smooths the pointer without trailing behind it, and hides it off the picture', () => {

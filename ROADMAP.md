@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-24)
 
-Work goes on in **this branch, `zoomies`** (0.10.0): the redesign under the new name,
+Work goes on in **this branch, `zoomies`** (0.10.1): the redesign under the new name,
 with a logo, an installer and the window for OBS. Two older lines stay as they were: `redesign-0.4` (0.8.1,
 where this branch comes from) and `main` (0.3.3), which still has one thing this
 branch needs, see 1.3.

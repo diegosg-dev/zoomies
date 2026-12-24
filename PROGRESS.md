@@ -822,3 +822,19 @@ pixels back is what costs.) From the screen to the live view it takes about 0.18
 - Not tested: OBS itself with this version, a broadcast, a second screen, showing the
   entire screen, and the new uninstall step (Diego has Zoomies installed, so
   `check:install` was not run; it checks that step next time).
+
+## Ctrl+Alt while live — 2026-12-24 (Diego: "I also want ctrl alt control") — version 0.10.1
+
+- Holding Ctrl and the left Alt over what is shown opens the same see-through window as while
+  recording: wheel, drag an area, click. Not in the picture for OBS.
+- What a key or the mouse means is worked out in one place for recordings and the stream now
+  (`planner/steering.ts`, taken out of `recording.ts`). The stream only gets the resulting zoom.
+- **Different from recordings on purpose:** automatic zooms go on after a zoom by hand has ended.
+  A live picture has no editor to add them later, and nobody looks for a switch while live.
+- 357/357 tests pass. `npm run check:stream` on the packaged app: 59 pictures per second, wheel and
+  click zoom, with the real keys but a made-up mouse, because a Windows dialog covered the screen.
+- The delay check failed in four runs while other work kept the computer busy (up to 0.2 s off). Measured
+  in turns with 0.10.0 right after: both pass, both about 0.07-0.09 s off. Not caused by this change.
+- `check:stream` now refuses to run while another Zoomies is live. It had filmed Diego's own live
+  window by mistake (deleted unseen).
+- Not tested: a real mouse wheel, drag and click with the keys held while live, and OBS itself.

@@ -3,7 +3,7 @@ import type { CaptureSource } from '../shared/capture/capture'
 import { loudness } from '../shared/audio/loudness'
 import { clock } from '../shared/edit/timeAxis'
 import { LivePictureView } from '../shared/render/livePicture'
-import { COUNTDOWNS, ZOOM_SHORTCUT } from '../shared/ipc'
+import { AIM_KEYS, COUNTDOWNS, ZOOM_SHORTCUT } from '../shared/ipc'
 import { STREAM_DELAY_SEC } from '../shared/stream/director'
 import {
   api, chooseDevice, chooseSource, micId, mics, recorder, recordingSince, refreshSources, remember, settings, source, sources,
@@ -343,7 +343,7 @@ export function StreamingNow() {
         <i class="square" /> Close window
       </button>
       <p class="hint">
-        Zoom yourself with <Keys keys={ZOOM_SHORTCUT} /> {fps ? <span class="tabular">{fps} pictures per second</span> : null}
+        Hold <Keys keys={AIM_KEYS} /> over what you show and use the mouse: wheel, drag or click. Viewers do not see that. {fps ? <span class="tabular">{fps} pictures per second</span> : null}
       </p>
     </section>
   )

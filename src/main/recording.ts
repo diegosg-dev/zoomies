@@ -1,7 +1,8 @@
 import type { Display } from 'electron'
 import type { CaptureMarks, CaptureSettings, MarkedZoom } from '../shared/capture/capture'
 import type { AimAction, HudAction, HudState, LiveState, ZoomKey } from '../shared/ipc'
-import { BARELY_ZOOM, CLOSEST_ZOOM, LiveCamera, NORMAL_ZOOM, ZOOM_STEP, type HeldZoom, type LiveInput } from '../shared/planner/liveCamera'
+import type { HeldZoom, LiveInput } from '../shared/planner/liveCamera'
+import { ZoomSteering } from '../shared/planner/steering'
 import type { MotionSettings, ZoomSpeed } from '../shared/recording/types'
 import type { RecorderSession } from '../shared/recorder/session'
 import type { UiAction } from '../shared/recorder/uiState'
@@ -49,15 +50,11 @@ export class RecordingController {
   private state: HudState | null = null
   private pauses: Array<{ fromMs: number; toMs?: number }> = []
   private zooms: MarkedZoom[] = []
-  private held: HeldZoom | null = null
   private autoZoom = true
   /** the user switched automatic zooms on again after zooming by hand, so they stay on */
   private autoWanted = false
   private motion: MotionSettings = {}
-  /** knows where the picture is, the same as the windows that show it */
-  private camera = new LiveCamera()
-  /** last place of the pointer in the filmed area, as parts (0..1) of it */
-  private pointer = { x: 0.5, y: 0.5 }
+  private steering = new ZoomSteering((zoom) => this.holdZoom(zoom))
   private changedAt = -Infinity
   private cancel: (() => void) | null = null
   private busy = false
@@ -79,13 +76,12 @@ export class RecordingController {
     this.busy = true
     this.request = request
     this.zooms = []
-    this.held = null
     this.autoZoom = request.autoZoom !== false
     this.autoWanted = false
     this.motion = request.motion ?? {}
     this.changedAt = -Infinity
-    this.camera = new LiveCamera()
-    this.camera.auto = this.autoZoom
+    this.steering = new ZoomSteering((zoom) => this.holdZoom(zoom))
+    this.steering.camera.auto = this.autoZoom
     const { deps } = this
     const wait = deps.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
     const seconds = deps.countdownSec()
@@ -129,7 +125,7 @@ export class RecordingController {
       const motion = Object.keys(this.motion).length > 0 ? this.motion : null
       if (!this.autoZoom || motion) void this.note({ ...(this.autoZoom ? {} : { autoZoom: false }), ...(motion ? { motion } : {}) })
       this.tell()
-      deps.onZoomKey?.((key) => this.zoomKey(key))
+      deps.onZoomKey?.((key) => this.steering.key(key))
       void deps.aim?.open(request, this.liveState()).catch((e) => console.error('aiming:', e))
       deps.report({ type: 'started', dir })
       await deps.hud.open(display, this.state).catch((e) => console.error('recorder bar:', e))
@@ -154,8 +150,7 @@ export class RecordingController {
 
   /** What the user does in the filmed area. */
   input(e: LiveInput): void {
-    if (e.type !== 'active') this.pointer = { x: e.x, y: e.y }
-    this.camera.input(e, Date.now() / 1000)
+    this.steering.input(e)
     this.deps.live?.input(e)
     this.deps.aim?.input(e)
   }
@@ -164,76 +159,50 @@ export class RecordingController {
   holdZoom(zoom: HeldZoom | null): void {
     if (!this.state || this.busy) return
     const now = Date.now()
-    if (!zoom && !this.camera.zoomed(now / 1000)) return
+    const { held, camera } = this.steering
+    if (!zoom && !camera.zoomed(now / 1000)) return
     const open = this.zooms.at(-1)
-    const oneMovement = this.held !== null && open !== undefined && now - this.changedAt < SAME_GESTURE_MS && now - open.fromMs < LONGEST_GESTURE_MS
+    const oneMovement = held !== null && open !== undefined && now - this.changedAt < SAME_GESTURE_MS && now - open.fromMs < LONGEST_GESTURE_MS
     if (zoom) {
       const mark = { x: zoom.x, y: zoom.y, scale: zoom.zoom, ...(zoom.still ? { still: true } : {}) }
       if (oneMovement) this.zooms[this.zooms.length - 1] = { fromMs: open.fromMs, ...mark }
       else {
-        if (this.held && open) open.toMs = now
+        if (held && open) open.toMs = now
         this.zooms.push({ fromMs: now, ...mark })
       }
-    } else if (this.held && open) open.toMs = now
+    } else if (held && open) open.toMs = now
     this.changedAt = now
-    this.held = zoom
     // whoever zooms by hand is in charge from then on
     const takesOver = this.autoZoom && !this.autoWanted
-    if (takesOver) this.camera.auto = this.autoZoom = false
-    this.camera.hold(zoom)
+    if (takesOver) camera.auto = this.autoZoom = false
+    this.steering.hold(zoom)
     this.show({ ...this.state, zoomed: zoom !== null })
     void this.note({ zooms: this.zooms.map((z) => ({ ...z })), ...(takesOver ? { autoUntilMs: now } : {}) })
   }
 
   /** In at the pointer, or out again. */
   toggleZoom(): void {
-    this.holdZoom(this.held ? null : { ...this.pointer, still: false, zoom: NORMAL_ZOOM })
+    this.steering.toggle()
   }
 
-  /**
-   * Closer (positive) or wider than now, starting at `at` when the whole
-   * picture is shown. A zoom that stays where it is grows around `at`.
-   */
-  zoomBy(steps: number, at: { x: number; y: number } = this.pointer, still = false): void {
-    if (!this.state) return
-    const now = this.camera.aim(Date.now() / 1000)
-    const zoom = Math.min(CLOSEST_ZOOM, now.zoom * ZOOM_STEP ** steps)
-    if (zoom < BARELY_ZOOM) return this.holdZoom(null)
-    if (Math.abs(zoom - now.zoom) < 1e-3) return
-    if (now.zoom === 1) return this.holdZoom({ x: at.x, y: at.y, still, zoom })
-    const stays = this.held?.still ?? still
-    const part = stays ? now.zoom / zoom : 1
-    this.holdZoom({ x: at.x + (now.cx - at.x) * part, y: at.y + (now.cy - at.y) * part, still: stays, zoom })
+  /** Closer (positive) or wider than now. */
+  zoomBy(steps: number, at?: { x: number; y: number }, still?: boolean): void {
+    this.steering.by(steps, at, still)
   }
 
   /** What the user did while holding Ctrl and Alt. */
   aimed(a: AimAction): void {
-    if (a.kind === 'wheel') this.zoomBy(a.steps, a)
-    else if (a.kind === 'click') this.holdZoom(this.held ? null : { x: a.x, y: a.y, still: false, zoom: NORMAL_ZOOM })
-    else this.holdZoom(a.zoom)
+    this.steering.aimed(a)
   }
 
   /** Exactly this close, wherever the camera is; 1 = the whole picture. */
   setLevel(level: number): void {
-    const zoom = Math.min(CLOSEST_ZOOM, level)
-    if (!this.state || zoom < BARELY_ZOOM) return this.holdZoom(null)
-    const now = this.camera.aim(Date.now() / 1000)
-    this.holdZoom({ ...(now.zoom === 1 ? this.pointer : { x: now.cx, y: now.cy }), still: this.held?.still ?? false, zoom })
+    this.steering.level(level)
   }
 
   /** Whether a zoom goes after the pointer or stays where it is now. */
   setFollow(on: boolean): void {
-    if (!this.held) return
-    const { cx, cy } = this.camera.aim(Date.now() / 1000)
-    this.holdZoom({ ...(on ? this.pointer : { x: cx, y: cy }), still: !on, zoom: this.held.zoom })
-  }
-
-  private zoomKey(key: ZoomKey): void {
-    if (key === 'toggle') this.toggleZoom()
-    else if (key === 'stay') {
-      // stays here from now on, or follows the pointer again
-      if (this.held) this.setFollow(this.held.still)
-    } else this.zoomBy(key === 'closer' ? 1 : -1)
+    this.steering.follow(on)
   }
 
   /** Counts for the whole recording, whenever it is changed. */
@@ -250,12 +219,12 @@ export class RecordingController {
     this.autoWanted = on
     if (this.request) this.request = { ...this.request, autoZoom: on } // also when starting over
     if (this.state) void this.note({ autoZoom: on, autoUntilMs: undefined })
-    this.camera.auto = on
+    this.steering.camera.auto = on
     this.tell()
   }
 
   private liveState(): LiveState {
-    return { hud: this.state, autoZoom: this.autoZoom, held: this.held, speed: this.motion.speed ?? 'normal' }
+    return { hud: this.state, autoZoom: this.autoZoom, held: this.steering.held, speed: this.motion.speed ?? 'normal' }
   }
 
   private show(state: HudState): void {

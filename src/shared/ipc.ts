@@ -123,10 +123,12 @@ export interface LiveState {
   speed: ZoomSpeed
 }
 
-/** Keys that work in every program while recording. */
+/** Keys that work in every program while recording or live. */
 export const ZOOM_KEYS = { toggle: 'Ctrl+Alt+Z', closer: 'Ctrl+Alt+Up', wider: 'Ctrl+Alt+Down', stay: 'Ctrl+Alt+X' } as const
 export type ZoomKey = keyof typeof ZOOM_KEYS
 export const ZOOM_SHORTCUT = ZOOM_KEYS.toggle
+/** held: the mouse directs the zoom */
+export const AIM_KEYS = 'Ctrl+Alt'
 
 /** What the user does while Ctrl and Alt are held; places as parts (0..1) of the filmed area. */
 export type AimAction =

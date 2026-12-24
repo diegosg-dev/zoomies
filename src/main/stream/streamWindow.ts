@@ -1,7 +1,9 @@
 import { BrowserWindow, ipcMain, screen, type Display, type IpcMainEvent } from 'electron'
 import { join } from 'node:path'
 import type { CaptureSource } from '../../shared/capture/capture'
-import type { StreamLook, StreamMessage, StreamStatus, ZoomKey } from '../../shared/ipc'
+import type { AimAction, LiveState, StreamLook, StreamMessage, StreamStatus, ZoomKey } from '../../shared/ipc'
+import type { LiveInput } from '../../shared/planner/liveCamera'
+import { ZoomSteering } from '../../shared/planner/steering'
 import type { ScreenSize } from '../../shared/recording/types'
 import type { StreamInput } from '../../shared/stream/director'
 import { displayOf, resolveTarget } from '../capture/backend'
@@ -21,6 +23,8 @@ interface Deps {
   ffmpeg(): string
   /** the keys that zoom */
   onZoomKey(cb: ((key: ZoomKey) => void) | null): void
+  /** the see-through window for aiming, there while Ctrl and Alt are held */
+  aim: { open(source: CaptureSource, s: LiveState): Promise<void>; update(s: LiveState): void; input(e: LiveInput): void; close(): void }
   onStatus(s: StreamStatus): void
 }
 
@@ -39,6 +43,7 @@ export class StreamWindow {
   private win: BrowserWindow | null = null
   private video: ScreenVideo | null = null
   private release: Array<() => void> = []
+  private steering: ZoomSteering | null = null
   status: StreamStatus = { phase: 'off' }
 
   constructor(private readonly deps: Deps) {
@@ -52,6 +57,11 @@ export class StreamWindow {
 
   get active(): boolean {
     return this.status.phase !== 'off'
+  }
+
+  /** What the user did while holding Ctrl and Alt. */
+  aimed(a: AimAction): void {
+    this.steering?.aimed(a)
   }
 
   private owns(e: IpcMainEvent): boolean {
@@ -139,10 +149,34 @@ export class StreamWindow {
     send({ type: 'init', now: clockNow(), screen: size, picture, look })
 
     const tell = (e: StreamInput): void => send({ type: 'input', now: clockNow(), event: e })
+    // Works on the clock of the user: the picture follows a moment later. Unlike in a
+    // recording, automatic zooms go on after a zoom by hand; there is no editor to add them.
+    const steering = new ZoomSteering((zoom) => {
+      if (!zoom && !steering.camera.zoomed(clockNow())) return
+      steering.hold(zoom)
+      tell({ t: clockNow(), type: 'hold', zoom })
+      this.deps.aim.update(liveState())
+    })
+    steering.camera.auto = look.autoZoom
+    this.steering = steering
+    const liveState = (): LiveState => ({ hud: null, autoZoom: look.autoZoom, held: steering.held, speed: look.motion.speed ?? 'normal' })
+    const steer = (e: LiveInput): void => {
+      steering.input(e)
+      this.deps.aim.input(e)
+    }
+    const pressed = new Set<string>()
     const stopInput = await watchInput(() => ({ area, video: size }), api.pointerOnUs, (e) => {
       const t = e.at / 1000
       // which window has the keyboard does not matter: a click on another program is
       // heard before that program comes to the front, and would be lost
+      if (e.type === 'down') pressed.add(e.button)
+      else if (e.type === 'up') pressed.delete(e.button)
+      if (e.type === 'move' || e.type === 'down' || e.type === 'up') {
+        // a drag keeps the zoom for as long as it lasts
+        if (pressed.size > 0) steer({ type: 'active' })
+        steer({ type: e.type === 'down' ? 'click' : 'move', x: e.x / size.width, y: e.y / size.height })
+      } else if (e.type === 'typing' || e.type === 'scroll') steer({ type: 'active' })
+
       if (e.type === 'move') tell({ t, type: 'move', x: e.x, y: e.y })
       else if (e.type === 'down' || e.type === 'up') tell({ t, type: e.type, x: e.x, y: e.y, button: e.button })
       else if (e.type === 'typing' || e.type === 'scroll') tell({ t, type: 'active' })
@@ -154,8 +188,12 @@ export class StreamWindow {
       const follow = setInterval(() => (area = api.windowArea(target.hwnd!) ?? area), 100)
       this.release.push(() => clearInterval(follow))
     }
-    this.deps.onZoomKey((key) => tell({ t: clockNow(), type: 'key', key }))
+    this.deps.onZoomKey((key) => steering.key(key))
     this.release.push(() => this.deps.onZoomKey(null))
+    // only a help: the stream does not fail with it
+    await this.deps.aim.open(source, liveState()).catch((e) => console.error('aiming:', e))
+    this.release.push(() => this.deps.aim.close())
+    here()
 
     const video = await startScreenVideo({
       ffmpeg: this.deps.ffmpeg(),
@@ -181,6 +219,7 @@ export class StreamWindow {
     const { win, video, release } = this
     this.win = null
     this.video = null
+    this.steering = null
     this.release = []
     for (const r of release) r()
     if (win && !win.isDestroyed()) win.destroy()
