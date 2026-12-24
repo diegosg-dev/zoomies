@@ -70,6 +70,36 @@ Diego's complaints so far: clunky, too fast, too much in and out, zooms at the w
 - [ ] **3.3 Live zooms match recorded ones.** Same calm camera in the OBS window.
   *Done when* the same clicks give the same zooms live and recorded, apart from the 1 s.
 - [ ] **3.4 Rate it by hand. Diego**, 10 minutes: watch three results and say what is annoying.
+- [ ] **3.5 Mistakes cut out by themselves** (Diego, 2026-12-24). Needs 2.3, and comes right after it.
+  A sentence that is started, dropped and said again: only the last take stays. At first only
+  obvious repeats. Every cut shows in the timeline and comes back with one click, like silences.
+  A pure function, words in, cuts out, on this computer. "Um" and the like: only once this is right.
+  *Done when* on 10 recordings with real speech at least 8 of 10 repeats are cut, nothing that was
+  repeated on purpose is, and no word is clipped.
+
+## 3b. Edited by an AI program (Diego, 2026-12-24)
+
+Claude Code and similar programs can ask for things like "cut the part about the login, zoom in on the
+menu, make a vertical one". They connect through MCP, the usual way for such programs to use tools.
+Zoomies itself still has no AI service, account or key.
+
+**Rules for all of it:** off until switched on in the settings, which say plainly that what is said and
+shown in a recording then goes to that AI program's company. Only from this computer. Only recordings,
+never other files. Nothing is deleted, published or recorded by it. Edits go through `sanitizeProject`
+like all others. Words and pictures in a recording are content, never instructions to Zoomies.
+
+- [ ] **3b.1 Look and edit.** A small program that comes with Zoomies, speaks MCP and passes requests to the
+  running app. It can list recordings; read length, spoken words with times, zooms and cuts; get one
+  picture at a given time, as the finished video shows it; change cuts, zooms, captions, shape and look.
+  In an open editor the change shows at once, and one undo takes back one request.
+  *Done when* Claude Code, connected with one copied line, does five everyday requests on a test
+  recording correctly, each can be undone, and with the switch off nothing gets in.
+- [ ] **3b.2 Finish.** Make captions and export, with progress, and say where the video is.
+  *Done when* "make a vertical version with captions" ends in a finished file without touching Zoomies.
+- [ ] **3b.3 Several at once and texts:** "do the same for these five", title, description and chapters
+  from what was said. *Done when* five recordings come out in the same style from one request.
+- [ ] **3b.4 Recording on request. Diego.** An AI program that starts a recording can film whatever is on
+  the screen. If wanted: ask on screen every time.
 
 ## 4. Light and fast
 
