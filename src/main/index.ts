@@ -18,7 +18,6 @@ import { EngineClient } from './engineClient'
 import { cutsOf, exportFormat, exportVideo } from './exporter'
 import { adoptBackground, IMAGE_TYPES, library, makePoster, savePoster, writeProject } from './library'
 import { mediaFolderUrl, mediaUrlFor, registerMediaScheme, serveMedia } from './media'
-import { dataFolderBeforeRename, exportsFolderNow } from './beforeRename'
 import { Aim, Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
 import { RecordingController, type RecordingRequest } from './recording'
 import { SettingsStore } from './settings'
@@ -31,10 +30,6 @@ app.setAppUserModelId('app.zoomies.desktop')
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,SpareRendererForSitePerProcess')
 // Zoomies' windows load nothing from the internet, so networking needs no process of its own.
 app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2')
-if (!app.commandLine.hasSwitch('user-data-dir')) {
-  const old = dataFolderBeforeRename(app.getPath('appData'))
-  if (old) app.setPath('userData', old)
-}
 
 // a second copy would fight over the shortcut, the microphone and the recordings folder
 if (!app.requestSingleInstanceLock()) app.exit(0)
@@ -56,11 +51,6 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
   webcamId: null,
   sourceId: null
 })
-{
-  const { exportsFolder } = settings.get()
-  const now = exportsFolderNow(exportsFolder, app.getPath('videos'))
-  if (now !== exportsFolder) settings.save({ exportsFolder: now })
-}
 /** videos made since the app was started; windows may ask for these and no other files */
 const exported = new Set<string>()
 const STOP_SHORTCUT = 'CommandOrControl+Shift+X'
