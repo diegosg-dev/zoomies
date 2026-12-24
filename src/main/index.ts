@@ -146,7 +146,9 @@ const effort = new Effort({
   },
   processes: () => app.getAppMetrics().map((m) => m.pid)
 })
-const adjustEffort = (): void => effort.set(stream.status.phase === 'on' || recording.running)
+/** the editor is playing a recording */
+let playing = false
+const adjustEffort = (): void => effort.set(stream.status.phase === 'on' || recording.running || playing)
 const stream = new StreamWindow({
   load: (w) => page(w, 'stream'),
   ffmpeg: resolveFfmpegPath,
@@ -167,13 +169,24 @@ const stream = new StreamWindow({
 engine.onLevel = (value) => hud.level(value)
 const recording = new RecordingController({
   session,
-  hud,
+  hud: {
+    open: async (d, s) => {
+      await hud.open(d, s)
+      adjustEffort()
+    },
+    update: (s) => hud.update(s),
+    close: () => hud.close(),
+    get hoveredSince() {
+      return hud.hoveredSince
+    }
+  },
   countdown: new Countdown(page),
   live: {
     async open(display, request, state) {
       filmed = request.source
       const other = screen.getAllDisplays().find((d) => d.id !== display.id)
       if (other && settings.get().liveView && !stream.active) await liveView.open(other, () => capturable(request.source.id), state)
+      adjustEffort()
     },
     update: (s) => liveView.update(s),
     input: (e) => liveView.input(e),
@@ -298,7 +311,8 @@ app.whenReady().then(() => {
       ffmpeg: resolveFfmpegPath,
       target: async () => (await resolveTarget(source)).target,
       visible: ({ hwnd }) => !hwnd || !area || area(hwnd) !== null,
-      to: sender
+      to: sender,
+      first: liveView.owns(sender)
     }))
     sender.once('destroyed', () => stopPictures(sender))
   })
@@ -365,6 +379,11 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle('recording:close', () => projectFile.close())
+  ipcMain.on('preview:playing', (e, on: unknown) => {
+    if (e.sender !== win?.webContents) return
+    playing = on === true
+    adjustEffort()
+  })
   ipcMain.handle('project:ask-ai', async (_e, dir: string) => {
     const r = await recordingAt(dir)
     await projectFile.prepare(r.dir, r.meta.project, resolveFfmpegPath())

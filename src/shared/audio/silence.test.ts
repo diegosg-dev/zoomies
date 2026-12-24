@@ -220,6 +220,11 @@ describe('protectActivity', () => {
     expect(cuts[1]!.start).toBeCloseTo(14.35)
   })
 
+  it('keeps whole stretches in which something happened', () => {
+    const cuts = protectActivity([{ start: 10, end: 20 }], [{ start: 13, end: 16 }])
+    expect(cuts.map((c) => [c.start, c.end].map((t) => Number(t.toFixed(2))))).toEqual([[10, 12.65], [16.35, 20]])
+  })
+
   it('leaves cuts without activity alone and drops ones full of it', () => {
     expect(protectActivity([{ start: 1, end: 3 }], [5, 9])).toEqual([{ start: 1, end: 3 }])
     expect(protectActivity([{ start: 1, end: 3 }], [1.2, 1.7, 2.2, 2.7])).toEqual([])

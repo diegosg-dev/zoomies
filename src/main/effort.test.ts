@@ -41,6 +41,20 @@ describe('Effort', () => {
     expect(t.sleepAgain).toHaveBeenCalledTimes(1)
   })
 
+  it('also puts a window first that was opened later', () => {
+    const setPriority = vi.fn()
+    const pids = [1]
+    const effort = new Effort({ stayAwake: () => () => undefined, processes: () => pids, setPriority, getPriority: () => PRIORITY_NORMAL })
+    effort.set(true)
+    pids.push(2)
+    setPriority.mockClear()
+    effort.set(true)
+    expect(setPriority.mock.calls).toContainEqual([2, PRIORITY_ABOVE_NORMAL])
+    setPriority.mockClear()
+    effort.set(false)
+    expect(setPriority.mock.calls).toEqual([[1, PRIORITY_NORMAL], [2, PRIORITY_NORMAL]])
+  })
+
   it('works again a second time', () => {
     const t = setup()
     for (const on of [true, false, true]) t.effort.set(on)

@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-24)
 
-Work goes on in **this branch, `zoomies`** (0.12.0): the redesign under the new name,
+Work goes on in **this branch, `zoomies`** (0.12.1): the redesign under the new name,
 with a logo, an installer and the window for OBS. Two older lines stay as they were: `redesign-0.4` (0.8.1,
 where this branch comes from) and `main` (0.3.3), which still has one thing this
 branch needs, see 1.3.
@@ -26,6 +26,9 @@ branch needs, see 1.3.
 - [ ] **1.2c The list of sources can be slow** (found 2026-12-24): opening it took over 8 s twice and over 12 s once while
   other work kept the PC busy; Electron makes a small picture of every window first.
   *Done when* the names are there within 1 s and the pictures follow.
+- [ ] **1.2d Smooth on a busy PC** (Diego, 2026-12-24, his first real clip lagged). Done in 0.12.1: no freeze at cuts, no cuts through
+  what is being shown. Left: pictures are still dropped when other programs take the processor.
+  *Done when* a whole screen filmed and played while a build runs keeps 50 pictures per second in recording, live view and preview.
 - [ ] **1.3 Low memory.** First measure this version with `main`'s `scripts/check-load.ts`, then
   bring over what helps: the graphics helper (`graphicsHelper.ts`, `graphicsProcess.ts`,
   `link.ts`), sound read in pieces, one file thread.

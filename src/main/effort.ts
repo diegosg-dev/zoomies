@@ -27,23 +27,23 @@ interface Deps {
   getPriority?(pid: number): number
 }
 
-/** What Zoomies asks of the computer while it records or is live, and gives back afterwards. */
+/** What Zoomies asks of the computer while it records, is live or plays a recording, and gives back afterwards. */
 export class Effort {
   private giveBack: (() => void) | null = null
+  /** what the processes had before, by process */
+  private readonly before = new Map<number, number>()
 
   constructor(private readonly deps: Deps) {}
 
-  /** Call it with every change; only differences do something. */
+  /** Call it with every change, and when a window was opened: it may have brought a process of its own. */
   set(working: boolean): void {
-    if (working === (this.giveBack !== null)) return
     if (!working) {
-      this.giveBack!()
+      this.giveBack?.()
       this.giveBack = null
       return
     }
     const { setPriority = osSetPriority, getPriority = osGetPriority } = this.deps
-    const sleepAgain = this.deps.stayAwake()
-    const before = new Map<number, number>()
+    const { before } = this
     for (const pid of this.deps.processes()) {
       try {
         const now = getPriority(pid)
@@ -54,6 +54,8 @@ export class Effort {
         // it has just ended, or the system does not allow it; it works without
       }
     }
+    if (this.giveBack) return
+    const sleepAgain = this.deps.stayAwake()
     this.giveBack = () => {
       sleepAgain()
       for (const [pid, priority] of before) {
@@ -63,6 +65,7 @@ export class Effort {
           // ended in the meantime
         }
       }
+      before.clear()
     }
   }
 }

@@ -19,7 +19,7 @@ export async function planCuts(ffmpeg: string, recordingDir: string, meta: Recor
   const pcm = await decodeAudioPcm(ffmpeg, join(recordingDir, file), 16000)
   return buildTimelineMap(pcm.samples, pcm.sampleRate, meta.manifest.durationSec, {
     fps,
-    activity: activityTimes(meta.events.events)
+    activity: [...activityTimes(meta.events.events), ...(meta.manifest.shown ?? [])]
   })
 }
 

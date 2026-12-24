@@ -219,6 +219,8 @@ export interface ZoomiesApi {
 
   loadRecording(dir: string): Promise<RecordingLoad>
   closeRecording(): Promise<void>
+  /** the preview was started or stopped; on a busy computer it goes first while it plays */
+  previewPlaying(on: boolean): void
   /** another program changed the edits of the open recording; null = it left something unreadable */
   onProjectChanged(cb: (c: { dir: string; project: ProjectFile | null }) => void): void
   /** put a guide into the recording's folder, and a request for an AI program into the clipboard */

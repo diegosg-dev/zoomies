@@ -1,6 +1,6 @@
 import { peaks } from '../shared/audio/loudness'
 import { segmentsToSchedule, type TimelineMap } from '../shared/audio/silence'
-import { effectiveTimeline } from '../shared/edit/cuts'
+import { effectiveTimeline, nextStart } from '../shared/edit/cuts'
 import type { RecordingLoad } from '../shared/ipc'
 import type { ProjectFile } from '../shared/recording/types'
 import { loadBackdrop } from '../shared/render/backdropImage'
@@ -9,6 +9,7 @@ import { loadCaptionFont } from '../shared/render/captionFont'
 import { drawScene, type Picture, type SceneFrame } from '../shared/render/scene'
 import { SmoothClock } from '../shared/render/smoothClock'
 import { appOutputSize, planScene, sceneAt, type ScenePlan } from '../shared/render/scenePlan'
+import { CutVideo } from './cutVideo'
 
 /**
  * Live preview of the editor. It draws the same scene plan with the same
@@ -52,7 +53,6 @@ export interface PreviewPlayer {
 
 /** the preview is never drawn larger than this, whatever the window size */
 const MAX_PREVIEW_PIXELS = 1600 * 900
-const DRIFT_SEC = 0.12
 const PEAKS_PER_SEC = 60
 /** decoded sound may take this much memory; long recordings are previewed at a lower sampling rate */
 const MAX_SOUND_BYTES = 300e6
@@ -70,12 +70,21 @@ function openVideo(url: string, what: string): Promise<HTMLVideoElement> {
   })
 }
 
-const pictureOf = (v: HTMLVideoElement): Picture => ({
-  width: v.videoWidth,
-  height: v.videoHeight,
-  draw: (ctx, ...rect) => ctx.drawImage(v, ...rect),
-  texture: () => ({ width: v.videoWidth, height: v.videoHeight, key: null, send: (take) => take(v) })
-})
+const pictureOf = (video: CutVideo<HTMLVideoElement>): Picture => {
+  const { videoWidth: width, videoHeight: height } = video.current
+  return {
+    width,
+    height,
+    draw: (ctx, ...rect) => ctx.drawImage(video.current, ...rect),
+    texture: () => ({ width, height, key: null, send: (take) => take(video.current) })
+  }
+}
+
+const letGo = (v: HTMLVideoElement): void => {
+  v.pause()
+  v.removeAttribute('src')
+  v.load()
+}
 
 export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<PreviewPlayer> {
   const { canvas, load } = opts
@@ -87,8 +96,21 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   const kit = browserKit()
 
   await loadCaptionFont()
-  const screen = await openVideo(media.video, 'the recorded video')
-  const webcam = media.webcam ? await openVideo(media.webcam, 'the webcam video').catch(() => null) : null
+  /** a video that can be played with cuts; a seek delivers its picture a moment later */
+  const cutVideo = async (url: string, what: string): Promise<CutVideo<HTMLVideoElement>> => {
+    const open = async (): Promise<HTMLVideoElement> => {
+      const v = await openVideo(url, what)
+      v.addEventListener('seeked', () => {
+        if (!playing) draw()
+      })
+      return v
+    }
+    const video = new CutVideo(await open(), open)
+    video.dropped = letGo
+    return video
+  }
+  const screen = await cutVideo(media.video, 'the recorded video')
+  const webcam = media.webcam ? await cutVideo(media.webcam, 'the webcam video').catch(() => null) : null
   const screenPicture = pictureOf(screen)
   const webcamPicture = webcam ? pictureOf(webcam) : null
 
@@ -203,20 +225,16 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     }
   }
 
-  /** keep a video element on the clock; it runs freely except after cuts and hiccups */
-  const steer = (v: HTMLVideoElement, t: number): void => {
-    const want = Math.max(0, t)
-    if (want >= v.duration - 0.05) {
-      if (!v.paused) v.pause() // past its end: hold the last picture instead of starting over
-      if (v.currentTime < v.duration - DRIFT_SEC && !v.seeking) v.currentTime = v.duration // a cut led here
-      return
-    }
-    if (Math.abs(v.currentTime - want) > DRIFT_SEC && !v.seeking) v.currentTime = want
-    if (v.paused) void v.play().catch(() => undefined)
+  const prepareCut = (moment: number): void => {
+    const next = nextStart(timeline, moment)
+    screen.prepare(next)
+    webcam?.prepare(next === null ? null : Math.max(0, next - webcamOffset))
   }
   const place = (t: number): void => {
-    screen.currentTime = Math.min(toOld(t), screen.duration)
-    if (webcam) webcam.currentTime = Math.min(Math.max(0, toOld(t) - webcamOffset), webcam.duration)
+    const moment = toOld(t)
+    screen.place(moment)
+    webcam?.place(moment - webcamOffset)
+    prepareCut(moment)
   }
 
   const tick = (refresh: number): void => {
@@ -227,8 +245,10 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       player.pause()
       return
     }
-    steer(screen, toOld(t))
-    if (webcam) steer(webcam, toOld(t) - webcamOffset)
+    const moment = toOld(t)
+    screen.steer(moment)
+    webcam?.steer(moment - webcamOffset)
+    prepareCut(moment)
     draw()
     tell()
     raf = requestAnimationFrame(tick)
@@ -275,7 +295,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       player.seek(timeline ? timeline.toNew(moment) : moment)
     },
     drawRecorded(target, width, height) {
-      target.drawImage(screen, 0, 0, width, height)
+      target.drawImage(screen.current, 0, 0, width, height)
     },
     async snapshot(width) {
       const small = new OffscreenCanvas(width, Math.round((width * canvas.height) / canvas.width))
@@ -299,23 +319,12 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       playing = false
       cancelAnimationFrame(raf)
       stopSound()
-      for (const v of [screen, webcam]) {
-        if (!v) continue
-        v.pause()
-        v.removeAttribute('src')
-        v.load()
-      }
+      for (const v of [...screen.close(), ...(webcam?.close() ?? [])]) letGo(v)
       kit.dispose()
       void audio.close().catch(() => undefined)
     }
   }
 
-  // a seek delivers its picture a moment later
-  for (const v of [screen, webcam]) {
-    v?.addEventListener('seeked', () => {
-      if (!playing) draw()
-    })
-  }
   applyProject()
   draw()
   player.seek(0) // with the start trimmed off, this is not the first recorded frame

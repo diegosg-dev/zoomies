@@ -1,6 +1,6 @@
 import type { TimelineMap } from '../audio/silence'
 import type { RecordingMeta } from '../recording/io'
-import type { SceneView, TimeRange, ViewRange } from '../recording/types'
+import type { RecordedEvent, SceneView, ScreenSize, TimeRange, ViewRange } from '../recording/types'
 import { zoomBlocks } from './projectEdits'
 
 /**
@@ -33,26 +33,31 @@ export interface ViewStretch extends ViewRange {
   own: boolean
 }
 
+/** When the pointer went from one place to another. Cutting there makes it jump, which looks like a fault. */
+export function pointing(events: RecordedEvent[], { width, height }: ScreenSize): TimeRange[] {
+  const found: TimeRange[] = []
+  let from: { t: number; x: number; y: number } | null = null
+  for (const e of events) {
+    if (!('x' in e)) continue
+    if (e.x < 0 || e.y < 0 || e.x > width || e.y > height) from = null // somewhere else, on another screen or outside the window
+    else if (e.type !== 'move') continue
+    else if (!from || e.t - from.t > POINTING_SEC) from = { t: e.t, x: e.x, y: e.y }
+    else if (Math.hypot(e.x - from.x, e.y - from.y) > POINTING * width) {
+      found.push({ start: from.t, end: e.t })
+      from = { t: e.t, x: e.x, y: e.y }
+    }
+  }
+  return found
+}
+
 /** When something happened on the screen, in recorded time, sorted and joined. */
 export function busyMoments(meta: RecordingMeta): TimeRange[] {
   const { width, height } = meta.manifest.screen
-  const found: TimeRange[] = [...(meta.manifest.busy ?? [])]
-  let from: { t: number; x: number; y: number } | null = null
+  const found: TimeRange[] = [...(meta.manifest.busy ?? []), ...pointing(meta.events.events, meta.manifest.screen)]
   for (const e of meta.events.events) {
     if ('x' in e) {
-      if (e.x < 0 || e.y < 0 || e.x > width || e.y > height) {
-        from = null // somewhere else, on another screen or outside the window
-        continue
-      }
-      if (e.type === 'move') {
-        if (!from || e.t - from.t > POINTING_SEC) from = { t: e.t, x: e.x, y: e.y }
-        else if (Math.hypot(e.x - from.x, e.y - from.y) > POINTING * width) {
-          found.push({ start: from.t, end: e.t })
-          from = { t: e.t, x: e.x, y: e.y }
-        }
-        continue
-      }
-      if (e.type === 'up') continue // the end of a click
+      if (e.x < 0 || e.y < 0 || e.x > width || e.y > height) continue // on another screen or outside the window
+      if (e.type === 'move' || e.type === 'up') continue // `pointing` looks at these; the end of a click
     }
     if (e.type === 'window' && e.t < TOGETHER_SEC) continue // the one that was there from the start
     found.push({ start: e.t, end: e.t })
@@ -62,7 +67,8 @@ export function busyMoments(meta: RecordingMeta): TimeRange[] {
   return joined(found, TOGETHER_SEC)
 }
 
-function joined(ranges: TimeRange[], gap: number): TimeRange[] {
+/** Sort, and join what is closer together than `gap`. */
+export function joined(ranges: TimeRange[], gap: number): TimeRange[] {
   const out: TimeRange[] = []
   for (const r of [...ranges].sort((a, b) => a.start - b.start)) {
     const last = out.at(-1)

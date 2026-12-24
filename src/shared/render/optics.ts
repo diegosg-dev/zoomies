@@ -147,6 +147,11 @@ export class Optics {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    // The driver finishes the program when it is used for the first time, which can take seconds
+    // on a busy computer. Now nobody notices; otherwise it would be in the middle of the first zoom.
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+    gl.uniform1i(this.at.samples, 1)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
   /** null where the graphics card cannot do it */

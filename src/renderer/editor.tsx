@@ -5,7 +5,7 @@ import { wallpaperCss, wallpaperOf } from '../shared/render/wallpapers'
 import type { EditorSession } from './editorSession'
 import { Inspector } from './inspector'
 import { createPreviewPlayer } from './player'
-import { exportOpen, messageOf, toast } from './store'
+import { api, exportOpen, messageOf, toast } from './store'
 import { Timeline } from './timeline'
 import { Icon, IconButton } from './ui'
 
@@ -71,7 +71,10 @@ function Preview({ session }: { session: EditorSession }) {
       load: session.load,
       project: session.project.value,
       onTime: (t) => (session.time.value = t),
-      onPlayingChange: (p) => (session.playing.value = p),
+      onPlayingChange: (p) => {
+        session.playing.value = p
+        api.previewPlaying(p)
+      },
       onPeaks: (track, values, perSec) => (session.peaks.value = { ...session.peaks.value, [track]: values, perSec }),
       onError: (m) => toast('error', m)
     }).then(

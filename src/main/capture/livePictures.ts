@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import type { WebContents } from 'electron'
 import { livePictureArgs, type ScreenTarget } from '../../shared/capture/screenArgs'
 import type { LivePicture } from '../../shared/ipc'
+import { firstInLine } from '../effort'
 
 const FIRST_PICTURE_MS = 3000
 const LOOK_EVERY_MS = 1000
@@ -15,6 +16,8 @@ interface Deps {
   /** false: a filmed window was minimized or closed */
   visible(target: ScreenTarget): boolean
   to: WebContents
+  /** ahead of other programs, as during a recording */
+  first?: boolean
 }
 
 /**
@@ -68,6 +71,7 @@ export class LivePictures {
     if (this.stopped) return
     const { width, height, args } = how
     const proc = (this.proc = spawn(this.deps.ffmpeg(), args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }))
+    if (this.deps.first) firstInLine(proc.pid)
     const data = Buffer.allocUnsafeSlow((width * height * 3) / 2)
     let filled = 0
     let any = false

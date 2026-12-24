@@ -40,6 +40,11 @@ export interface RecordingManifest {
   cursorInVideo?: boolean
   /** when much of the screen changed, by whatever cause: a video playing there moves no mouse */
   busy?: TimeRange[]
+  /**
+   * When something was being shown: with the pointer, by zooming, or by what ran on the screen. Pauses
+   * in the talking are not cut out there. Absent in recordings from before 0.12.1, whose cuts stay as they were.
+   */
+  shown?: TimeRange[]
 }
 
 export type MouseButton = 'left' | 'right' | 'middle'

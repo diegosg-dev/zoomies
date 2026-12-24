@@ -56,6 +56,10 @@ export function effectiveTimeline(silences: CutRange[], project: ProjectFile, du
   return cuts.length > 0 ? makeTimelineMap(cuts, durationSec) : null
 }
 
+/** Where it goes on after the next cut, seen from moment `t` of the recording; null = no more cuts. */
+export const nextStart = (timeline: TimelineMap | null, t: number): number | null =>
+  timeline?.kept.find((k) => k.start > t + 1e-6)?.start ?? null
+
 /** Remove a range by hand. */
 export const addCut = (project: ProjectFile, r: TimeRange): ProjectFile => ({
   ...project,

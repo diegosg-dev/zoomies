@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { makeTimelineMap } from '../audio/silence'
 import type { RecordingMeta } from '../recording/io'
 import { defaultProjectFile, type ProjectFile, type RecordedEvent, type RecordingManifest } from '../recording/types'
-import { busyMoments, plannedViews, recordedViews } from './viewPlanner'
+import { busyMoments, plannedViews, pointing, recordedViews } from './viewPlanner'
 
 const meta = (durationSec: number, events: RecordedEvent[], project: Partial<ProjectFile> = {}, manifest: Partial<RecordingManifest> = {}): RecordingMeta => ({
   manifest: {
@@ -15,6 +15,19 @@ const meta = (durationSec: number, events: RecordedEvent[], project: Partial<Pro
 const click = (t: number): RecordedEvent => ({ t, type: 'click', x: 500, y: 500, button: 'left' })
 const short = (m: RecordingMeta, timeline = null as Parameters<typeof plannedViews>[1]): string =>
   plannedViews(m, timeline).map((v) => `${v.view}${v.own ? '!' : ''} ${v.start.toFixed(1)}-${v.end.toFixed(1)}`).join(', ')
+
+describe('pointing', () => {
+  const screen = { width: 1000, height: 500 }
+  const move = (t: number, x: number): RecordedEvent => ({ t, type: 'move', x, y: 100 })
+
+  it('is a way across the screen, not a hand that rests on the mouse', () => {
+    expect(pointing([move(1, 100), move(1.1, 130), move(1.2, 160), move(9, 165), move(9.1, 175)], screen)).toEqual([{ start: 1, end: 1.2 }])
+  })
+
+  it('does not count the way from another screen', () => {
+    expect(pointing([move(1, -300), move(1.1, 10), move(1.2, 20)], screen)).toEqual([])
+  })
+})
 
 describe('plannedViews', () => {
   it('leaves old recordings as they are: always the screen', () => {

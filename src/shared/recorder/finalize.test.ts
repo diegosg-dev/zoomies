@@ -10,7 +10,7 @@ import { plannedViews } from '../planner/viewPlanner'
 import { cameraAt } from '../planner/zoomPlanner'
 import type { RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
-import { applyMarks, applyViews, applyZooms, CAPTURE_FILES, dropHiddenActions, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo } from './finalize'
+import { applyMarks, applyViews, applyZooms, CAPTURE_FILES, dropHiddenActions, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo, zoomMoves } from './finalize'
 
 const T0 = 1_800_000_000_000
 let dir = ''
@@ -285,4 +285,12 @@ describe('a camera that was lost on the way', () => {
     expect(meta.manifest.webcamEndSec).toBeCloseTo(2.2, 1)
     expect(plannedViews({ ...meta, project: { ...meta.project, views: [{ start: 1, end: 9, view: 'face' }] } }, null).at(-1)).toMatchObject({ view: 'screen', end: 12 })
   }, 60000)
+})
+
+describe('zoomMoves', () => {
+  it('is the time in which the camera goes in and out because the user said so', () => {
+    const zooms = [{ fromMs: T0 + 5000, toMs: T0 + 30000, x: 0.5, y: 0.5 }, { fromMs: T0 + 59500, x: 0.5, y: 0.5 }]
+    expect(zoomMoves({ zooms }, T0, 60)).toEqual([{ start: 4.5, end: 6 }, { start: 29.5, end: 31 }, { start: 59, end: 60 }])
+    expect(zoomMoves({}, T0, 60)).toEqual([])
+  })
 })

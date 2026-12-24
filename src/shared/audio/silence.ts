@@ -182,16 +182,19 @@ export function quantizeCutsToFrameGrid(cuts: CutRange[], fps: number): CutRange
 /** Silence around these moments is kept: something is happening on screen. */
 export const ACTIVITY_PAD_SEC = 0.35
 
+/** A moment, or a stretch of time. */
+export type Activity = number | CutRange
+
 /**
- * Take the moments out of the cuts when the user clicked, scrolled or typed. A
- * quiet stretch in which something is being demonstrated is not a pause.
+ * Take the moments out of the cuts when the user did something. A quiet
+ * stretch in which something is being demonstrated is not a pause.
  */
-export function protectActivity(cuts: CutRange[], activity: number[], padSec = ACTIVITY_PAD_SEC): CutRange[] {
+export function protectActivity(cuts: CutRange[], activity: Activity[], padSec = ACTIVITY_PAD_SEC): CutRange[] {
   let out = cuts
   for (const t of activity) {
     out = out.flatMap((c) => {
-      const a = t - padSec
-      const b = t + padSec
+      const a = (typeof t === 'number' ? t : t.start) - padSec
+      const b = (typeof t === 'number' ? t : t.end) + padSec
       if (b <= c.start || a >= c.end) return [c]
       return [
         { start: c.start, end: a },
@@ -215,7 +218,7 @@ export function buildTimelineMap(
   samples: Int16Array,
   sampleRate: number,
   durationSec: number,
-  opts: { enabled?: boolean; fps?: number; silence?: SilenceOptions; activity?: number[] } = {}
+  opts: { enabled?: boolean; fps?: number; silence?: SilenceOptions; activity?: Activity[] } = {}
 ): TimelineMap | null {
   if (opts.enabled === false) return null
   const raw = detectSilences(samples, sampleRate, durationSec, opts.silence ?? defaultSilenceOptions())

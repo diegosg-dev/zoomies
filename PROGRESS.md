@@ -949,3 +949,23 @@ for streaming is x264, QuickSync would take that off the processor.
   the processor at 60 %. Timed again four times: 3.4 and 5.8 s live, 1.4 and 1.7 s otherwise, without a countdown.
 - **Not checked:** OBS, a real camera and whether lips fit the voice live, a real Claude Code, `check:stream` (it takes the mouse and Diego
   was at the PC; its button for closing was renamed), memory while live with the camera and a recording.
+
+## The clip that lagged — 2026-12-24 (Diego: "the lag is horrible, the zooming in is laggy") — version 0.12.1
+
+His own 55 s clip was measured (on a copy), with the installed 0.12.0.
+- **The recording was fine:** about 50 pictures per second wherever something moved, with the PC at 75-99 % of its processor and
+  92 % of its memory (visible in the clip's taskbar), on battery.
+- **Pauses were cut through what he was showing:** 21 cuts, 30.8 of 55.5 s. The pointer jumped by up to 635 pixels and one cut
+  swallowed a whole zoom made by hand. An export would have shown the same. Now a recording notes when something was being shown
+  (`shown` in `recording.json`: pointer on its way, zooming by hand, much of the screen changing), and nothing is cut there. The same clip:
+  12 cuts, 10.6 s, no jump of the pointer. **Older recordings keep their cuts**, so finished videos do not change their length.
+- **The preview stood still at cuts:** each one was a jump within the video, which took up to 3.9 s on a busy PC, while the zoom
+  went on over a frozen picture. Now a second copy waits behind the next cut (`renderer/cutVideo.ts`), small delays are made up
+  for by playing a little faster, and the graphics program is made ready before playing.
+- **First in line:** also while the preview plays, and for the live view's pictures and windows opened during a recording.
+- Measured with the clip, on only two of the small processor cores: the old one stood still in 4 of 6 runs (0.2, 0.3, 0.7 and
+  7.3 s in all), the new one in none of 5. **Dropped pictures under that load are about the same** (old 11-57 per second,
+  new 46-60). The packaged 0.12.1 without that limit: 60 per second, no gap over 17 ms, nothing stood still.
+- 442/442 tests, typecheck.
+- Filmed a test window in the real app with the live view and a zoom: saved with `shown`, all processes went first and gave it back.
+- **Not checked:** a whole screen filmed while other work keeps the PC busy, how smooth the live view is then, Diego's eyes.

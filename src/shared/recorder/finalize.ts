@@ -8,10 +8,11 @@ import { addCut } from '../edit/cuts'
 import { MIN_VIEW_SEC, setView } from '../edit/views'
 import { probeMediaInfo } from '../ffmpeg'
 import { MIN_ZOOM_SEC, yieldToOwnZooms } from '../planner/projectEdits'
+import { joined, pointing } from '../planner/viewPlanner'
 import { defaultPlannerOptions } from '../planner/zoomPlanner'
 import { RECORDING_FILES, readRecordingMeta, writeRecordingMeta, type RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
-import { defaultProjectFile, type ProjectFile, type RecordedEvent, type RecordingManifest, type ScreenSize, type ZoomEdit } from '../recording/types'
+import { defaultProjectFile, type ProjectFile, type RecordedEvent, type RecordingManifest, type ScreenSize, type TimeRange, type ZoomEdit } from '../recording/types'
 import { busyFrom } from './busy'
 import { cameraInput, cameraPieces } from './cameraPieces'
 
@@ -123,6 +124,18 @@ export function applyZooms(project: ProjectFile, marks: CaptureMarks, startedAtM
   return {
     ...project, zooms: [...project.zooms, ...own], ...(marks.autoZoom === false ? { autoZoom: false } : {}), ...(marks.motion ? { motion: marks.motion } : {})
   }
+}
+
+/** the camera needs about this long to get there */
+const ZOOM_MOVE_SEC = 1
+
+/** When the camera moves because the user zoomed: the pauses that are cut out must not take a part of that away. */
+export function zoomMoves(marks: CaptureMarks, startedAtMs: number, durationSec: number): TimeRange[] {
+  return (marks.zooms ?? [])
+    .flatMap(({ fromMs, toMs }) => (toMs === undefined ? [fromMs] : [fromMs, toMs]))
+    .map((ms) => (ms - startedAtMs) / 1000)
+    .filter((t) => t >= 0 && t < durationSec)
+    .map((t) => ({ start: Math.max(0, t - ZOOM_LEAD_SEC), end: Math.min(durationSec, t + ZOOM_MOVE_SEC) }))
 }
 
 /** Views chosen while recording become views chosen by hand. One that was only passed on the way to the next is left out. */
@@ -246,6 +259,8 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
   const log = await readFile(join(dir, CAPTURE_FILES.events), 'utf8').catch(() => '')
   const events = eventsOnVideoClock(parseCapturedEvents(log), info.startedAtMs, durationSec)
   const busy = busyFrom(changes, probe.width * probe.height).filter((r) => r.start < durationSec)
+  const screen = { width: probe.width, height: probe.height }
+  const shown = joined([...busy, ...pointing(events, screen), ...zoomMoves(info, info.startedAtMs, durationSec)], 0.5)
   const manifest: RecordingManifest = {
     version: 1,
     app: 'zoomies',
@@ -258,7 +273,8 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
     ...(webcam ? { webcamOffsetSec } : {}),
     ...(webcam && webcamEndSec < durationSec - CAMERA_GONE_SEC ? { webcamEndSec } : {}),
     ...(info.cursorInVideo ? { cursorInVideo: true } : {}),
-    ...(busy.length > 0 ? { busy } : {})
+    ...(busy.length > 0 ? { busy } : {}),
+    ...(shown.length > 0 ? { shown } : {})
   }
   const project = await readFile(join(dir, RECORDING_FILES.project), 'utf8')
     .then((s) => sanitizeProject(JSON.parse(s)))
