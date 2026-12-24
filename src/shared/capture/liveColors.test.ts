@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { resolveFfmpegPath } from '../ffmpeg'
 import { livePictureArgs } from './screenArgs'
@@ -29,4 +29,30 @@ describe('live pictures', () => {
       }
     }
   })
+
+  // Windows hands over a picture only when something changes. A window that stands still gives
+  // one, and that one has to be shown at once, not when the next comes.
+  it('show a picture without waiting for the next one', async () => {
+    const { width, height, args } = livePictureArgs({ platform: 'win32', fps: 60, area: { x: 0, y: 0, w: 322, h: 182 }, hwnd: '1' })!
+    // the second picture comes a minute after the first
+    const painted = args.map((a) => a.replace(/gfxcapture=.*?,hwdownload,/, `color=red:s=${width}x${height}:r=1/60,realtime=limit=100,`))
+    expect(painted).not.toEqual(args)
+    const proc = spawn(resolveFfmpegPath(), painted, { stdio: ['ignore', 'pipe', 'ignore'] })
+    try {
+      const bytes = await new Promise<number>((done) => {
+        let n = 0
+        const late = setTimeout(() => done(n), 10000)
+        proc.stdout.on('data', (d: Buffer) => {
+          n += d.length
+          if (n >= (width * height * 3) / 2) {
+            clearTimeout(late)
+            done(n)
+          }
+        })
+      })
+      expect(bytes).toBe((width * height * 3) / 2)
+    } finally {
+      proc.kill()
+    }
+  }, 20000)
 })

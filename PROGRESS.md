@@ -883,3 +883,21 @@ this version, whether sleep is really prevented over a longer time, installing i
 
 **OBS on this PC** (only read, not changed): both sounds have Sync Offset 0 and need 1000 ms; the encoder
 for streaming is x264, QuickSync would take that off the processor.
+
+## The preview shows a window at once — 2026-12-24 (Diego: "what now") — version 0.10.4
+
+- **Cause of roadmap 1.2b:** FFmpeg's encoder for plain pictures works with several threads and keeps
+  each picture back until the next one comes. A window that stands still has no next one, so nothing
+  came for 3 s and single pictures took over. And everything else was one change behind: measured with
+  a window that turns black and white every 3 s, the preview showed black when it was white.
+  The live view on a second screen uses the same command. `-threads 1` fixes it (`livePictureArgs`).
+- Earlier it worked "outside the app" because it was tried with a window that moved.
+- **Not affected**, measured the same way: recordings and the window for OBS. Both get the first picture
+  of a still window in 0.4-0.7 s.
+- New test in `liveColors.test.ts`: the app's own command, with a second picture that comes a minute
+  later. Without the fix 0 bytes after 10 s.
+- **In the app**, chosen on the start screen, with other projects' tests running on this PC: moving
+  window 31 and 44 pictures per second, first one after 0.2-1.3 s; a still window 1.8 s; no single pictures. 371/371 tests, typecheck.
+- **Not explained for certain:** in the app the still window drew 24 pictures per second. The same
+  command alone gives exactly 1. Somebody was using the mouse, and the preview shows the pointer.
+- **Not checked:** the live view on a second screen, OBS itself.
