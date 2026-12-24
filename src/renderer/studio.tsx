@@ -4,9 +4,10 @@ import { loudness } from '../shared/audio/loudness'
 import { clock } from '../shared/edit/timeAxis'
 import { LivePictureView } from '../shared/render/livePicture'
 import { COUNTDOWNS, ZOOM_SHORTCUT } from '../shared/ipc'
+import { STREAM_DELAY_SEC } from '../shared/stream/director'
 import {
   api, chooseDevice, chooseSource, micId, mics, recorder, recordingSince, refreshSources, remember, settings, source, sources,
-  startRecording, toggleInput, webcamId, webcams, windowActive
+  startRecording, startStream, stream, toggleInput, webcamId, webcams, windowActive
 } from './store'
 import { Brackets, Icon, Keys, Popover, type IconName } from './ui'
 
@@ -303,12 +304,46 @@ export function Studio() {
           />
         )}
         <CountdownPicker />
+        {api.platform === 'win32' && (
+          <button type="button" class="dock-item stream-button" disabled={!now} title="Opens a clean window with the zooms, for OBS to stream" onClick={() => void startStream()}>
+            <Icon name="stream" size={18} />
+            <span class="dock-text">Go live</span>
+          </button>
+        )}
         <button type="button" class="record" disabled={!now} onClick={() => void startRecording()}>
           <i /> Record
         </button>
       </div>
       <p class="hint">
         {auto ? 'Just use your computer. Zoomies zooms and cuts the pauses.' : 'Zoomies cuts the pauses, you do the zooms.'} Zoom yourself with <Keys keys={ZOOM_SHORTCUT} /> Stop with <Keys keys="Ctrl+Shift+X" />
+      </p>
+    </section>
+  )
+}
+
+/** Shown while the window for OBS is open. */
+export function StreamingNow() {
+  const { phase, sameScreen, fps } = stream.value
+  return (
+    <section class="studio streaming-now">
+      <h2><i data-on={phase === 'on'} />{phase === 'on' ? 'Ready for OBS' : 'Opening the window for OBS…'}</h2>
+      <p>
+        The window <b>Zoomies Live</b> shows {source.value?.kind === 'window' ? <b>{source.value.name}</b> : 'your screen'} with the zooms.
+        Nothing is broadcast until you start it in OBS.
+      </p>
+      <ol>
+        <li>In OBS, under Sources, press <b>+</b> and add a <b>Window Capture</b>.</li>
+        <li>As window choose <b>Zoomies Live</b>, and switch off <b>Capture Cursor</b>.</li>
+        <li>In Advanced Audio Properties set the Sync Offset of your microphone and sound to <b>{STREAM_DELAY_SEC * 1000} ms</b>: the picture runs {STREAM_DELAY_SEC} second late, so that zooms are there when you click.</li>
+      </ol>
+      {sameScreen && (
+        <p class="streaming-note"><Icon name="alert" />The window is on the screen you are showing. Keep other windows in front of it, or viewers see the picture inside the picture.</p>
+      )}
+      <button type="button" class="record" disabled={phase !== 'on'} onClick={() => void api.stopStream()}>
+        <i class="square" /> Close window
+      </button>
+      <p class="hint">
+        Zoom yourself with <Keys keys={ZOOM_SHORTCUT} /> {fps ? <span class="tabular">{fps} pictures per second</span> : null}
       </p>
     </section>
   )

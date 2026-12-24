@@ -1,0 +1,190 @@
+import { BrowserWindow, ipcMain, screen, type Display, type IpcMainEvent } from 'electron'
+import { join } from 'node:path'
+import type { CaptureSource } from '../../shared/capture/capture'
+import type { StreamLook, StreamMessage, StreamStatus, ZoomKey } from '../../shared/ipc'
+import type { ScreenSize } from '../../shared/recording/types'
+import type { StreamInput } from '../../shared/stream/director'
+import { displayOf, resolveTarget } from '../capture/backend'
+import { watchInput } from '../capture/inputRecorder'
+import { windowsApi } from '../capture/windowsApi'
+import { clockNow, startScreenVideo, type ScreenVideo } from './streamVideo'
+
+/** OBS finds the window by this title, so it must never change. */
+export const STREAM_WINDOW = 'Zoomies Live'
+/** Wider sources are shrunk to this; a stream is at most 1080p anyway. */
+const MAX_WIDTH = 2560
+const FPS = 60
+const READY_TIMEOUT_MS = 10000
+
+interface Deps {
+  load(win: BrowserWindow): Promise<void>
+  ffmpeg(): string
+  /** the keys that zoom */
+  onZoomKey(cb: ((key: ZoomKey) => void) | null): void
+  onStatus(s: StreamStatus): void
+}
+
+/** Full HD if the display can hold it, otherwise 720p. */
+const pictureSize = (d: Display): ScreenSize => {
+  const px = screen.dipToScreenRect(null, d.bounds)
+  return px.width >= 1920 && px.height >= 1080 ? { width: 1920, height: 1080 } : { width: 1280, height: 720 }
+}
+const even = (n: number): number => Math.max(2, 2 * Math.floor(n / 2))
+
+/**
+ * A window with nothing but the finished picture, for OBS to capture. Unlike
+ * the other windows of Zoomies it must not be hidden from capture.
+ */
+export class StreamWindow {
+  private win: BrowserWindow | null = null
+  private video: ScreenVideo | null = null
+  private release: Array<() => void> = []
+  status: StreamStatus = { phase: 'off' }
+
+  constructor(private readonly deps: Deps) {
+    ipcMain.on('stream:fps', (e, fps: number) => {
+      if (this.owns(e) && this.status.phase === 'on') this.set({ ...this.status, fps: Number(fps) || 0 })
+    })
+    ipcMain.on('stream:failed', (e, message: string) => {
+      if (this.owns(e)) void this.stop(String(message))
+    })
+  }
+
+  get active(): boolean {
+    return this.status.phase !== 'off'
+  }
+
+  private owns(e: IpcMainEvent): boolean {
+    return this.win !== null && !this.win.isDestroyed() && e.sender === this.win.webContents
+  }
+
+  private set(s: StreamStatus): void {
+    this.status = s
+    this.deps.onStatus(s)
+  }
+
+  async start(source: CaptureSource, look: StreamLook): Promise<void> {
+    if (this.active) throw new Error('The window for OBS is already open.')
+    this.set({ phase: 'starting' })
+    try {
+      await this.open(source, look)
+    } catch (e) {
+      await this.stop()
+      throw e
+    }
+  }
+
+  private async open(source: CaptureSource, look: StreamLook): Promise<void> {
+    const { target } = await resolveTarget(source)
+    const api = await windowsApi()
+    // on a display that is not being shown, if there is one, so the picture cannot contain itself
+    const shown = source.kind === 'screen' ? displayOf(source).id : null
+    const display = screen.getAllDisplays().find((d) => d.id !== shown) ?? screen.getPrimaryDisplay()
+    const picture = pictureSize(display)
+    const win = new BrowserWindow({
+      x: display.bounds.x,
+      y: display.bounds.y,
+      width: Math.round(picture.width / display.scaleFactor),
+      height: Math.round(picture.height / display.scaleFactor),
+      useContentSize: true,
+      show: false,
+      frame: false,
+      thickFrame: false,
+      roundedCorners: false,
+      hasShadow: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      title: STREAM_WINDOW,
+      backgroundColor: '#100f0e',
+      webPreferences: {
+        preload: join(__dirname, '../preload/stream.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        backgroundThrottling: false
+      }
+    })
+    this.win = win
+    win.setMenu(null)
+    win.on('page-title-updated', (e) => e.preventDefault())
+    win.on('closed', () => {
+      if (this.win === win) void this.stop()
+    })
+    const here = (): void => {
+      if (this.win !== win || win.isDestroyed()) throw new Error('The window for OBS was closed.')
+    }
+
+    let timer: NodeJS.Timeout | undefined
+    const ready = new Promise<void>((ok, fail) => {
+      const heard = (e: IpcMainEvent): void => {
+        if (this.owns(e)) ok()
+      }
+      ipcMain.on('stream:ready', heard)
+      this.release.push(() => ipcMain.off('stream:ready', heard))
+      timer = setTimeout(() => fail(new Error('The window for OBS did not open.')), READY_TIMEOUT_MS)
+    }).finally(() => clearTimeout(timer))
+    await Promise.all([this.deps.load(win), ready])
+    here()
+    win.showInactive()
+    const at = screen.dipToScreenRect(null, display.bounds)
+    api.placeAtBack(win.getNativeWindowHandle().readBigUInt64LE(), { x: at.x, y: at.y, w: picture.width, h: picture.height })
+
+    let { area } = target
+    const shrink = Math.min(1, MAX_WIDTH / area.w)
+    const size: ScreenSize = { width: even(area.w * shrink), height: even(area.h * shrink) }
+    const send = (m: StreamMessage): void => {
+      if (!win.isDestroyed()) win.webContents.send('stream:message', m)
+    }
+    send({ type: 'init', now: clockNow(), screen: size, picture, look })
+
+    const tell = (e: StreamInput): void => send({ type: 'input', now: clockNow(), event: e })
+    const stopInput = await watchInput(() => ({ area, video: size }), api.pointerOnUs, (e) => {
+      const t = e.at / 1000
+      // which window has the keyboard does not matter: a click on another program is
+      // heard before that program comes to the front, and would be lost
+      if (e.type === 'move') tell({ t, type: 'move', x: e.x, y: e.y })
+      else if (e.type === 'down' || e.type === 'up') tell({ t, type: e.type, x: e.x, y: e.y, button: e.button })
+      else if (e.type === 'typing' || e.type === 'scroll') tell({ t, type: 'active' })
+    }, (at) => tell({ t: at / 1000, type: 'leave' }))
+    this.release.push(stopInput)
+    here()
+    if (target.hwnd) {
+      // a window can be moved while it is shown
+      const follow = setInterval(() => (area = api.windowArea(target.hwnd!) ?? area), 100)
+      this.release.push(() => clearInterval(follow))
+    }
+    this.deps.onZoomKey((key) => tell({ t: clockNow(), type: 'key', key }))
+    this.release.push(() => this.deps.onZoomKey(null))
+
+    const video = await startScreenVideo({
+      ffmpeg: this.deps.ffmpeg(),
+      target: target.hwnd ? { hwnd: target.hwnd } : { hmonitor: target.hmonitor! },
+      size,
+      fps: FPS,
+      passing: true,
+      onPacket: (packet, t) => send({ type: 'packet', now: clockNow(), t, packet }),
+      onEnded: (reason) => {
+        console.error('stream:', reason)
+        void this.stop('What you were showing was closed.')
+      }
+    })
+    if (this.win !== win) {
+      await video.stop()
+      here()
+    }
+    this.video = video
+    this.set({ phase: 'on', sameScreen: source.kind === 'screen' && display.id === shown })
+  }
+
+  async stop(error?: string): Promise<void> {
+    const { win, video, release } = this
+    this.win = null
+    this.video = null
+    this.release = []
+    for (const r of release) r()
+    if (win && !win.isDestroyed()) win.destroy()
+    if (this.active || error) this.set({ phase: 'off', ...(error ? { error } : {}) })
+    await video?.stop()
+  }
+}

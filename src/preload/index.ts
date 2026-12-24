@@ -19,6 +19,11 @@ const api: ZoomiesApi = {
   stopRecording: call('record:stop'),
   onRecorder: on('record:event'),
 
+  startStream: call('stream:start'),
+  stopStream: call('stream:stop'),
+  streamStatus: call('stream:status'),
+  onStream: on('stream:status'),
+
   listRecordings: call('recordings:list'),
   listRecoverable: call('recordings:recoverable'),
   recover: call('recordings:recover'),

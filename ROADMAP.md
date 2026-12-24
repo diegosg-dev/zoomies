@@ -9,19 +9,18 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-24)
 
-Work goes on in **this branch, `zoomies`** (0.9.0): the redesign under the new name,
-with a logo and an installer. Two older lines stay as they were: `redesign-0.4` (0.8.1,
-where this branch comes from) and `main` (0.3.3), which still has two things this
-branch needs, see 1.2 and 1.3.
+Work goes on in **this branch, `zoomies`** (0.10.0): the redesign under the new name,
+with a logo, an installer and the window for OBS. Two older lines stay as they were: `redesign-0.4` (0.8.1,
+where this branch comes from) and `main` (0.3.3), which still has one thing this
+branch needs, see 1.3.
 
 ## 1. One app
 
 - [x] **1.1 Name, logo, installer** on the redesign (0.9.0, 2026-12-24). The `punchin` data
   folder and the `app: 'punchin'` marker stay, or existing recordings disappear.
-- [ ] **1.2 The window for OBS**, brought over by hand from `main` (`live.ts`, `director.ts`,
-  `flv.ts`, `gpuRenderer.ts`, `scripts/check-live.ts`). A git merge does not work: whole parts
-  were rewritten on both sides. It must not hide from capture like the other windows here.
-  *Done when* OBS shows it and `main`'s live checks pass here.
+- [ ] **1.2 The window for OBS**: built (0.10.0, 2026-12-24), with this version's own camera
+  and look; `npm run check:stream` passes. *Done when* Diego has seen it in OBS
+  (TRY-ON-WINDOWS.md, part 0). Until then, go on with 1.3.
 - [ ] **1.3 Low memory.** First measure this version with `main`'s `scripts/check-load.ts`, then
   bring over what helps: the graphics helper (`graphicsHelper.ts`, `graphicsProcess.ts`,
   `link.ts`), sound read in pieces, one file thread.

@@ -1,6 +1,6 @@
 {
   "name": "zoomies",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "description": "Zoomies: a screen recorder that finishes the video for you.",
   "main": "out/main/index.js",
@@ -16,7 +16,8 @@
     "dist:win": "node scripts/fetch-win-tools.mjs && electron-vite build && electron-builder --win --x64",
     "icon": "node scripts/make-icon.mjs",
     "check": "npm run typecheck && npm test && npm run build",
-    "check:install": "node scripts/check-install.mjs"
+    "check:install": "node scripts/check-install.mjs",
+    "check:stream": "npm run build && vite-node scripts/check-stream.ts"
   },
   "build": {
     "appId": "app.zoomies.desktop",

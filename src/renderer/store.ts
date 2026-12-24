@@ -1,6 +1,6 @@
 import { computed, signal } from '@preact/signals'
 import type { CaptureSource } from '../shared/capture/capture'
-import type { AppSettings, ExportOptions, ExportResult, LibraryItem, ZoomiesApi, RecordingInfo } from '../shared/ipc'
+import type { AppSettings, ExportOptions, ExportResult, LibraryItem, RecordingInfo, StreamStatus, ZoomiesApi } from '../shared/ipc'
 import { initialUiState, reduceUi, type UiAction } from '../shared/recorder/uiState'
 import { EditorSession } from './editorSession'
 
@@ -153,6 +153,22 @@ export async function startRecording(): Promise<void> {
   }
 }
 
+// ---------- the window for OBS ----------
+
+export const stream = signal<StreamStatus>({ phase: 'off' })
+
+export async function startStream(): Promise<void> {
+  const from = source.value
+  if (!from || stream.value.phase !== 'off') return
+  const { thumbnail: _t, icon: _i, ...plain } = from
+  await api.startStream(plain).catch(failed('The window for OBS did not open.'))
+}
+
+function onStream(s: StreamStatus): void {
+  stream.value = s
+  if (s.error) toast('error', `The window for OBS was closed. ${s.error}`)
+}
+
 function onRecorder(action: UiAction): void {
   dispatch(action)
   if (action.type === 'started') recordingSince.value = Date.now()
@@ -212,6 +228,8 @@ export async function startExport(session: EditorSession, options: ExportOptions
 
 export async function boot(): Promise<void> {
   api.onRecorder(onRecorder)
+  api.onStream(onStream)
+  void api.streamStatus().then((s) => (stream.value = s))
   api.onExportProgress((p) => {
     const now = exporting.value
     if (now?.status !== 'working' || now.dir !== p.dir) return

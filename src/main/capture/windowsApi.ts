@@ -13,6 +13,10 @@ interface Api {
    * asked for. The right one is AltGr, which many keyboards need for @ and €.
    */
   aimKeysDown(): boolean
+  /** give a window an exact size in real pixels, behind all others, without activating it */
+  placeAtBack(hwnd: bigint, r: Rect): void
+  /** the pointer is over a window of Zoomies */
+  pointerOnUs(): boolean
   /** any of the three mouse buttons */
   mouseDown(): boolean
 }
@@ -32,12 +36,28 @@ async function load(): Promise<Api> {
   const GetClientRect = user32.func('GetClientRect', 'bool', ['intptr_t', koffi.out(koffi.pointer(RECT))])
   const ClientToScreen = user32.func('ClientToScreen', 'bool', ['intptr_t', koffi.inout(koffi.pointer(POINT))])
   const GetAsyncKeyState = user32.func('GetAsyncKeyState', 'int16_t', ['int'])
+  const SetWindowPos = user32.func('SetWindowPos', 'bool', ['intptr_t', 'intptr_t', 'int', 'int', 'int', 'int', 'uint32_t'])
+  const GetCursorPos = user32.func('GetCursorPos', 'bool', [koffi.out(koffi.pointer(POINT))])
+  const WindowFromPoint = user32.func('WindowFromPoint', 'intptr_t', [POINT])
+  const GetWindowThreadProcessId = user32.func('GetWindowThreadProcessId', 'uint32_t', ['intptr_t', koffi.out(koffi.pointer('uint32_t'))])
   const NEAREST = 2
+  const BOTTOM = 1
+  const NO_ACTIVATE = 0x0010
+  /** skips the step where Windows trims the size to fit above the taskbar */
+  const NO_TRIMMING = 0x0400
   const CTRL = 0x11
   const LEFT_ALT = 0xa4
   const RIGHT_ALT = 0xa5
   const down = (key: number): boolean => (GetAsyncKeyState(key) as number) < 0
   return {
+    placeAtBack: (hwnd, r) => void SetWindowPos(hwnd, BOTTOM, r.x, r.y, r.w, r.h, NO_ACTIVATE | NO_TRIMMING),
+    pointerOnUs() {
+      const at = { x: 0, y: 0 }
+      const pid = [0]
+      GetCursorPos(at)
+      GetWindowThreadProcessId(WindowFromPoint(at), pid)
+      return pid[0] === process.pid
+    },
     mouseDown: () => [0x01, 0x02, 0x04].some(down),
     aimKeysDown: () => down(LEFT_ALT) && down(CTRL) && !down(RIGHT_ALT),
     monitorAt: (x, y) => String(MonitorFromPoint({ x, y }, NEAREST)),

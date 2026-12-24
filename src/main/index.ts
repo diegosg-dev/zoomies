@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from 'electron'
 import { join, resolve, sep } from 'node:path'
+import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
 import { ZOOM_KEYS, type CaptionProgress, type ExportOptions, type RecordingMedia, type ZoomKey } from '../shared/ipc'
 import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
@@ -18,6 +19,7 @@ import { dataFolderBeforeRename, exportsFolderNow } from './beforeRename'
 import { Aim, Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
 import { RecordingController, type RecordingRequest } from './recording'
 import { SettingsStore } from './settings'
+import { StreamWindow } from './stream/streamWindow'
 
 // the name Windows knows it by: one taskbar button, shared with the installed shortcut
 app.setAppUserModelId('app.zoomies.desktop')
@@ -63,7 +65,7 @@ const insideRecordings = (p: string): string => {
   return abs
 }
 
-type Page = 'renderer' | 'engine' | 'hud' | 'countdown' | 'liveView' | 'aim'
+type Page = 'renderer' | 'engine' | 'hud' | 'countdown' | 'liveView' | 'aim' | 'stream'
 const page = (win: BrowserWindow, name: Page): Promise<void> =>
   process.env.ELECTRON_RENDERER_URL
     ? win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/${name}/index.html`)
@@ -111,6 +113,21 @@ const stopPictures = (of: Electron.WebContents): void => {
 }
 let filmed: RecordingRequest['source'] | null = null
 const aim = new Aim(page, (a) => recording.aimed(a))
+/** The zoom keys work in every program, while something is there to be zoomed. */
+const onZoomKey = (cb: ((key: ZoomKey) => void) | null): void => {
+  for (const [key, shortcut] of Object.entries(ZOOM_KEYS)) {
+    globalShortcut.unregister(shortcut)
+    if (cb && !globalShortcut.register(shortcut, () => cb(key as ZoomKey))) console.error(`${shortcut} is taken by another program`)
+  }
+}
+const stream = new StreamWindow({
+  load: (w) => page(w, 'stream'),
+  ffmpeg: resolveFfmpegPath,
+  onZoomKey,
+  onStatus: (s) => {
+    if (win && !win.isDestroyed()) win.webContents.send('stream:status', s)
+  }
+})
 engine.onLevel = (value) => hud.level(value)
 const recording = new RecordingController({
   session,
@@ -134,12 +151,7 @@ const recording = new RecordingController({
     input: (e) => aim.input(e),
     close: () => aim.close()
   },
-  onZoomKey: (cb) => {
-    for (const [key, shortcut] of Object.entries(ZOOM_KEYS)) {
-      globalShortcut.unregister(shortcut)
-      if (cb && !globalShortcut.register(shortcut, () => cb(key as ZoomKey))) console.error(`${shortcut} is taken by another program`)
-    }
-  },
+  onZoomKey,
   displayOf: (r) => displayOf(r.source),
   countdownSec: () => settings.get().countdown,
   onEscape: (cb) => {
@@ -242,7 +254,23 @@ app.whenReady().then(() => {
   ipcMain.on('pictures:seen', (e) => pictures.get(e.sender)?.seen())
   ipcMain.on('pictures:stop', (e) => stopPictures(e.sender))
   ipcMain.handle('sources:picture', (_e, id: string) => sourcePicture(id))
-  ipcMain.handle('record:start', (_e, request: RecordingRequest) => void recording.start(request))
+  /** a recording, an export and the window for OBS would slow each other down */
+  const notWhileStreaming = (): void => {
+    if (stream.active) throw new Error('Close the window for OBS first.')
+  }
+  ipcMain.handle('record:start', (_e, request: RecordingRequest) => {
+    notWhileStreaming()
+    void recording.start(request)
+  })
+  ipcMain.handle('stream:start', async (_e, source: CaptureSource) => {
+    if (process.platform !== 'win32') throw new Error('This needs Windows.')
+    if (recording.active) throw new Error('Finish the recording first.')
+    if (exporting) throw new Error('Wait for the export to finish first.')
+    const { autoZoom, motion } = settings.get()
+    await stream.start(source, { autoZoom, motion })
+  })
+  ipcMain.handle('stream:stop', () => stream.stop())
+  ipcMain.handle('stream:status', () => stream.status)
   ipcMain.handle('record:stop', (_e, viaButton: boolean) => void recording.stop(viaButton && returnedAt ? returnedAt : undefined))
 
   ipcMain.handle('recordings:list', async () => {
@@ -311,6 +339,7 @@ app.whenReady().then(() => {
   let exporting = false
   ipcMain.handle('export:start', async (e, dir: string, options: ExportOptions) => {
     if (exporting) throw new Error('Another export is still running.')
+    notWhileStreaming()
     exporting = true
     try {
       const r = await recordingAt(dir)
@@ -394,4 +423,5 @@ app.on('before-quit', (e) => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
   for (const p of pictures.values()) p.stop()
+  void stream.stop()
 })

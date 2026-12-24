@@ -799,3 +799,26 @@ pixels back is what costs.) From the screen to the live view it takes about 0.18
   All 343 tests pass.
 - Not in this version yet: the window for OBS and the low memory use of `main`.
 - Nothing was published or pushed.
+
+## The window for OBS — 2026-12-24 (Diego: "lets test the obs thing") — version 0.10.0
+
+- **Go live** on the start screen opens "Zoomies Live", a window with nothing but the
+  finished picture. Not a copy of `main`'s: it draws with `drawScene` and moves with
+  `LiveCamera`, like recordings here, so stream and video look alike. The camera hears
+  everything 0.7 s early (`stream/director.ts`, 8 tests). The zoom keys work, too.
+- From `main`: capturing through FLV, the 1 s delay held as compressed video, and
+  the window's place behind all others.
+- **Fixed on the way:** a click on another program is heard before that program comes to
+  the front. Going by keyboard focus, the first click after leaving Zoomies was lost.
+  The stream goes by the window under the pointer instead. Recordings still go by focus,
+  where it matters less because Zoomies is minimized.
+- Uninstalling now also removes the installer's own copy of itself (150 MB).
+- Measured with `npm run check:stream` on a test window: 60 pictures per second, 1 s late
+  within 31-55 ms, zoomed 76% of the way when the click is seen.
+- The packaged app passes the same checks: 56 pictures per second, late by 1 s within
+  25-73 ms, 81% zoomed at the click. While live with a mostly still test window: 0-7% of the
+  processor and about 600 MB of memory (start screen alone 412 MB; see roadmap 1.3).
+- 355/355 tests pass.
+- Not tested: OBS itself with this version, a broadcast, a second screen, showing the
+  entire screen, and the new uninstall step (Diego has Zoomies installed, so
+  `check:install` was not run; it checks that step next time).

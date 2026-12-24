@@ -5,7 +5,7 @@ import { CLOSEST_ZOOM, type HeldZoom, type LiveInput } from '../shared/planner/l
 import { ZOOM_SPEEDS, type ZoomSpeed } from '../shared/recording/types'
 
 /** Names of the small windows; the main window is called Zoomies. */
-export const OWN_WINDOWS = ['Zoomies', 'Zoomies countdown', 'Zoomies recorder', 'Zoomies live view', 'Zoomies aiming']
+export const OWN_WINDOWS = ['Zoomies', 'Zoomies countdown', 'Zoomies recorder', 'Zoomies live view', 'Zoomies aiming', 'Zoomies Live']
 
 const HUD = { width: 412, height: 76 }
 

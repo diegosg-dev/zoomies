@@ -3,8 +3,8 @@ import { Editor } from './editor'
 import { ExportDialog } from './exportDialog'
 import { Library } from './library'
 import { SettingsDialog } from './settingsDialog'
-import { closeEditor, editor, exporting, exportOpen, recorder } from './store'
-import { RecordingNow, Studio } from './studio'
+import { closeEditor, editor, exporting, exportOpen, recorder, stream } from './store'
+import { RecordingNow, StreamingNow, Studio } from './studio'
 import { Icon, IconButton, Mark, Toasts } from './ui'
 
 /** Editable name of the open recording. */
@@ -81,7 +81,7 @@ export function App() {
         <Editor key={session.dir} session={session} />
       ) : (
         <main class="home">
-          {busy ? <RecordingNow /> : <Studio />}
+          {busy ? <RecordingNow /> : stream.value.phase !== 'off' ? <StreamingNow /> : <Studio />}
           <Library />
         </main>
       )}

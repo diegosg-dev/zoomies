@@ -4,9 +4,20 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Install it with `dist\Zoomies-Setup-0.9.0.exe`, or unpack `Zoomies-0.9.0-win.zip` and
+Install it with `dist\Zoomies-Setup-0.10.0.exe`, or unpack `Zoomies-0.10.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
+
+## 0. Streaming with OBS (5 minutes)
+
+1. Choose what to show at the left of the bar, press **Go live**, and follow the
+   three steps on the screen in OBS.
+   *Expected:* OBS shows only the picture with its background, no title bar or border.
+2. In OBS press **Start Recording** (not streaming), talk, click a few things, stop, play it.
+   *Expected:* the zoom is there when you click; your voice fits the picture with the
+   1000 ms Sync Offset; nothing flickers or tears.
+3. With one screen only: showing the entire screen puts the picture inside the picture
+   wherever the Zoomies Live window can be seen. Choose a window instead, or cover it.
 
 ## 1. The first recording (5 minutes)
 

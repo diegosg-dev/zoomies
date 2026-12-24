@@ -14,33 +14,21 @@ const TYPING_INTERVAL_MS = 250
 const FLUSH_MS = 500
 
 /**
- * Records mouse activity of the whole desktop, and the fact that something was
+ * Hears mouse activity of the whole desktop, and the fact that something was
  * typed. PRIVACY: the keyboard callback takes no argument, so which key was
  * pressed never enters Zoomies' code, let alone a file.
  */
-export async function startInputRecording(
-  logPath: string,
+export async function watchInput(
   where: () => InputArea,
   ignore: () => boolean,
-  /** hears everything that is written down, at once */
-  onEvent: (e: CapturedEvent) => void = () => undefined
-): Promise<() => Promise<void>> {
+  onEvent: (e: CapturedEvent) => void,
+  /** the pointer left the captured area */
+  onLeave: (at: number) => void = () => undefined
+): Promise<() => void> {
   const { uIOhook } = await import('uiohook-napi')
-  let pending: CapturedEvent[] = []
-  let writing: Promise<void> = Promise.resolve()
   let lastMove = 0
   let lastTyping = 0
 
-  const note = (e: CapturedEvent): void => {
-    pending.push(e)
-    onEvent(e)
-  }
-  const flush = (): Promise<void> => {
-    const lines = pending.map((e) => JSON.stringify(e)).join('\n')
-    pending = []
-    if (lines.length > 0) writing = writing.then(() => appendFile(logPath, lines + '\n', 'utf8')).catch(() => undefined)
-    return writing
-  }
   /** desktop position -> video position, or null outside the captured area */
   const place = (e: { x: number; y: number }): { x: number; y: number } | null => {
     const { area, video } = where()
@@ -50,14 +38,21 @@ export async function startInputRecording(
     return { x: Math.round(x), y: Math.round(y) }
   }
 
+  let inside = false
+
   type MouseEvent = { x: number; y: number; button: unknown }
   const onMove = (e: MouseEvent): void => {
     const at = Date.now()
     if (at - lastMove < MOVE_INTERVAL_MS) return
     const p = place(e)
-    if (!p) return
+    if (!p) {
+      if (inside) onLeave(at)
+      inside = false
+      return
+    }
+    inside = true
     lastMove = at
-    note({ at, type: 'move', ...p })
+    onEvent({ at, type: 'move', ...p })
   }
   const onDown = (e: MouseEvent): void => {
     const button = BUTTONS[Number(e.button)]
@@ -65,25 +60,25 @@ export async function startInputRecording(
     if (!button || !p || ignore()) return
     const at = Date.now()
     // counted as a click at the moment of pressing, so dragging counts too
-    note({ at, type: 'down', ...p, button })
-    note({ at, type: 'click', ...p, button })
+    onEvent({ at, type: 'down', ...p, button })
+    onEvent({ at, type: 'click', ...p, button })
   }
   const onUp = (e: MouseEvent): void => {
     const button = BUTTONS[Number(e.button)]
     const p = place(e)
-    if (button && p && !ignore()) note({ at: Date.now(), type: 'up', ...p, button })
+    if (button && p && !ignore()) onEvent({ at: Date.now(), type: 'up', ...p, button })
   }
   const onWheel = (e: { x: number; y: number; rotation: number; direction: number }): void => {
     const p = place(e)
     if (!p || ignore()) return
     const horizontal = e.direction === 4
-    note({ at: Date.now(), type: 'scroll', ...p, dx: horizontal ? e.rotation : 0, dy: horizontal ? 0 : e.rotation })
+    onEvent({ at: Date.now(), type: 'scroll', ...p, dx: horizontal ? e.rotation : 0, dy: horizontal ? 0 : e.rotation })
   }
   const onKey = (): void => {
     const at = Date.now()
     if (at - lastTyping < TYPING_INTERVAL_MS || ignore()) return
     lastTyping = at
-    note({ at, type: 'typing' })
+    onEvent({ at, type: 'typing' })
   }
 
   uIOhook.on('mousemove', onMove)
@@ -92,16 +87,41 @@ export async function startInputRecording(
   uIOhook.on('wheel', onWheel)
   uIOhook.on('keydown', onKey)
   uIOhook.start()
-  const timer = setInterval(() => void flush(), FLUSH_MS)
 
-  return async () => {
-    clearInterval(timer)
+  return () => {
     uIOhook.stop()
     uIOhook.off('mousemove', onMove)
     uIOhook.off('mousedown', onDown)
     uIOhook.off('mouseup', onUp)
     uIOhook.off('wheel', onWheel)
     uIOhook.off('keydown', onKey)
+  }
+}
+
+/** Writes all of that into a file while it happens, so that a crash loses next to nothing. */
+export async function startInputRecording(
+  logPath: string,
+  where: () => InputArea,
+  ignore: () => boolean,
+  /** hears everything that is written down, at once */
+  onEvent: (e: CapturedEvent) => void = () => undefined
+): Promise<() => Promise<void>> {
+  let pending: CapturedEvent[] = []
+  let writing: Promise<void> = Promise.resolve()
+  const flush = (): Promise<void> => {
+    const lines = pending.map((e) => JSON.stringify(e)).join('\n')
+    pending = []
+    if (lines.length > 0) writing = writing.then(() => appendFile(logPath, lines + '\n', 'utf8')).catch(() => undefined)
+    return writing
+  }
+  const stop = await watchInput(where, ignore, (e) => {
+    pending.push(e)
+    onEvent(e)
+  })
+  const timer = setInterval(() => void flush(), FLUSH_MS)
+  return async () => {
+    clearInterval(timer)
+    stop()
     await flush()
   }
 }

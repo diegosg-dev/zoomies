@@ -1,9 +1,11 @@
 import type { CaptureSettings, CaptureSource } from './capture/capture'
 import type { CutRange } from './audio/silence'
 import type { RecordingMeta } from './recording/io'
-import type { MotionSettings, ProjectFile, RecordingManifest, ZoomSpeed } from './recording/types'
+import type { MotionSettings, ProjectFile, RecordingManifest, ScreenSize, ZoomSpeed } from './recording/types'
 import type { UiAction } from './recorder/uiState'
 import type { HeldZoom, LiveInput } from './planner/liveCamera'
+import type { StreamInput } from './stream/director'
+import type { FlvPacket } from './stream/flv'
 
 export interface RecordingInfo {
   dir: string
@@ -133,6 +135,36 @@ export type AimAction =
   /** drawn with the mouse; null = the whole picture */
   | { kind: 'area'; zoom: HeldZoom | null }
 
+/** The window that OBS captures, as the main window shows it. */
+export interface StreamStatus {
+  phase: 'off' | 'starting' | 'on'
+  /** pictures per second the window can show */
+  fps?: number
+  /** the window is on the screen it shows, so it has to stay behind other windows */
+  sameScreen?: boolean
+  /** why it stopped, when it was not the user */
+  error?: string
+}
+
+export interface StreamLook {
+  autoZoom: boolean
+  motion: MotionSettings
+}
+
+/** To the window for OBS. `now` is the sender's clock, to line the two clocks up. */
+export type StreamMessage =
+  | { type: 'init'; now: number; screen: ScreenSize; picture: ScreenSize; look: StreamLook }
+  | { type: 'packet'; now: number; t: number; packet: FlvPacket }
+  | { type: 'input'; now: number; event: StreamInput }
+
+/** API of the window for OBS. */
+export interface StreamWindowApi {
+  onMessage(cb: (m: StreamMessage) => void): void
+  ready(): void
+  fps(value: number): void
+  failed(message: string): void
+}
+
 /** Typed API exposed by the preload bridge to the main window. */
 export interface ZoomiesApi {
   version: string
@@ -147,6 +179,12 @@ export interface ZoomiesApi {
   /** `viaButton`: the user came back to the app to stop, which is cut off the end */
   stopRecording(viaButton: boolean): Promise<void>
   onRecorder(cb: (action: UiAction) => void): void
+
+  /** open the window for OBS */
+  startStream(source: CaptureSource): Promise<void>
+  stopStream(): Promise<void>
+  streamStatus(): Promise<StreamStatus>
+  onStream(cb: (s: StreamStatus) => void): void
 
   listRecordings(): Promise<LibraryItem[]>
   listRecoverable(): Promise<RecordingInfo[]>

@@ -12,7 +12,7 @@ export default defineConfig({
   preload: {
     define: { __APP_VERSION__: JSON.stringify(version) },
     // each one a single file: a sandboxed preload cannot load others
-    build: { isolatedEntries: true, rollupOptions: { input: { index: at('src/preload/index.ts'), engine: at('src/preload/engine.ts'), overlay: at('src/preload/overlay.ts') } } }
+    build: { isolatedEntries: true, rollupOptions: { input: { index: at('src/preload/index.ts'), engine: at('src/preload/engine.ts'), overlay: at('src/preload/overlay.ts'), stream: at('src/preload/stream.ts') } } }
   },
   renderer: {
     root: at('src'),
@@ -25,7 +25,8 @@ export default defineConfig({
           hud: at('src/hud/index.html'),
           countdown: at('src/countdown/index.html'),
           liveView: at('src/liveView/index.html'),
-          aim: at('src/aim/index.html')
+          aim: at('src/aim/index.html'),
+          stream: at('src/stream/index.html')
         }
       }
     }

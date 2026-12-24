@@ -18,6 +18,8 @@ const WHOLE = { width: 1, height: 1 }
 const { maxZoom, followFree } = defaultPlannerOptions(WHOLE, 0)
 export const NORMAL_ZOOM = maxZoom
 export const CLOSEST_ZOOM = 5
+/** one step of the wheel or a key */
+export const ZOOM_STEP = 1.25
 /** With nothing more to do the camera leaves after this. The finished video knows what comes next and can leave sooner. */
 const HOLD_SEC = 5
 /** closer to the whole picture than this is the whole picture */

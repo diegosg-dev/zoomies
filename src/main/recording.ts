@@ -1,7 +1,7 @@
 import type { Display } from 'electron'
 import type { CaptureMarks, CaptureSettings, MarkedZoom } from '../shared/capture/capture'
 import type { AimAction, HudAction, HudState, LiveState, ZoomKey } from '../shared/ipc'
-import { BARELY_ZOOM, CLOSEST_ZOOM, LiveCamera, NORMAL_ZOOM, type HeldZoom, type LiveInput } from '../shared/planner/liveCamera'
+import { BARELY_ZOOM, CLOSEST_ZOOM, LiveCamera, NORMAL_ZOOM, ZOOM_STEP, type HeldZoom, type LiveInput } from '../shared/planner/liveCamera'
 import type { MotionSettings, ZoomSpeed } from '../shared/recording/types'
 import type { RecorderSession } from '../shared/recorder/session'
 import type { UiAction } from '../shared/recorder/uiState'
@@ -37,8 +37,6 @@ const LEAVE_MS = 180
 const SAME_GESTURE_MS = 700
 /** ...but not for longer than this, or a slow way across the screen would become one step */
 const LONGEST_GESTURE_MS = 1500
-/** one step of the wheel or a key */
-const STEP = 1.25
 
 /**
  * One recording from the press of the button to the finished folder. The
@@ -69,6 +67,11 @@ export class RecordingController {
   /** the user can stop now */
   get running(): boolean {
     return this.state !== null
+  }
+
+  /** from the press of the button until everything is saved */
+  get active(): boolean {
+    return this.busy || this.running
   }
 
   async start(request: RecordingRequest): Promise<void> {
@@ -194,7 +197,7 @@ export class RecordingController {
   zoomBy(steps: number, at: { x: number; y: number } = this.pointer, still = false): void {
     if (!this.state) return
     const now = this.camera.aim(Date.now() / 1000)
-    const zoom = Math.min(CLOSEST_ZOOM, now.zoom * STEP ** steps)
+    const zoom = Math.min(CLOSEST_ZOOM, now.zoom * ZOOM_STEP ** steps)
     if (zoom < BARELY_ZOOM) return this.holdZoom(null)
     if (Math.abs(zoom - now.zoom) < 1e-3) return
     if (now.zoom === 1) return this.holdZoom({ x: at.x, y: at.y, still, zoom })

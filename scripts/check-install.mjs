@@ -110,6 +110,7 @@ try {
   if (un) spawnSync(join(programs, un), ['/S', '/currentuser'])
   for (let i = 0; i < 40 && (existsSync(exe) || registered()); i++) await wait(500)
   check('uninstalls completely', !existsSync(exe) && !existsSync(startMenu) && !registered())
+  check('leaves no copy of the installer behind', !existsSync(join(process.env.LOCALAPPDATA, 'zoomies-updater')))
   check('leaves its recordings when uninstalled', existsSync(join(dir, 'data/recordings')) && readdirSync(join(dir, 'data/recordings')).length === 1)
   check('never touched the recordings of this computer', listing() === before)
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
