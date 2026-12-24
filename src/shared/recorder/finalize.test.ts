@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
 import { decodeAudioPcm } from '../audio/decode'
-import { effectiveZoomSegments } from '../planner/projectEdits'
+import { effectiveCameraPath, effectiveZoomSegments, zoomBlocks } from '../planner/projectEdits'
+import { cameraAt } from '../planner/zoomPlanner'
+import type { RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
 import { applyMarks, applyZooms, CAPTURE_FILES, dropHiddenActions, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo } from './finalize'
 
@@ -143,6 +145,18 @@ describe('finalizeCapture', () => {
     expect(effectiveZoomSegments({ ...meta, project })).toHaveLength(1)
   }, 60000)
 
+  it('makes no automatic zooms after the user took over, and can bring them back', async () => {
+    video(8)
+    log([{ at: T0 + 5000, type: 'click', x: 40, y: 40, button: 'left' }])
+    await writeCaptureInfo(dir, {
+      version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, endAtMs: T0 + 8000, scaleFactor: 1, fps: 30, autoUntilMs: T0 + 2000,
+      zooms: [{ fromMs: T0 + 1000, toMs: T0 + 2000, x: 0.5, y: 0.5, scale: 3 }]
+    })
+    const meta = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(effectiveZoomSegments(meta).map((z) => z.zoom)).toEqual([3])
+    expect(zoomBlocks(meta).filter((b) => b.disabled)).toHaveLength(1)
+  }, 60000)
+
   it('keeps the partial files when the video is unusable', async () => {
     writeFileSync(join(dir, CAPTURE_FILES.video), 'not a video')
     await writeCaptureInfo(dir, { version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, scaleFactor: 1, fps: 30 })
@@ -171,6 +185,16 @@ describe('marks made while recording', () => {
     ]
     const p = applyZooms(sanitizeProject({}), { zooms }, T0, 20, { width: 100, height: 100 })
     expect(p.zooms.map((z) => [z.id, z.startSec, z.endSec])).toEqual([['live-0', 2.5, 5.15], ['live-1', 5.5, 9], ['live-3', 11.8, 20]])
+  })
+  it('is as close as the user was, and goes closer without going out in between', () => {
+    const zooms = [{ fromMs: T0 + 3000, toMs: T0 + 6000, x: 0.5, y: 0.5, scale: 1.5 }, { fromMs: T0 + 6000, toMs: T0 + 9000, x: 0.5, y: 0.5, scale: 3 }]
+    const project = applyZooms(sanitizeProject({}), { zooms }, T0, 20, { width: 100, height: 100 })
+    const path = effectiveCameraPath({
+      manifest: { durationSec: 20, screen: { width: 100, height: 100, scaleFactor: 1 } }, events: { events: [] }, project
+    } as unknown as RecordingMeta)
+    expect(cameraAt(path, 5).zoom).toBeCloseTo(1.5)
+    expect(cameraAt(path, 8).zoom).toBeCloseTo(3)
+    for (let t = 5; t < 8; t += 1 / 60) expect(cameraAt(path, t + 1 / 60).zoom).toBeGreaterThanOrEqual(cameraAt(path, t).zoom - 1e-6)
   })
   const empty = sanitizeProject({})
   it('begins after the countdown and cuts out pauses, all of it as edits', () => {

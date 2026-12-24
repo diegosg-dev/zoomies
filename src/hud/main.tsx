@@ -67,7 +67,7 @@ function Bar() {
           <span class="time">{clock(recordedSec(state, Date.now()))}</span>
           {state.mic && <span class="meter" aria-hidden="true">{BARS.map((at) => <i key={at} style={{ '--at': at }} />)}</span>}
           <span class="grow" />
-          <Tool shape={state.zoomed ? 'zoomOut' : 'zoomIn'} on={state.zoomed} label={`${state.zoomed ? 'Zoom out' : 'Zoom in where the pointer was'} (${ZOOM_SHORTCUT})`} act={() => act('zoom')} />
+          <Tool shape={state.zoomed ? 'zoomOut' : 'zoomIn'} on={state.zoomed} label={`${state.zoomed ? 'Zoom out' : 'Zoom in where the pointer was'} (${ZOOM_SHORTCUT}). Hold Ctrl+Alt for more: wheel, drag, click`} act={() => act('zoom')} />
           <Tool shape={paused ? 'resume' : 'pause'} label={paused ? 'Go on' : 'Pause'} act={() => act('pause')} />
           <Tool shape="restart" label="Start over" act={() => setSure('restart')} />
           <Tool shape="discard" label="Delete" act={() => setSure('discard')} />

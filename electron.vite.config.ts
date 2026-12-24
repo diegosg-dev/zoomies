@@ -23,7 +23,8 @@ export default defineConfig({
           engine: at('src/engine/index.html'),
           hud: at('src/hud/index.html'),
           countdown: at('src/countdown/index.html'),
-          liveView: at('src/liveView/index.html')
+          liveView: at('src/liveView/index.html'),
+          aim: at('src/aim/index.html')
         }
       }
     }

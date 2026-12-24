@@ -1,7 +1,7 @@
 import type { CaptureSettings, CaptureSource } from './capture/capture'
 import type { CutRange } from './audio/silence'
 import type { RecordingMeta } from './recording/io'
-import type { MotionSettings, ProjectFile, RecordingManifest } from './recording/types'
+import type { MotionSettings, ProjectFile, RecordingManifest, ZoomSpeed } from './recording/types'
 import type { UiAction } from './recorder/uiState'
 import type { HeldZoom, LiveInput } from './planner/liveCamera'
 
@@ -106,9 +106,20 @@ export interface LiveState {
   hud: HudState | null
   autoZoom: boolean
   held: HeldZoom | null
+  speed: ZoomSpeed
 }
 
-export const ZOOM_SHORTCUT = 'Ctrl+Alt+Z'
+/** Keys that work in every program while recording. */
+export const ZOOM_KEYS = { toggle: 'Ctrl+Alt+Z', closer: 'Ctrl+Alt+Up', wider: 'Ctrl+Alt+Down', stay: 'Ctrl+Alt+X' } as const
+export type ZoomKey = keyof typeof ZOOM_KEYS
+export const ZOOM_SHORTCUT = ZOOM_KEYS.toggle
+
+/** What the user does while Ctrl and Alt are held; places as parts (0..1) of the filmed area. */
+export type AimAction =
+  | { kind: 'click'; x: number; y: number }
+  | { kind: 'wheel'; steps: number; x: number; y: number }
+  /** drawn with the mouse; null = the whole picture */
+  | { kind: 'area'; zoom: HeldZoom | null }
 
 /** Typed API exposed by the preload bridge to the main window. */
 export interface PunchinApi {
@@ -163,9 +174,25 @@ export interface LiveViewApi {
   onInput(cb: (e: LiveInput) => void): void
   /** zoom in there until told otherwise; null = back to the whole picture */
   hold(zoom: HeldZoom | null): void
+  /** closer (positive) or wider, around a place */
+  zoomBy(steps: number, x: number, y: number): void
+  /** exactly this close, wherever the camera is or the pointer was; 1 = back to the whole picture */
+  level(zoom: number): void
+  /** a zoom goes after the pointer, or stays where it is */
+  follow(on: boolean): void
   setAutoZoom(on: boolean): void
+  setSpeed(speed: ZoomSpeed): void
   hover(inside: boolean): void
   close(): void
+}
+
+/** API of the see-through window for aiming a zoom. */
+export interface AimApi {
+  onState(cb: (s: LiveState) => void): void
+  onInput(cb: (e: LiveInput) => void): void
+  /** the keys were pressed, or let go */
+  onShown(cb: (on: boolean) => void): void
+  act(action: AimAction): void
 }
 
 /** API of the two small windows shown while recording. */

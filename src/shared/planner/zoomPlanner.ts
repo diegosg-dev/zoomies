@@ -32,8 +32,8 @@ export interface PlannerOptions {
   bridgeSec: number
   /** How softly the camera follows the cursor: time over which its way is averaged. */
   followSmoothSec: number
-  /** The camera ignores the cursor while it stays within this fraction of the view from its center. */
-  followDeadZone: number
+  /** The camera stands still while the cursor stays within this fraction of the view from its center. */
+  followFree: number
   /** While typing goes on (gaps up to this), a zoom stays on the field being typed into. */
   typingHoldSec: number
   /** Rate of the precomputed camera samples. */
@@ -57,14 +57,14 @@ export const defaultPlannerOptions = (screen: ScreenSize, durationSec: number): 
   mergeSec: 0.35,
   rampSec: 1,
   bridgeSec: 1.5,
-  followSmoothSec: 0.24,
-  followDeadZone: 0.14,
+  followSmoothSec: 0.45,
+  followFree: 0.3,
   typingHoldSec: 1.6,
   sampleHz: 60
 })
 
 /** Length of a movement compared with the normal one. */
-const PACE: Record<ZoomSpeed, number> = { calm: 1.5, normal: 1, quick: 0.6, instant: 0.3 }
+export const PACE: Record<ZoomSpeed, number> = { calm: 1.5, normal: 1, quick: 0.6, instant: 0.3 }
 
 /** The options for how the user wants the camera to move. */
 export function withMotion(opts: PlannerOptions, motion: MotionSettings = {}): PlannerOptions {
@@ -346,9 +346,21 @@ export function glide(u: number): number {
   return u * u * u * (35 + u * (-105 + u * (126 + u * (-70 + u * 15))))
 }
 
-/** Move `v` just enough that `target` is no further than `dead` away. */
-const chase = (v: number, target: number, dead: number): number =>
-  target > v + dead ? target - dead : target < v - dead ? target + dead : v
+/** After following, the pointer is this far from the middle, in shares of the view: nearly centered, on the side it came from. */
+export const FOLLOW_REST = 0.08
+/** A pointer that comes back sooner than this was only passing by. */
+const PASSING_SEC = 0.45
+/** The pointer has set off when it is this far away from where it was, in shares of the view. */
+const SET_OFF = 0.15
+/** The camera sets off for a click this long before it, to be there in time. */
+const CLICK_AHEAD_SEC = 0.6
+/** A click is never further from the middle than this, in shares of the view. */
+const CLICK_ROOM = 0.35
+const CLICK_PULL_SEC = 0.4
+
+/** The new middle for a pointer that has left the free part of the picture. */
+export const recenter = (middle: number, pointer: number, size: number): number =>
+  pointer - Math.sign(pointer - middle) * Math.min(Math.abs(pointer - middle), FOLLOW_REST * size)
 
 /** Center and width of what the camera shows; the height follows from the width. */
 interface Pose {
@@ -363,8 +375,8 @@ type Hold = (k: number) => Pose
 /** Rounds what the last corrections cannot smooth: the edges of the screen. */
 const FINISH_SEC = 0.05
 /** Time to go straight from one zoom to the next, compared with zooming in; more for a long way. */
-const TRAVEL_SHARE = 1.1
-const TRAVEL_FAR_SHARE = 0.5
+const TRAVEL_SHARE = 1.2
+const TRAVEL_FAR_SHARE = 1
 
 /**
  * The way from one position to another. The size changes by equal factors, which
@@ -378,11 +390,20 @@ function between(a: Pose, b: Pose, e: number): Pose {
   return { x: a.x + (b.x - a.x) * q, y: a.y + (b.y - a.y) * q, w }
 }
 
-/** The camera while zoomed in: still, until the cursor leaves the middle of the picture. */
+/**
+ * The camera while zoomed in. It stands still while the pointer works in the
+ * free part of the picture. When the pointer leaves that part and stays away,
+ * the camera goes there once, in one soft movement, and stands still again.
+ * Trailing after every movement is what makes a picture restless.
+ *
+ * A place chosen by the user is where they want to look, so the pointer has to
+ * set off from where it was before the camera goes after it.
+ */
 function holdOf(seg: ZoomSegment, cursor: PositionedEvent[], opts: PlannerOptions): Hold {
   const { screen, sampleHz } = opts
   const target = clampCenter(seg.x, seg.y, seg.zoom, screen)
   const w = screen.width / target.zoom
+  const h = screen.height / target.zoom
   const first = Math.ceil(seg.actionT0 * sampleHz)
   const last = Math.floor(seg.end * sampleHz)
   // the average reaches this far to both sides
@@ -400,25 +421,95 @@ function holdOf(seg: ZoomSegment, cursor: PositionedEvent[], opts: PlannerOption
     else hi = mid
   }
   let i = lo - 1
+  const outside = (p: PositionedEvent): boolean =>
+    Math.abs(p.x - cx) > w * opts.followFree || Math.abs(p.y - cy) > h * opts.followFree
+  let setOff = seg.loose === true ? -Infinity : Infinity
+  if (!seg.loose) {
+    const since = seg.clicks > 0 ? seg.actionT0 : seg.start
+    let from = cursor.findIndex((p) => p.t > since)
+    if (from > 0) from--
+    for (let j = from; j >= 0 && j < cursor.length && cursor[j]!.t <= seg.end; j++) {
+      if (Math.hypot(cursor[j]!.x - cursor[from]!.x, cursor[j]!.y - cursor[from]!.y) < w * SET_OFF) continue
+      setOff = cursor[j]!.t
+      break
+    }
+  }
+  const goTo = (p: PositionedEvent): void => {
+    const next = clampCenter(recenter(cx, p.x, w), recenter(cy, p.y, h), target.zoom, screen)
+    cx = next.cx
+    cy = next.cy
+  }
+  let ahead = lo
+  let expected = -Infinity // the click the camera is on its way to
   for (let k = 0; k < n; k++) {
     const t = Math.min(seg.end, (first - reach + k) / sampleHz)
     while (i + 1 < cursor.length && cursor[i + 1]!.t <= t) i++
-    if (i >= lo) {
-      const p = cursor[i]!
-      const next = clampCenter(
-        chase(cx, p.x, w * opts.followDeadZone), chase(cy, p.y, (w * screen.height / screen.width) * opts.followDeadZone), target.zoom, screen)
-      cx = next.cx
-      cy = next.cy
+    for (; ahead < cursor.length && cursor[ahead]!.t <= Math.min(seg.end, t + CLICK_AHEAD_SEC); ahead++) {
+      const p = cursor[ahead]!
+      if (p.type !== 'click' || p.t < setOff) continue
+      expected = p.t
+      if (outside(p)) goTo(p)
+    }
+    // on the way to a click there is nothing else to follow
+    if (i >= lo && t >= expected && t >= setOff && outside(cursor[i]!)) {
+      // where does it go from here? Coming back means nothing happened
+      let goal: PositionedEvent | null = cursor[i]!
+      for (let j = i + 1; j < cursor.length && cursor[j]!.t <= t + PASSING_SEC; j++) {
+        const p = cursor[j]!
+        if (!outside(p)) {
+          goal = null
+          break
+        }
+        goal = p
+        if (p.type === 'click') break
+      }
+      if (goal) goTo(goal)
     }
     xs[k] = cx
     ys[k] = cy
   }
   const sx = smooth(xs, opts.followSmoothSec * sampleHz)
   const sy = smooth(ys, opts.followSmoothSec * sampleHz)
+  // whatever the pointer does in between: every click is well inside the picture
+  const pull = CLICK_PULL_SEC * sampleHz
+  for (let c = lo; c < cursor.length && cursor[c]!.t <= seg.end; c++) {
+    const p = cursor[c]!
+    if (p.type !== 'click' || p.t < setOff) continue
+    const at = p.t * sampleHz - first + reach
+    const k = Math.max(0, Math.min(n - 1, Math.round(at)))
+    const seen = clampCenter(sx[k]!, sy[k]!, target.zoom, screen)
+    const missing = (v: number, to: number, size: number): number => to - v - Math.sign(to - v) * Math.min(Math.abs(to - v), CLICK_ROOM * size)
+    const goal = clampCenter(seen.cx + missing(seen.cx, p.x, w), seen.cy + missing(seen.cy, p.y, h), target.zoom, screen)
+    const dx = goal.cx - seen.cx
+    const dy = goal.cy - seen.cy
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) continue
+    for (let q = Math.max(0, Math.floor(k - 3.5 * pull)); q <= Math.min(n - 1, k + 3.5 * pull); q++) {
+      const share = Math.exp(-((q - k) ** 2) / (2 * pull * pull))
+      sx[q] = sx[q]! + dx * share
+      sy[q] = sy[q]! + dy * share
+    }
+  }
   return (k) => {
     const at = Math.max(0, Math.min(n - 1, k - first + reach))
     return { x: sx[at]!, y: sy[at]!, w }
   }
+}
+
+/**
+ * Planned zooms that follow each other without a pause are one long zoom for the
+ * camera: the pointer leads from one click to the next, so following it is
+ * enough. Going to every click on its own as well would be twice the movement.
+ */
+function joinPlanned(segments: ZoomSegment[], opts: PlannerOptions): ZoomSegment[] {
+  const plain = (s: ZoomSegment): boolean => s.loose === true && !s.still && !s.instant && !opts.instant
+  const out: ZoomSegment[] = []
+  for (const s of segments) {
+    const prev = out[out.length - 1]
+    if (prev && plain(prev) && plain(s) && Math.abs(prev.zoom - s.zoom) < 1e-6 && s.start - prev.end <= opts.bridgeSec) {
+      out[out.length - 1] = { ...prev, end: s.end, actionT1: s.actionT1, clicks: prev.clicks + s.clicks }
+    } else out.push(s)
+  }
+  return out
 }
 
 /**
@@ -465,7 +556,7 @@ export function buildPathFromSegments(
     if (cutsTo(p.seg)) return void cut(from, p.hold, atHome)
     moves.push({ from, to: Math.max(from + 1 / sampleHz, Math.min(durationSec, from + opts.rampSec)), a: p.hold, b: atHome })
   }
-  for (const seg of segments) {
+  for (const seg of joinPlanned(segments, opts)) {
     const start = Math.max(0, seg.start)
     if (start >= durationSec) continue
     const hold = holdOf(seg, cursor, opts)

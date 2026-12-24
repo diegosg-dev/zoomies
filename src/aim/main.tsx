@@ -1,0 +1,81 @@
+import '@fontsource-variable/mona-sans/wdth.css'
+import './aim.css'
+import { signal } from '@preact/signals'
+import { render } from 'preact'
+import { useEffect, useRef } from 'preact/hooks'
+import { cameraOf, placeFrame, press, wheelSteps } from '../liveView/gestures'
+import type { AimApi, LiveState } from '../shared/ipc'
+import { LiveCamera, zoomOnArea, type HeldZoom } from '../shared/planner/liveCamera'
+
+const { aim } = window as unknown as { aim: AimApi }
+const seconds = (): number => performance.now() / 1000
+
+// listening before anything is drawn, so that the first message is never missed
+const camera = new LiveCamera()
+const state = signal<LiveState | null>(null)
+const shown = signal(false)
+/** what is being drawn right now; undefined = nothing */
+const drawing = signal<HeldZoom | null | undefined>(undefined)
+aim.onState((s) => {
+  camera.auto = s.autoZoom
+  if (JSON.stringify(s.held) !== JSON.stringify(state.value?.held ?? null)) camera.hold(s.held)
+  state.value = s
+})
+aim.onInput((e) => camera.input(e, seconds()))
+aim.onShown((on) => {
+  shown.value = on
+  drawing.value = undefined
+})
+
+const onWheel = wheelSteps((steps, { x, y }) => aim.act({ kind: 'wheel', steps, x, y }))
+
+function Aim() {
+  const area = useRef<HTMLDivElement>(null)
+  const frame = useRef<HTMLDivElement>(null)
+  const level = useRef<HTMLSpanElement>(null)
+  const on = shown.value
+
+  useEffect(() => {
+    if (!on) return
+    let raf = 0
+    const draw = (): void => {
+      const c = drawing.value === undefined ? camera.aim(seconds()) : cameraOf(drawing.value)
+      placeFrame(frame.current!, c, c.zoom > 1.01)
+      level.current!.textContent = c.zoom > 1.01 ? `${c.zoom.toFixed(1)}×` : 'Whole'
+      raf = requestAnimationFrame(draw)
+    }
+    draw()
+    return () => cancelAnimationFrame(raf)
+  }, [on])
+  useEffect(() => {
+    const el = area.current!
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  const down = (e: PointerEvent): void => {
+    if (e.button !== 0) return
+    press(e, {
+      drag: (a, b) => (drawing.value = zoomOnArea(a, b)),
+      dragged: (a, b) => {
+        aim.act({ kind: 'area', zoom: zoomOnArea(a, b) })
+        drawing.value = undefined
+      },
+      click: (at) => aim.act({ kind: 'click', ...at })
+    })
+  }
+  return (
+    <div class="aim" ref={area} data-shown={on} data-drawing={drawing.value !== undefined} onPointerDown={down}>
+      <div class="frame" ref={frame} />
+      <div class="edge" />
+      <div class="hint">
+        <span class="level" ref={level} />
+        <span><b>Wheel</b> closer or wider</span>
+        <span><b>Drag</b> show this area</span>
+        <span><b>Click</b> {state.value?.held ? 'back to the whole picture' : 'zoom in here'}</span>
+      </div>
+    </div>
+  )
+}
+
+render(<Aim />, document.querySelector('#app')!)

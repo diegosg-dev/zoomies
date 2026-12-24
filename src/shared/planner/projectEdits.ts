@@ -159,14 +159,25 @@ export const removeZoom = (project: ProjectFile, block: ZoomBlock): ProjectFile 
  * Zooms made while recording come before the planned ones: a planned zoom that
  * begins during one of them waits until it is over, or is switched off when
  * hardly anything would be left of it. Both are ordinary edits.
+ *
+ * `until`: from then on the user was in charge of the camera, so planned zooms
+ * end there and later ones are switched off. The editor can bring them back.
  */
-export function yieldToOwnZooms(meta: RecordingMeta): ProjectFile {
+export function yieldToOwnZooms(meta: RecordingMeta, until = Infinity): ProjectFile {
   const gap = zoomGapSec(meta)
   const blocks = zoomBlocks(meta)
   const own = blocks.filter((b) => b.added)
   let { project } = meta
   for (const b of blocks) {
     if (b.added || b.disabled) continue
+    if (b.startSec >= until) {
+      project = editZoom(project, b, { disabled: true })
+      continue
+    }
+    if (b.endSec > until) {
+      project = editZoom(project, b, until - b.startSec < 2 * MIN_ZOOM_SEC ? { disabled: true } : { endSec: until, moved: true })
+      continue
+    }
     let start = b.startSec
     for (const o of own) if (start > o.startSec - gap && start < o.endSec + gap) start = o.endSec + gap
     if (start === b.startSec) continue

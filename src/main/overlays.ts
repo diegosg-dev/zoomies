@@ -1,14 +1,21 @@
 import { BrowserWindow, ipcMain, session, type DesktopCapturerSource, type Display } from 'electron'
 import { join } from 'node:path'
-import type { HudAction, HudState, LiveState } from '../shared/ipc'
-import type { HeldZoom, LiveInput } from '../shared/planner/liveCamera'
+import type { AimAction, HudAction, HudState, LiveState } from '../shared/ipc'
+import { CLOSEST_ZOOM, type HeldZoom, type LiveInput } from '../shared/planner/liveCamera'
+import { ZOOM_SPEEDS, type ZoomSpeed } from '../shared/recording/types'
 
 /** Names of the small windows; the main window is called PunchIn. */
-export const OWN_WINDOWS = ['PunchIn', 'PunchIn countdown', 'PunchIn recorder', 'PunchIn live view']
+export const OWN_WINDOWS = ['PunchIn', 'PunchIn countdown', 'PunchIn recorder', 'PunchIn live view', 'PunchIn aiming']
 
 const HUD = { width: 412, height: 76 }
 
-type Load = (win: BrowserWindow, page: 'hud' | 'countdown' | 'liveView') => Promise<void>
+type Load = (win: BrowserWindow, page: 'hud' | 'countdown' | 'liveView' | 'aim') => Promise<void>
+
+// windows are not trusted blindly: whatever arrives becomes a sensible number
+const part = (v: unknown): number => Math.min(1, Math.max(0, Number(v) || 0))
+const turns = (v: unknown): number => Math.min(6, Math.max(-6, Number(v) || 0))
+const heldZoom = (z: HeldZoom | null): HeldZoom | null =>
+  z ? { x: part(z.x), y: part(z.y), still: z.still === true, zoom: Math.min(CLOSEST_ZOOM, Math.max(1, Number(z.zoom) || 1)) } : null
 
 function overlayWindow(title: string, bounds: Electron.Rectangle, more: Electron.BrowserWindowConstructorOptions = {}): BrowserWindow {
   const win = new BrowserWindow({
@@ -115,9 +122,16 @@ export class Hud {
   }
 }
 
+/** height of the live view above and below its picture */
+const LIVE_BARS = 130
+
 interface LiveActions {
   onHold(zoom: HeldZoom | null): void
+  onZoomBy(steps: number, at: { x: number; y: number }): void
+  onLevel(zoom: number): void
+  onFollow(on: boolean): void
   onAutoZoom(on: boolean): void
+  onSpeed(speed: ZoomSpeed): void
 }
 
 /** What is being filmed, with its zooms, on a screen that is not. */
@@ -134,9 +148,12 @@ export class LiveView {
       void ipcMain.on(channel, (e, value: T) => {
         if (this.win && !this.win.isDestroyed() && e.sender === this.win.webContents) act(value)
       })
-    on<HeldZoom | null>('live:hold', (z) => {
-      const part = (v: unknown): number => Math.min(1, Math.max(0, Number(v) || 0))
-      actions.onHold(z ? { x: part(z.x), y: part(z.y), still: z.still === true } : null)
+    on<HeldZoom | null>('live:hold', (z) => actions.onHold(heldZoom(z)))
+    on<{ steps: number; x: number; y: number }>('live:by', (v) => actions.onZoomBy(turns(v?.steps), { x: part(v?.x), y: part(v?.y) }))
+    on<number>('live:level', (v) => actions.onLevel(Number(v) || 1))
+    on<boolean>('live:follow', (v) => actions.onFollow(v === true))
+    on<ZoomSpeed>('live:speed', (v) => {
+      if (ZOOM_SPEEDS.includes(v)) actions.onSpeed(v)
     })
     on<boolean>('live:auto', (v) => actions.onAutoZoom(v === true))
     on<boolean>('live:hover', (v) => (this.hovered = v === true))
@@ -148,8 +165,8 @@ export class LiveView {
     this.source = source
     this.state = state
     const { x, y, width, height } = display.workArea
-    const w = Math.round(Math.min(width * 0.7, (height * 0.75 - 92) * (16 / 9)))
-    const h = Math.round((w * 9) / 16) + 92
+    const w = Math.round(Math.min(width * 0.7, (height * 0.75 - LIVE_BARS) * (16 / 9)))
+    const h = Math.round((w * 9) / 16) + LIVE_BARS
     const bounds = this.place?.display === display.id
       ? this.place.bounds
       : { x: Math.round(x + (width - w) / 2), y: Math.round(y + (height - h) / 2), width: w, height: h }
@@ -159,7 +176,7 @@ export class LiveView {
       this.source().then((s) => respond(s ? { video: s } : {}), () => respond({}))
     })
     const win = overlayWindow('PunchIn live view', bounds, {
-      transparent: false, backgroundColor: '#191715', resizable: true, hasShadow: true, minWidth: 420, minHeight: 300, webPreferences: { session: own }
+      transparent: false, backgroundColor: '#191715', resizable: true, hasShadow: true, minWidth: 760, minHeight: 420, webPreferences: { session: own }
     })
     this.win = win
     const remember = (): void => void (this.place = { display: display.id, bounds: win.getBounds() })
@@ -184,6 +201,93 @@ export class LiveView {
     if (this.win && !this.win.isDestroyed()) this.win.destroy()
     this.win = null
     this.hovered = false
+  }
+
+  private send(channel: string, value: unknown): void {
+    if (this.win && !this.win.isDestroyed()) this.win.webContents.send(channel, value)
+  }
+}
+
+/** What the aiming window needs to know about keyboard and mouse. */
+export interface AimKeys {
+  aimKeysDown(): boolean
+  mouseDown(): boolean
+}
+
+const LOOK_EVERY_MS = 40
+/** held for this long: pressing Ctrl+Alt+Z is not aiming */
+const HELD_LOOKS = 3
+/** the page has to hear that the button was let go before the window disappears */
+const RELEASED_LOOKS = 2
+
+/**
+ * While Ctrl and Alt are held, a see-through window lies over what is filmed.
+ * It takes the wheel, clicks and dragging, so that they zoom the recording and
+ * do nothing to the program below.
+ */
+export class Aim {
+  private win: BrowserWindow | null = null
+  private timer: NodeJS.Timeout | null = null
+  /** the mouse belongs to the window right now */
+  active = false
+
+  constructor(private readonly load: Load, onAct: (a: AimAction) => void) {
+    ipcMain.on('aim:act', (e, a: AimAction) => {
+      if (!this.win || this.win.isDestroyed() || e.sender !== this.win.webContents || !this.active) return
+      if (a?.kind === 'wheel') onAct({ kind: 'wheel', steps: turns(a.steps), x: part(a.x), y: part(a.y) })
+      else if (a?.kind === 'click') onAct({ kind: 'click', x: part(a.x), y: part(a.y) })
+      else if (a?.kind === 'area') onAct({ kind: 'area', zoom: heldZoom(a.zoom) })
+    })
+  }
+
+  /** `area`: where the filmed picture is on the desktop right now; null = nowhere */
+  async open(area: () => Electron.Rectangle | null, keys: AimKeys, state: LiveState): Promise<void> {
+    this.close()
+    const win = overlayWindow('PunchIn aiming', area() ?? { x: 0, y: 0, width: 100, height: 100 })
+    this.win = win
+    await this.load(win, 'aim')
+    if (win.isDestroyed()) return
+    this.update(state)
+    let held = 0
+    let released = 0
+    this.timer = setInterval(() => {
+      const down = keys.aimKeysDown()
+      if (!this.active) {
+        // a drag that has already begun belongs to the program below
+        held = down && !keys.mouseDown() ? held + 1 : 0
+        const at = held >= HELD_LOOKS ? area() : null
+        if (!at) return
+        this.active = true
+        released = 0
+        win.setBounds(at)
+        this.send('aim:shown', true)
+        win.showInactive()
+        win.moveTop()
+      } else {
+        released = down || keys.mouseDown() ? 0 : released + 1
+        if (released < RELEASED_LOOKS) return
+        this.active = false
+        held = 0
+        this.send('aim:shown', false)
+        win.hide()
+      }
+    }, LOOK_EVERY_MS)
+  }
+
+  update(state: LiveState): void {
+    this.send('live:state', state)
+  }
+
+  input(e: LiveInput): void {
+    this.send('live:input', e)
+  }
+
+  close(): void {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+    this.active = false
+    if (this.win && !this.win.isDestroyed()) this.win.destroy()
+    this.win = null
   }
 
   private send(channel: string, value: unknown): void {

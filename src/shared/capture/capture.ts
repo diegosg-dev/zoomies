@@ -59,6 +59,8 @@ export interface CaptureMarks {
   zooms?: MarkedZoom[]
   /** false: only those, no automatic ones */
   autoZoom?: boolean
+  /** the user took over then: automatic zooms only before that */
+  autoUntilMs?: number
   motion?: MotionSettings
 }
 
@@ -69,6 +71,8 @@ export interface MarkedZoom {
   x: number
   y: number
   still?: boolean
+  /** how close; absent = as close as an automatic zoom */
+  scale?: number
 }
 
 export interface CaptureBackend {

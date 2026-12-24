@@ -186,13 +186,38 @@ describe('buildCameraPath', () => {
     const o = opts(12)
     const events: RecordedEvent[] = [
       click(3, 300, 300),
-      ...Array.from({ length: 7 }, (_, i) => move(3.1 + i * 0.1, 300 + (i + 1) * 60, 300 + (i + 1) * 20))
+      ...Array.from({ length: 7 }, (_, i) => move(3.1 + i * 0.1, 300 + (i + 1) * 120, 300 + (i + 1) * 20))
     ]
     const path = buildCameraPath(events, o)
     const cam = cameraAt(path, 3.7)
-    expect(cam.cx).toBeGreaterThan(500) // moved substantially toward the mouse
-    expect(cam.cx).toBeLessThan(690) // but did not snap to the last mouse position (720)
+    expect(cam.cx).toBeGreaterThan(600) // moved substantially toward the mouse
+    expect(cam.cx).toBeLessThan(1050) // but did not snap to the last mouse position (1140)
     expect(cam.zoom).toBeCloseTo(o.maxZoom, 6)
+    const r = visibleRect(cameraAt(path, 4.6), screen)
+    expect(Math.abs(1140 - (r.x + r.w / 2))).toBeLessThan(r.w * 0.1) // it ends up nearly in the middle
+  })
+
+  it('stands still while the mouse works inside the picture, or only passes by', () => {
+    const at = (events: RecordedEvent[]): number[] => {
+      const path = buildCameraPath([move(0, 900, 500), click(3, 900, 500), ...events], opts(12))
+      return Array.from({ length: 60 }, (_, i) => cameraAt(path, 3.2 + i / 60).cx)
+    }
+    const work = Array.from({ length: 30 }, (_, i) => move(3.1 + i * 0.05, 900 + 230 * Math.sin(i), 500 + 120 * Math.cos(i)))
+    for (const cx of at(work)) expect(cx).toBeCloseTo(900, 3)
+    for (const cx of at([move(3.4, 1100, 500), move(3.5, 1300, 500), move(3.7, 1000, 500)])) expect(cx).toBeCloseTo(900, 3)
+  })
+
+  it('goes after the mouse once, without stopping on the way or passing it', () => {
+    const events = [move(0, 500, 500), click(3, 500, 500), ...Array.from({ length: 40 }, (_, i) => move(3.5 + i * 0.02, 500 + 15 * i, 500)), move(4.5, 1100, 500)]
+    const path = buildCameraPath(events, opts(12))
+    let last = cameraAt(path, 3).cx
+    for (let t = 3; t < 5.3; t += 1 / 60) { // then it goes back out
+      const { cx } = cameraAt(path, t)
+      expect(cx).toBeGreaterThanOrEqual(last - 1e-3)
+      expect(cx).toBeLessThanOrEqual(1100)
+      last = cx
+    }
+    expect(last).toBeGreaterThan(1000)
   })
 
   it('stays at zoom 1 for the whole video when there are no clicks', () => {
@@ -334,7 +359,10 @@ describe('camera motion', () => {
     let least = Infinity
     for (let t = 4; t < 7.6; t += 1 / 60) least = Math.min(least, cameraAt(path, t).zoom)
     expect(least).toBeGreaterThan(1.25)
-    expect(cameraAt(path, 7.6).cx).toBeCloseTo(clampCenter(1600, 800, 2, screen).cx, 3)
+    // there in time: the click is in the free middle of the picture
+    const seen = visibleRect(cameraAt(path, 7.6), screen)
+    expect(Math.abs(1600 - (seen.x + seen.w / 2))).toBeLessThan(seen.w * 0.3)
+    expect(cameraAt(path, 8.4).cx).toBeCloseTo(clampCenter(1600, 800, 2, screen).cx, 0)
     // with more time between them it does return to the full screen
     const apart = buildCameraPath([click(4, 300, 300), click(14, 1600, 800)], opts(20))
     expect(cameraAt(apart, 9).zoom).toBe(1)

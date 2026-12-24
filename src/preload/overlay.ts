@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { HudState, LiveState, LiveViewApi, OverlayApi } from '../shared/ipc'
+import type { AimApi, HudState, LiveState, LiveViewApi, OverlayApi } from '../shared/ipc'
 import type { LiveInput } from '../shared/planner/liveCamera'
 
 const api: OverlayApi = {
@@ -14,10 +14,22 @@ const liveView: LiveViewApi = {
   onState: (cb) => void ipcRenderer.on('live:state', (_e, s: LiveState) => cb(s)),
   onInput: (cb) => void ipcRenderer.on('live:input', (_e, i: LiveInput) => cb(i)),
   hold: (zoom) => ipcRenderer.send('live:hold', zoom),
+  zoomBy: (steps, x, y) => ipcRenderer.send('live:by', { steps, x, y }),
+  level: (zoom) => ipcRenderer.send('live:level', zoom),
+  follow: (on) => ipcRenderer.send('live:follow', on),
+  setSpeed: (speed) => ipcRenderer.send('live:speed', speed),
   setAutoZoom: (on) => ipcRenderer.send('live:auto', on),
   hover: (inside) => ipcRenderer.send('live:hover', inside),
   close: () => ipcRenderer.send('live:close')
 }
 
+const aim: AimApi = {
+  onState: liveView.onState,
+  onInput: liveView.onInput,
+  onShown: (cb) => void ipcRenderer.on('aim:shown', (_e, on: boolean) => cb(on)),
+  act: (action) => ipcRenderer.send('aim:act', action)
+}
+
+contextBridge.exposeInMainWorld('aim', aim)
 contextBridge.exposeInMainWorld('overlay', api)
 contextBridge.exposeInMainWorld('liveView', liveView)

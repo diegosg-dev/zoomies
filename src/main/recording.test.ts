@@ -1,6 +1,6 @@
 import type { Display } from 'electron'
-import { describe, expect, it, vi } from 'vitest'
-import type { HudState, LiveState } from '../shared/ipc'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { HudState, LiveState, ZoomKey } from '../shared/ipc'
 import { recordedSec } from '../shared/recorder/hudTime'
 import type { UiAction } from '../shared/recorder/uiState'
 import { RecordingController, type ControllerDeps, type RecordingRequest } from './recording'
@@ -12,7 +12,7 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
   const reports: UiAction[] = []
   const marks: object[] = []
   let escape: (() => void) | null = null
-  let zoomKey: (() => void) | null = null
+  let zoomKey: ((key: ZoomKey) => void) | null = null
   let live: LiveState | null = null
   let hudState: HudState | null = null
   const hud: ControllerDeps['hud'] = {
@@ -39,9 +39,8 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
     live: { open: async (_d, _r, s) => {
       if (over.liveFails) throw new Error('no window')
       live = s
-    }, update: (s) => void (live = s), close: () => void (live = null) },
+    }, update: (s) => void (live = s), input: () => undefined, close: () => void (live = null) },
     onZoomKey: (cb) => (zoomKey = cb),
-    pointer: () => ({ x: 0.25, y: 0.75 }),
     displayOf: () => ({}) as Display,
     countdownSec: () => over.countdown ?? 3,
     onEscape: (cb) => (escape = cb),
@@ -50,8 +49,14 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
     comeBack: () => calls.push('back'),
     wait: () => new Promise((r) => setTimeout(r, 1))
   })
-  return { c, calls, reports, marks, session, hud, hudState: () => hudState!, escape: () => escape?.(), zoomKey: () => zoomKey?.(), live: () => live, types: () => reports.map((r) => r.type) }
+  const later = async (ms: number): Promise<void> => {
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => now + ms)
+  }
+  return { c, later, calls, reports, marks, session, hud, hudState: () => hudState!, escape: () => escape?.(), zoomKey: (key: ZoomKey = 'toggle') => zoomKey?.(key), live: () => live, types: () => reports.map((r) => r.type) }
 }
+
+afterEach(() => void vi.restoreAllMocks())
 
 describe('RecordingController', () => {
   it('captures during the countdown and marks where the video begins', async () => {
@@ -122,17 +127,92 @@ describe('RecordingController', () => {
     const t = setup({ countdown: 0 })
     t.zoomKey() // before the recording there is nothing to zoom
     await t.c.start(request)
+    t.c.input({ type: 'move', x: 0.25, y: 0.75 })
     t.zoomKey()
-    expect(t.live()).toMatchObject({ held: { x: 0.25, y: 0.75, still: false }, hud: { zoomed: true } })
-    t.c.holdZoom({ x: 0.9, y: 0.1, still: true }) // straight on to another place
+    expect(t.live()).toMatchObject({ held: { x: 0.25, y: 0.75, still: false, zoom: 2 }, hud: { zoomed: true } })
+    await t.later(800)
+    t.c.holdZoom({ x: 0.9, y: 0.1, still: true, zoom: 3 }) // straight on to another place
     t.c.act('zoom')
     expect(t.hudState().zoomed).toBe(false)
     const ms = expect.any(Number)
-    await vi.waitFor(() => expect(t.marks.at(-1)).toEqual({ zooms: [{ fromMs: ms, toMs: ms, x: 0.25, y: 0.75 }, { fromMs: ms, toMs: ms, x: 0.9, y: 0.1, still: true }] }))
+    await vi.waitFor(() => expect(t.marks.at(-1)).toEqual({ zooms: [
+      { fromMs: ms, toMs: ms, x: 0.25, y: 0.75, scale: 2 }, { fromMs: ms, toMs: ms, x: 0.9, y: 0.1, scale: 3, still: true }
+    ] }))
     await t.c.stop()
     expect(t.live()).toBeNull()
     t.zoomKey()
     expect(t.c.running).toBe(false)
+  })
+
+  it('takes the turns of a wheel as one zoom, and a later change as the next', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start({ ...request, autoZoom: false })
+    for (let i = 0; i < 4; i++) t.c.zoomBy(1, { x: 0.6, y: 0.4 }, true)
+    expect(t.live()!.held).toMatchObject({ still: true, zoom: expect.closeTo(1.25 ** 4) })
+    await t.later(2000)
+    t.zoomKey('wider')
+    const { zooms } = t.marks.at(-1) as { zooms: Array<{ scale: number; toMs?: number }> }
+    expect(zooms.map((z) => z.scale)).toEqual([expect.closeTo(1.25 ** 4), expect.closeTo(1.25 ** 3)])
+    expect(zooms[0]!.toMs).toBeDefined()
+    for (let i = 0; i < 4; i++) t.zoomKey('wider')
+    expect(t.live()!.held).toBeNull() // the whole picture again
+  })
+
+  it('grows a zoom around the place under the pointer', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start(request)
+    t.c.holdZoom({ x: 0.5, y: 0.5, still: true, zoom: 2 })
+    t.c.zoomBy(1, { x: 0.7, y: 0.5 }, true)
+    const { x, zoom } = t.live()!.held!
+    // it was at 0.4 view from the middle and still is
+    expect((0.7 - x) * zoom).toBeCloseTo(0.4)
+  })
+
+  it('lets a zoom stay where the pointer has led it, and follow again', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start(request)
+    t.c.input({ type: 'move', x: 0.3, y: 0.5 })
+    t.zoomKey()
+    t.c.input({ type: 'click', x: 0.7, y: 0.5 })
+    t.zoomKey('stay')
+    expect(t.live()!.held).toMatchObject({ x: expect.closeTo(0.66), still: true })
+    t.zoomKey('stay')
+    expect(t.live()!.held).toMatchObject({ x: 0.7, still: false })
+  })
+
+  it('zooms to an area, to a level and back while aiming', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start(request)
+    t.c.aimed({ kind: 'area', zoom: { x: 0.3, y: 0.3, still: true, zoom: 2.5 } })
+    expect(t.live()!.held).toEqual({ x: 0.3, y: 0.3, still: true, zoom: 2.5 })
+    t.c.setLevel(3)
+    expect(t.live()!.held).toMatchObject({ x: 0.3, y: 0.3, still: true, zoom: 3 })
+    t.c.aimed({ kind: 'click', x: 0.9, y: 0.9 })
+    expect(t.live()!.held).toBeNull()
+    t.c.aimed({ kind: 'click', x: 0.9, y: 0.9 })
+    expect(t.live()!.held).toEqual({ x: 0.9, y: 0.9, still: false, zoom: 2 })
+    t.c.setLevel(1)
+    expect(t.live()!.held).toBeNull()
+  })
+
+  it('leaves the camera to the user who zooms by hand, until automatic zooms are switched on again', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start(request)
+    t.zoomKey()
+    expect(t.live()!.autoZoom).toBe(false)
+    expect(t.marks.at(-1)).toMatchObject({ autoUntilMs: expect.any(Number) })
+    t.c.setAutoZoom(true)
+    expect(t.marks.at(-1)).toEqual({ autoZoom: true, autoUntilMs: undefined })
+    t.zoomKey()
+    expect(t.live()!.autoZoom).toBe(true)
+  })
+
+  it('goes out of an automatic zoom as well', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start(request)
+    t.c.input({ type: 'click', x: 0.5, y: 0.5 })
+    t.c.setLevel(1)
+    expect(t.marks.at(-1)).toEqual({ zooms: [], autoUntilMs: expect.any(Number) })
   })
 
   it('can do without automatic zooms, from the start or from the middle', async () => {

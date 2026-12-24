@@ -108,6 +108,16 @@ export function displayOf(source: CaptureSource): Display {
   return screen.getDisplayNearestPoint(screen.screenToDipPoint({ x: Math.round(r.x + r.w / 2), y: Math.round(r.y + r.h / 2) }))
 }
 
+/** Where the picture of a source is on the desktop right now, in Electron's units. Null when it cannot be seen. */
+export async function placeOf(source: CaptureSource): Promise<() => Electron.Rectangle | null> {
+  if (source.kind === 'screen') return () => screen.getAllDisplays().find((d) => `screen:${d.id}` === source.id)?.bounds ?? null
+  const { windowArea } = await windowsApi()
+  return () => {
+    const a = windowArea(hwndOf(source.id))
+    return a && screen.screenToDipRect(null, { x: a.x, y: a.y, width: a.w, height: a.h })
+  }
+}
+
 function createRecorder(deps: BackendDeps): Recorder {
   let dir = ''
   let info: CaptureInfo | null = null

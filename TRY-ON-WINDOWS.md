@@ -4,7 +4,7 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Start `dist\0.7.0\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.7.0-win.zip` and
+Start `dist\0.8.0\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.8.0-win.zip` and
 start `PunchIn.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -36,13 +36,24 @@ app is not signed: "More info", "Run anyway".
 
 If recording does not start, the message says why; please copy it.
 
-## 2. Live view and your own zooms (two screens)
+## 2. Directing the zoom while you record (0.8.0)
 
-1. Choose one screen and press **Record**. *Expected:* the live view opens on the other one.
-2. Click a few things on the filmed screen. *Expected:* the live view zooms in there, and out again.
-3. Click a place in the live view: it zooms in and stays. Click again: back.
-4. Press Ctrl+Alt+Z, move the mouse, press it again. *Expected:* it zooms in and follows.
-5. Stop. *Expected:* your own zooms are in the timeline and can be changed.
+On the filmed screen, also with only one screen:
+
+1. Press **Record** and hold **Ctrl+Alt** (the Alt key at the left). *Expected:* an orange edge and
+   a short hint appear. They are not in the video.
+2. Still holding: **turn the wheel** = closer or wider, **drag** = show exactly this area,
+   **click** = zoom in here, click again = back. Let go of the keys and work on.
+   *Expected:* the program below gets none of this.
+3. Keys alone: **Ctrl+Alt+Z** in and out, **Ctrl+Alt+Up / Down** closer and wider,
+   **Ctrl+Alt+X** stay here or follow the mouse again.
+
+On the other screen, in the live view:
+
+4. Turn the wheel over the picture, drag it, use Whole / 1.5× / 2× / 3×, **Follow the mouse** and **Speed**.
+5. Stop. *Expected:* the video shows what you directed; every zoom is in the timeline and can be changed.
+
+From your first zoom by hand the automatic ones stop. **Automatic zooms** in the live view brings them back.
 
 ## 3. How the zooms look (0.7.0)
 

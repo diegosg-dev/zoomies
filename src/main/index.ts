@@ -1,18 +1,19 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from 'electron'
 import { join, resolve, sep } from 'node:path'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
-import { ZOOM_SHORTCUT, type CaptionProgress, type ExportOptions, type RecordingMedia } from '../shared/ipc'
+import { ZOOM_KEYS, type CaptionProgress, type ExportOptions, type RecordingMedia, type ZoomKey } from '../shared/ipc'
 import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
 import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
 import { captionsDownloadBytes, makeCaptions } from './captions'
-import { capturable, createCaptureBackend, displayOf, sourcePicture } from './capture/backend'
+import { capturable, createCaptureBackend, displayOf, placeOf, sourcePicture } from './capture/backend'
 import { captureEncoder } from './capture/screenRecorder'
+import { windowsApi } from './capture/windowsApi'
 import { EngineClient } from './engineClient'
 import { cutsOf, exportFormat, exportVideo } from './exporter'
 import { adoptBackground, IMAGE_TYPES, library, makePoster, savePoster, writeProject } from './library'
 import { mediaFolderUrl, mediaUrlFor, registerMediaScheme, serveMedia } from './media'
-import { Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
+import { Aim, Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
 import { RecordingController, type RecordingRequest } from './recording'
 import { SettingsStore } from './settings'
 
@@ -48,7 +49,7 @@ const insideRecordings = (p: string): string => {
   return abs
 }
 
-type Page = 'renderer' | 'engine' | 'hud' | 'countdown' | 'liveView'
+type Page = 'renderer' | 'engine' | 'hud' | 'countdown' | 'liveView' | 'aim'
 const page = (win: BrowserWindow, name: Page): Promise<void> =>
   process.env.ELECTRON_RENDERER_URL
     ? win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/${name}/index.html`)
@@ -58,8 +59,6 @@ let win: BrowserWindow | null = null
 /** when the user last came back to PunchIn during a recording */
 let returnedAt: number | null = null
 
-/** last place of the pointer in the filmed area, as parts of it */
-let pointer = { x: 0.5, y: 0.5 }
 const busyWithApp = (): boolean => (win?.isFocused() ?? false) || hud.hoveredSince !== null || liveView.hovered
 
 const engine = new EngineClient((w) => page(w, 'engine'))
@@ -72,12 +71,11 @@ const backend = createCaptureBackend({
     return resolveFfmpegPath()
   },
   engine,
-  busyWithApp,
+  // wheel and clicks while aiming are meant for the zoom
+  busyWithApp: () => busyWithApp() || aim.active,
   onInput: (e) => {
     // reaching for PunchIn's own buttons is not part of what is filmed
-    if (e.type !== 'active' && busyWithApp()) return
-    if (e.type !== 'active') pointer = { x: e.x, y: e.y }
-    liveView.input(e)
+    if (e.type === 'active' || !busyWithApp()) recording.input(e)
   },
   isOwnWindow: (name) => OWN_WINDOWS.includes(name),
   onEnded: () => void recording.stop()
@@ -85,8 +83,13 @@ const backend = createCaptureBackend({
 const hud = new Hud(page, (action) => recording.act(action))
 const liveView = new LiveView(page, {
   onHold: (zoom) => recording.holdZoom(zoom),
-  onAutoZoom: (on) => recording.setAutoZoom(on)
+  onZoomBy: (steps, at) => recording.zoomBy(steps, at, true),
+  onLevel: (zoom) => recording.setLevel(zoom),
+  onFollow: (on) => recording.setFollow(on),
+  onAutoZoom: (on) => recording.setAutoZoom(on),
+  onSpeed: (speed) => recording.setSpeed(speed)
 })
+const aim = new Aim(page, (a) => recording.aimed(a))
 engine.onLevel = (value) => hud.level(value)
 const recording = new RecordingController({
   session,
@@ -98,13 +101,23 @@ const recording = new RecordingController({
       if (other && settings.get().liveView) await liveView.open(other, () => capturable(request.source.id), state)
     },
     update: (s) => liveView.update(s),
+    input: (e) => liveView.input(e),
     close: () => liveView.close()
   },
-  onZoomKey: (cb) => {
-    globalShortcut.unregister(ZOOM_SHORTCUT)
-    if (cb && !globalShortcut.register(ZOOM_SHORTCUT, cb)) console.error(`${ZOOM_SHORTCUT} is taken by another program`)
+  aim: {
+    async open(request, state) {
+      if (process.platform === 'win32') await aim.open(await placeOf(request.source), await windowsApi(), state)
+    },
+    update: (s) => aim.update(s),
+    input: (e) => aim.input(e),
+    close: () => aim.close()
   },
-  pointer: () => pointer,
+  onZoomKey: (cb) => {
+    for (const [key, shortcut] of Object.entries(ZOOM_KEYS)) {
+      globalShortcut.unregister(shortcut)
+      if (cb && !globalShortcut.register(shortcut, () => cb(key as ZoomKey))) console.error(`${shortcut} is taken by another program`)
+    }
+  },
   displayOf: (r) => displayOf(r.source),
   countdownSec: () => settings.get().countdown,
   onEscape: (cb) => {

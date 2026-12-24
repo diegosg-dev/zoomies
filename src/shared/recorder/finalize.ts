@@ -114,10 +114,12 @@ export function applyZooms(project: ProjectFile, marks: CaptureMarks, startedAtM
     }
     own.push({
       id: `live-${i}`, startSec, endSec: Math.max(startSec + MIN_ZOOM_SEC, z.toMs === undefined ? durationSec : at(z.toMs)),
-      center: { x: z.x * screen.width, y: z.y * screen.height }, scale: maxZoom, added: true, ...(z.still ? { still: true } : {})
+      center: { x: z.x * screen.width, y: z.y * screen.height }, scale: z.scale ?? maxZoom, added: true, ...(z.still ? { still: true } : {})
     })
   }
-  return { ...project, zooms: [...project.zooms, ...own], ...(marks.autoZoom === false ? { autoZoom: false } : {}), ...(marks.motion ? { motion: marks.motion } : {}) }
+  return {
+    ...project, zooms: [...project.zooms, ...own], ...(marks.autoZoom === false ? { autoZoom: false } : {}), ...(marks.motion ? { motion: marks.motion } : {})
+  }
 }
 
 /** Clicks and typing before the video begins or during a pause must not move its camera. */
@@ -234,7 +236,8 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
     events: { version: 1, clock: 'seconds-since-record-start', events: dropHiddenActions(events, project) },
     project
   }
-  await writeRecordingMeta(dir, { ...made, project: yieldToOwnZooms(made) })
+  const until = info.autoUntilMs === undefined ? Infinity : (info.autoUntilMs - info.startedAtMs) / 1000
+  await writeRecordingMeta(dir, { ...made, project: yieldToOwnZooms(made, until) })
   const meta = await readRecordingMeta(dir)
   for (const p of partials) await rm(p, { force: true })
   return meta

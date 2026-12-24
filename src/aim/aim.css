@@ -1,0 +1,21 @@
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; overflow: hidden; background: transparent; user-select: none; }
+.aim {
+  position: relative; height: 100%; cursor: crosshair; opacity: 0; transition: opacity 120ms;
+  /* never quite transparent, or the mouse would reach the program below */
+  background: rgb(0 0 0 / 0.01);
+  color: #f4efe7; font: 500 15px/1.35 'Mona Sans Variable', 'Segoe UI', sans-serif;
+}
+.aim[data-shown='true'] { opacity: 1; }
+.frame { position: absolute; border: 3px solid #ff5b2e; border-radius: 8px; box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.38); pointer-events: none; }
+.aim:not([data-drawing='true']) .frame { transition: all 160ms ease-out; }
+.edge { position: absolute; inset: 0; border: 3px solid rgb(255 91 46 / 0.75); pointer-events: none; }
+.hint {
+  position: absolute; left: 50%; top: 28px; display: flex; gap: 18px; padding: 11px 18px; white-space: nowrap;
+  background: #191715; border: 1px solid #3a352f; border-radius: 14px; transform: translateX(-50%); pointer-events: none;
+}
+.hint span { color: #b8afa4; }
+.hint b { font-weight: 640; color: #f4efe7; }
+.hint .level { min-width: 44px; color: #ff8a66; font-weight: 640; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .hint { flex-wrap: wrap; width: calc(100% - 24px); white-space: normal; gap: 6px 14px; } }
+@media (prefers-reduced-motion: reduce) { .aim, .aim .frame { transition: none !important; } }

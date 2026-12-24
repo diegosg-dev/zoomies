@@ -8,6 +8,13 @@ import type { Rect } from '../../shared/recording/types'
 interface Api {
   monitorAt(x: number, y: number): string
   windowArea(hwnd: string): Rect | null
+  /**
+   * Whether Ctrl and the left Alt are down right now. Only these two are ever
+   * asked for. The right one is AltGr, which many keyboards need for @ and €.
+   */
+  aimKeysDown(): boolean
+  /** any of the three mouse buttons */
+  mouseDown(): boolean
 }
 
 let api: Api | null = null
@@ -22,8 +29,15 @@ export async function windowsApi(): Promise<Api> {
   const IsIconic = user32.func('IsIconic', 'bool', ['intptr_t'])
   const GetClientRect = user32.func('GetClientRect', 'bool', ['intptr_t', koffi.out(koffi.pointer(RECT))])
   const ClientToScreen = user32.func('ClientToScreen', 'bool', ['intptr_t', koffi.inout(koffi.pointer(POINT))])
+  const GetAsyncKeyState = user32.func('GetAsyncKeyState', 'int16_t', ['int'])
   const NEAREST = 2
+  const CTRL = 0x11
+  const LEFT_ALT = 0xa4
+  const RIGHT_ALT = 0xa5
+  const down = (key: number): boolean => (GetAsyncKeyState(key) as number) < 0
   api = {
+    mouseDown: () => [0x01, 0x02, 0x04].some(down),
+    aimKeysDown: () => down(LEFT_ALT) && down(CTRL) && !down(RIGHT_ALT),
     monitorAt: (x, y) => String(MonitorFromPoint({ x, y }, NEAREST)),
     // the part without title bar and borders, which is what gets captured
     windowArea(hwnd) {

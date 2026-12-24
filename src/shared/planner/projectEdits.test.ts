@@ -5,7 +5,7 @@ import type { ProjectFile, RecordedEvent } from '../recording/types'
 import { makeTimelineMap } from '../audio/silence'
 import { planRecording } from '../pipeline'
 import { cameraAt, visibleRect } from './zoomPlanner'
-import { autoZoomSegments, effectiveCameraPath, editZoom, effectiveZoomSegments, finishedPointer, finishedZooms, freeSpan, removeZoom, zoomBlocks, zoomGapSec } from './projectEdits'
+import { autoZoomSegments, effectiveCameraPath, editZoom, effectiveZoomSegments, finishedPointer, finishedZooms, freeSpan, removeZoom, yieldToOwnZooms, zoomBlocks, zoomGapSec } from './projectEdits'
 
 const click = (t: number, x: number, y: number): RecordedEvent => ({ t, type: 'click', x, y, button: 'left' })
 const move = (t: number, x: number, y: number): RecordedEvent => ({ t, type: 'move', x, y })
@@ -47,6 +47,18 @@ describe('autoZoomSegments', () => {
 
   it('lists nothing when there are no clicks', () => {
     expect(autoZoomSegments(meta([move(1, 100, 100)]))).toEqual([])
+  })
+})
+
+describe('yieldToOwnZooms', () => {
+  it('ends planned zooms where the user took over, and switches later ones off', () => {
+    const m = meta(twoClicks)
+    const [first, second] = autoZoomSegments(m)
+    const during = first!.startSec + 1.2
+    const p = yieldToOwnZooms(m, during)
+    expect(p.zooms.find((z) => z.id === first!.id)).toMatchObject({ startSec: first!.startSec, endSec: during, moved: true })
+    expect(p.zooms.find((z) => z.id === second!.id)).toMatchObject({ disabled: true })
+    expect(yieldToOwnZooms(m).zooms).toEqual([])
   })
 })
 

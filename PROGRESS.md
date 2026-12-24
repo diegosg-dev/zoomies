@@ -720,3 +720,44 @@ and the calmer live view with a real mouse.
 control was used in the editor, and its export showed the glass, the blur and crisp text.
 **Not checked:** how it feels on Diego's own recordings, other graphics cards, and a whole new
 recording with "Use for new recordings" (its parts are tested one by one).
+
+## You direct the zoom — 2026-12-24 (Diego: "too fast… moves around… zooms at the wrong spot… doesn't follow", "control the zoom live") — version 0.8.0
+
+**A calmer automatic camera** (`zoomPlanner.ts`; also for recordings already made)
+- It stands still while the pointer works in the middle 60 % of the picture. When the pointer
+  leaves that part and stays away, the camera goes there once and stands still again. Before, it
+  trailed after every movement.
+- It sets off 0.6 s before a click that would be outside, so it is there in time.
+- Automatic zooms that follow each other are one long zoom that follows, not a trip per click.
+- Moving on to the next place takes longer. The first zoom in is as fast as before.
+
+**Directing while recording**
+- Holding Ctrl and the left Alt puts a see-through window over the filmed area (`Aim` in
+  `overlays.ts`, page `src/aim`): wheel, drag an area, click. The right Alt is AltGr and does nothing.
+  Only the state of these two keys and of the mouse buttons is asked for, only while recording.
+- New keys: Ctrl+Alt+Up/Down, Ctrl+Alt+X. New in the live view: wheel, dragging, levels, follow, speed.
+- Every zoom keeps its own strength (`MarkedZoom.scale`). Changes within 0.7 s are one movement.
+- **From the first zoom by hand the automatic ones stop** (`autoUntilMs`). Planned ones after that are
+  switched off in the project, not lost.
+- The live camera follows by the same rule as the finished video, and hurries only when the pointer
+  is about to leave the picture.
+
+**Measured** on Diego's eight recordings (mouse data only)
+- Fastest movement while zoomed: up to 1.6 views per second -> at most 0.9, mostly under 0.5.
+- Pointer outside the picture: 0-1 % of the zoomed time in five recordings, 5 % in two, 16 % in one with
+  only 1.3 s of zoom. Live camera (it can only react): 1-8 %, before up to 10 %; the same short one 43 %, before 51 %.
+
+**Tests whose old expectation changed on purpose:** two in `zoomPlanner.test.ts` (a movement inside the
+picture no longer moves the camera; a click has to be in the free middle in time, not exactly
+centred) and one in `liveCamera.test.ts` (where it stops after following). New tests cover the opposite:
+it does stand still, goes once, does not pass the pointer.
+**Checked:** 338/338 tests, typecheck; the packaged app, filming only a small test window: wheel, drag,
+levels, speed, drawn frame in the live view; holding the real keys Ctrl+Alt (pressed by a script)
+opened the aiming window over the filmed one, it is left out of recordings, took the mouse, did not
+take the keyboard away and went when they were released; area and wheel in it (made-up mouse); every
+zoom arrived in the project. All four shortcuts were free.
+**Not checked:** a person's hand on mouse and wheel, aiming over a whole screen or on the second one, how the
+calmer camera feels to Diego. Programs that use Ctrl+Alt themselves (Blender, Photoshop) do not get
+mouse actions with it while a recording runs.
+**Not now:** live streaming. OBS cannot see the live view, because PunchIn hides its windows from
+every recording; it would need a clean output window made for that.
