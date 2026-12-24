@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-24)
 
-Work goes on in **this branch, `zoomies`** (0.11.0): the redesign under the new name,
+Work goes on in **this branch, `zoomies`** (0.12.0): the redesign under the new name,
 with a logo, an installer and the window for OBS. Two older lines stay as they were: `redesign-0.4` (0.8.1,
 where this branch comes from) and `main` (0.3.3), which still has one thing this
 branch needs, see 1.3.
@@ -83,6 +83,9 @@ Do 2.3 (captions with real speech) before 3b.2.
   *Done when* a 5-minute recording changes at sensible moments by itself, and calmly.
   **Built in 0.11.0** (2026-12-24), tried with made-up recordings only. Open until Diego has seen a real five
   minutes: do the changes come at the right moments, and is the camera sharp and smooth at 1080p?
+- [ ] **3b.1b The same while live** (Diego: "while filming (and live streaming) I can control and click and zoom").
+  **Built in 0.12.0** (2026-12-24): the camera and the three views in the window for OBS, and Record while live, so that
+  everything chosen live can be edited afterwards. *Done when* Diego has done one stream with it, in OBS, and edited it.
 - [ ] **3b.2 Mistakes cut out by themselves.** A sentence that is started, dropped and said again: only the
   last take stays. At first only obvious repeats. Every cut shows in the timeline and comes back with
   one click, like silences. A pure function, words in, cuts out, on this computer. "Um" comes later.
@@ -105,6 +108,9 @@ code, an AI program or an ordinary editor. It gets no AI chat and no comments of
   chapters, zooms and cuts in plain, documented files. No account, nothing is sent anywhere.
   *Done when* a short page explains it, and Claude Code, given only the folder, makes a correct change
   that Zoomies then shows and can undo.
+  **First part built in 0.12.0:** "Edit with AI" puts a guide and an overview (words, cuts, zooms, views) into the recording's
+  folder; changes to `project.json` appear in the open editor and can be undone. Tried with a script that did what the guide
+  says. Open: a real Claude Code with a real wish, and the separate clean files.
 - [ ] **3c.2 For ordinary editors:** the cuts as a timeline DaVinci Resolve or Premiere can open (with 2.5).
 - [ ] **3c.3 For videos made in code:** a small file that draws the recording at any second, so it can be a scene
   in a web page. First test: a copy of an SGDev scene; the real video folders stay untouched.

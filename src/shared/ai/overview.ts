@@ -1,0 +1,85 @@
+import type { CutRange } from '../audio/silence'
+import { effectiveCuts, effectiveTimeline } from '../edit/cuts'
+import { zoomBlocks } from '../planner/projectEdits'
+import { recordedViews } from '../planner/viewPlanner'
+import type { RecordingMeta } from '../recording/io'
+import type { TimeRange, ViewRange, ZoomEdit } from '../recording/types'
+
+/**
+ * What the finished video looks like right now, for a program that can read
+ * but not watch. project.json only holds what differs from what Zoomies does by
+ * itself; this holds the result, all in seconds of the recording.
+ */
+export interface Overview {
+  about: string
+  title: string | null
+  screen: { width: number; height: number }
+  recordingSec: number
+  finishedSec: number
+  /** what is said; null = nobody has listened to it yet */
+  speech: { sentences: Array<TimeRange & { text: string }>; words: Array<[start: number, end: number, word: string]> } | null
+  cuts: Array<TimeRange & { by: 'silence' | 'project.json' }>
+  /** each one as it would stand in project.json */
+  zooms: Array<ZoomEdit & { by: 'Zoomies' | 'project.json' }>
+  /** null without a camera */
+  views: Array<ViewRange & { by: 'Zoomies' | 'project.json' }> | null
+  clicks: Array<[at: number, x: number, y: number]>
+  typing: TimeRange[]
+  scrolling: TimeRange[]
+}
+
+/** closer together than this they are one stretch */
+const TOGETHER_SEC = 1.5
+
+const sec = (v: number): number => Math.round(v * 100) / 100
+const span = (r: TimeRange): TimeRange => ({ start: sec(r.start), end: sec(r.end) })
+
+function stretches(times: number[]): TimeRange[] {
+  const out: TimeRange[] = []
+  for (const t of times) {
+    const last = out.at(-1)
+    if (last && t - last.end < TOGETHER_SEC) last.end = t
+    else out.push({ start: t, end: t })
+  }
+  return out.map(span)
+}
+
+export function overviewOf(meta: RecordingMeta, silences: CutRange[]): Overview {
+  const { manifest, project, events: { events } } = meta
+  const { durationSec } = manifest
+  const timeline = effectiveTimeline(silences, project, durationSec)
+  const own = new Set(project.zooms.map((z) => z.id))
+  const without = { ...project, cutSilences: false }
+  const byHand = effectiveCuts(silences, without, durationSec)
+  const segments = project.captions?.segments
+  const camera = manifest.files.webcam !== null && project.webcamBubble?.enabled !== false
+  return {
+    about: 'Written by Zoomies, never edit it. All times are seconds of the recording, not of the finished video. See FOR-AI.md.',
+    title: project.title ?? null,
+    screen: { width: manifest.screen.width, height: manifest.screen.height },
+    recordingSec: sec(durationSec),
+    finishedSec: sec(timeline?.durationNew ?? durationSec),
+    speech: segments
+      ? {
+          sentences: segments.map((s) => ({ start: sec(s.startSec), end: sec(s.endSec), text: s.text })),
+          words: segments.flatMap((s) => (s.words ?? []).map((w): [number, number, string] => [sec(w.startSec), sec(w.endSec), w.text]))
+        }
+      : null,
+    cuts: effectiveCuts(silences, project, durationSec).map((c) => {
+      const middle = (c.start + c.end) / 2
+      return { ...span(c), by: byHand.some((h) => h.start <= middle && middle <= h.end) ? 'project.json' : 'silence' }
+    }),
+    zooms: zoomBlocks(meta).map((z) => ({
+      id: z.id, startSec: sec(z.startSec), endSec: sec(z.endSec), center: { x: Math.round(z.center.x), y: Math.round(z.center.y) }, scale: sec(z.scale),
+      ...(z.added ? { added: true } : {}), ...(z.disabled ? { disabled: true } : {}), ...(z.still ? { still: true } : {}),
+      ...(z.instant ? { instant: true } : {}), ...(z.glass ? { glass: true } : {}),
+      by: own.has(z.id) ? 'project.json' : 'Zoomies'
+    })),
+    views: camera
+      ? recordedViews(meta, timeline).map((v) => ({ ...span(v), view: v.view, by: v.own ? 'project.json' : 'Zoomies' }))
+      : null,
+    clicks: events.flatMap((e): Array<[number, number, number]> => (e.type === 'click' ? [[sec(e.t), Math.round(e.x), Math.round(e.y)]] : [])),
+    typing: stretches(events.flatMap((e) => (e.type === 'typing' ? [e.t] : []))),
+    scrolling: stretches(events.flatMap((e) => (e.type === 'scroll' ? [e.t] : [])))
+  }
+}

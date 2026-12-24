@@ -34,6 +34,9 @@ const api: ZoomiesApi = {
   savePoster: call('recordings:poster'),
 
   loadRecording: call('recording:load'),
+  closeRecording: call('recording:close'),
+  onProjectChanged: on('project:changed'),
+  askAi: call('project:ask-ai'),
   saveProject: call('project:save'),
   pickBackground: call('project:background'),
   transcribeCaptions: call('captions:transcribe'),

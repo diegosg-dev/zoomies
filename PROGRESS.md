@@ -926,3 +926,26 @@ for streaming is x264, QuickSync would take that off the processor.
   under 1 s were missing, the rest fits. Every way between the views was looked at in 16:9, 9:16, 1:1 and 4:5.
 - Not checked: a real camera, a real five minutes, pressing the two new shortcuts on a keyboard (they registered
   without a complaint), pulling the ends of a view in the timeline with the mouse.
+
+## Live with your face, recorded, and edited by an AI program — 2026-12-24 (Diego: "while filming (and live streaming) I can control and click and zoom ... after i can edit it or claude can do it too") — version 0.12.0
+
+- **The camera is in the window for OBS** when it is switched on, with the three views of a recording, the same keys, and
+  buttons on the page. It waits its second as compressed video like the screen (`stream/delayed.ts`, `stream/camera.ts`). While
+  zoomed in the small camera goes to the corner farthest from the pointer (`shared/stream/face.ts`). By itself the live view
+  never changes between face and screen: that needs to know the next seconds. A camera that cannot be opened is
+  said on the page and the stream goes on; one that freezes disappears after 1.5 s.
+- **Record while live.** It was refused before, so nothing was left of a stream. The window for OBS leads: keys, mouse and buttons
+  steer it, and it passes every zoom and view on to the recording, where they are ordinary edits. If it is closed, the
+  recording takes over the keys. Exports still have to wait until the stream is over.
+- **Edit with AI:** writes `FOR-AI.md` (how to), `overview.json` (words, cuts, zooms, views as they are now, also those Zoomies
+  made by itself) and a copy of the edits into the recording's folder, and copies the request. Changes to `project.json` by any
+  program show up in the open editor as one step to undo; before, the editor overwrote them. What Zoomies does not understand
+  is dropped and the clean version written back. A broken file changes nothing and cannot keep a recording from opening.
+- Checked in the real app with a test window of ours and Chromium's made-up camera: live, face, Record, both, screen, zoom in and out
+  from the bar, closed the window for OBS, went on recording, stopped. Zooms and views in the project match what was
+  pressed; the live picture was looked at around every change; 60 pictures per second while recording. Then a script changed
+  `project.json` the way the guide says: visible after 0.4 s, 30 s became 27 s, undone with one press.
+- **Seen once, not explained:** the recorder bar came about 16 s after Record, while live, with a screen measurement running and
+  the processor at 60 %. Timed again four times: 3.4 and 5.8 s live, 1.4 and 1.7 s otherwise, without a countdown.
+- **Not checked:** OBS, a real camera and whether lips fit the voice live, a real Claude Code, `check:stream` (it takes the mouse and Diego
+  was at the PC; its button for closing was renamed), memory while live with the camera and a recording.

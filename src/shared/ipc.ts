@@ -218,6 +218,11 @@ export interface ZoomiesApi {
   savePoster(dir: string, jpeg: Uint8Array, videoSec: number): Promise<void>
 
   loadRecording(dir: string): Promise<RecordingLoad>
+  closeRecording(): Promise<void>
+  /** another program changed the edits of the open recording; null = it left something unreadable */
+  onProjectChanged(cb: (c: { dir: string; project: ProjectFile | null }) => void): void
+  /** put a guide into the recording's folder, and a request for an AI program into the clipboard */
+  askAi(dir: string): Promise<void>
   saveProject(dir: string, project: ProjectFile): Promise<ProjectFile>
   /** let the user choose a background picture; returns its file name in the recording folder */
   pickBackground(dir: string): Promise<string | null>

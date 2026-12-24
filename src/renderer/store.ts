@@ -229,6 +229,12 @@ export async function startExport(session: EditorSession, options: ExportOptions
 export async function boot(): Promise<void> {
   api.onRecorder(onRecorder)
   api.onStream(onStream)
+  api.onProjectChanged(({ dir, project }) => {
+    const session = editor.value
+    if (session?.dir !== dir) return
+    if (!project) toast('error', 'Another program left changes that Zoomies cannot read. Your video is as it was.')
+    else if (session.takeOver(project)) toast('info', 'Changed by another program.', { label: 'Undo', run: () => session.undo() })
+  })
   void api.streamStatus().then((s) => (stream.value = s))
   api.onExportProgress((p) => {
     const now = exporting.value

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, powerSaveBlocker, screen, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerSaveBlocker, screen, shell } from 'electron'
 import { join, resolve, sep } from 'node:path'
 import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
@@ -8,6 +8,8 @@ import { VIEWS, type SceneView } from '../shared/recording/types'
 import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
 import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
+import { requestFor } from '../shared/ai/guide'
+import { overviewOf } from '../shared/ai/overview'
 import { captionsDownloadBytes, makeCaptions } from './captions'
 import { capturable, createCaptureBackend, displayOf, placeOf, resolveTarget, sourcePicture } from './capture/backend'
 import { LivePictures } from './capture/livePictures'
@@ -16,7 +18,8 @@ import { windowsApi } from './capture/windowsApi'
 import { Effort } from './effort'
 import { EngineClient } from './engineClient'
 import { cutsOf, exportFormat, exportVideo } from './exporter'
-import { adoptBackground, IMAGE_TYPES, library, makePoster, savePoster, writeProject } from './library'
+import { adoptBackground, IMAGE_TYPES, library, makePoster, savePoster } from './library'
+import { ProjectFileWatch, rescueProject } from './projectFile'
 import { mediaFolderUrl, mediaUrlFor, registerMediaScheme, serveMedia } from './media'
 import { Aim, Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
 import { RecordingController, type RecordingRequest } from './recording'
@@ -207,6 +210,16 @@ const recording = new RecordingController({
   }
 })
 
+const projectFile = new ProjectFileWatch(
+  (change) => {
+    if (win && !win.isDestroyed()) win.webContents.send('project:changed', change)
+  },
+  async (dir, project) => {
+    const meta = { ...(await readRecordingMeta(dir)), project }
+    return overviewOf(meta, await cutsOf(resolveFfmpegPath(), dir, meta))
+  }
+)
+
 const mediaOf = (dir: string, meta: RecordingMeta): RecordingMedia => {
   const url = (f: string | null): string | null => (f ? mediaUrlFor(join(dir, f)) : null)
   const { files } = meta.manifest
@@ -328,7 +341,7 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('recordings:rename', async (_e, dir: string, title: string) => {
     const r = await recordingAt(dir)
-    await writeProject(r.dir, sanitizeProject({ ...r.meta.project, title: String(title) }))
+    await projectFile.save(r.dir, sanitizeProject({ ...r.meta.project, title: String(title) }))
   })
   ipcMain.handle('recordings:trash', async (_e, dir: string) => {
     const safe = insideRecordings(dir)
@@ -341,7 +354,9 @@ app.whenReady().then(() => {
   )
 
   ipcMain.handle('recording:load', async (_e, dir: string) => {
+    await rescueProject(insideRecordings(dir))
     const r = await recordingAt(dir)
+    await projectFile.open(r.dir, r.meta.project)
     return {
       meta: r.meta,
       media: mediaOf(r.dir, r.meta),
@@ -349,10 +364,16 @@ app.whenReady().then(() => {
       captionsDownloadBytes: captionsDownloadBytes()
     }
   })
+  ipcMain.handle('recording:close', () => projectFile.close())
+  ipcMain.handle('project:ask-ai', async (_e, dir: string) => {
+    const r = await recordingAt(dir)
+    await projectFile.prepare(r.dir, r.meta.project, resolveFfmpegPath())
+    clipboard.writeText(requestFor(r.dir))
+  })
   ipcMain.handle('project:save', async (_e, dir: string, project: unknown) => {
     const r = await recordingAt(dir)
     const clean = sanitizeProject(project)
-    await writeProject(r.dir, clean)
+    await projectFile.save(r.dir, clean)
     return clean
   })
   ipcMain.handle('project:background', async (_e, dir: string) => {
@@ -373,7 +394,7 @@ app.whenReady().then(() => {
     // edits made in the meantime win over the project the captions started from
     const now = (await readRecordingMeta(r.dir)).project
     const project = { ...now, captions: { ...now.captions, ...made.captions! } }
-    await writeProject(r.dir, project)
+    await projectFile.save(r.dir, project)
     return project
   })
 

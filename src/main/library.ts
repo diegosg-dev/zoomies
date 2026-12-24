@@ -16,7 +16,7 @@ const POSTER = 'poster.jpg'
 const CARD = 'card.json'
 
 /** Write a file so that a crash leaves either the old or the new one. */
-async function replaceFile(path: string, data: string | Uint8Array): Promise<void> {
+export async function replaceFile(path: string, data: string | Uint8Array): Promise<void> {
   await writeFile(`${path}.tmp`, data)
   await rename(`${path}.tmp`, path)
 }

@@ -1,6 +1,6 @@
 {
   "name": "zoomies",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "description": "Zoomies: a screen recorder that finishes the video for you.",
   "main": "out/main/index.js",

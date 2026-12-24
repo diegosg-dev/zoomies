@@ -9,7 +9,7 @@ import type { RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
 import type { ProjectFile, SceneView, TimeRange } from '../shared/recording/types'
 import type { PlayerTime, PreviewPlayer } from './player'
-import { api, dateOf, failed } from './store'
+import { api, dateOf, failed, toast } from './store'
 
 export type Selection =
   | { kind: 'zoom'; id: string }
@@ -97,6 +97,26 @@ export class EditorSession {
     this.history.value = record(this.history.value, next, key, Date.now())
     this.changed()
   }
+  /** Another program changed project.json: one step that can be undone like any other. */
+  takeOver(project: ProjectFile): boolean {
+    if (JSON.stringify(project) === JSON.stringify(this.project.value)) return false
+    this.history.value = record(this.history.value, project, null, Date.now())
+    // what was selected may be gone or somewhere else now
+    this.selection.value = null
+    this.player.value?.setProject(project)
+    return true
+  }
+  /** Get everything ready for an AI program and copy the request for it. */
+  async askAi(): Promise<void> {
+    await this.flush()
+    try {
+      await api.askAi(this.dir)
+      const deaf = this.project.value.captions ? '' : ' It cannot read what you say yet: make captions first if that matters.'
+      toast('info', `Copied. Paste it into Claude Code and say what you want changed.${deaf}`)
+    } catch (e) {
+      failed('Could not prepare the recording.')(e)
+    }
+  }
   undo(): void {
     if (!this.canUndo.value) return
     this.history.value = undo(this.history.value)
@@ -144,6 +164,7 @@ export class EditorSession {
     }
     this.player.value = null
     player?.destroy()
+    await api.closeRecording().catch(() => undefined)
   }
 
   // ---------- timeline ----------

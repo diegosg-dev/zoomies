@@ -13,17 +13,19 @@ Press record, use the computer, press stop. The result opens finished; if you
 want to change something, there is a timeline with every zoom and cut on it.
 
 **Streaming:** "Go live" opens a clean window called Zoomies Live, with the same zooms and
-look, 1 second behind. OBS shows it as a Window Capture and does the streaming.
+look and your camera, 1 second behind. OBS shows it as a Window Capture and does the streaming. Press Record as well,
+and the stream can be edited afterwards. **Edit with AI** in the editor lets Claude Code or another program make changes,
+which show up at once and can be undone.
 Hold Ctrl+Alt and use the mouse (wheel, drag, click) to direct the zoom yourself, live or recording.
 
 ## Install it
 
-Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.11.0.exe`: it
+Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.12.0.exe`: it
 installs without questions or administrator rights and starts Zoomies. Windows may
 warn about an unknown publisher, because the app is not signed yet: "More info", then
 "Run anyway". To remove it, use Settings, Apps; your recordings stay.
 
-`Zoomies-0.11.0-win.zip` is the same app without installing.
+`Zoomies-0.12.0-win.zip` is the same app without installing.
 
 It contains FFmpeg (GPL-3.0) and other free software: [LICENSES.md](LICENSES.md) says
 where to get their source code.

@@ -4,7 +4,7 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Install it with `dist\Zoomies-Setup-0.11.0.exe`, or unpack `Zoomies-0.11.0-win.zip` and
+Install it with `dist\Zoomies-Setup-0.12.0.exe`, or unpack `Zoomies-0.12.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -21,6 +21,19 @@ app is not signed: "More info", "Run anyway".
 4. While live, hold **Ctrl+Alt** (the Alt key at the left) over what you show: **wheel** = closer or
    wider, **drag** = show this area, **click** = zoom in here or back.
    *Expected:* an orange edge and a hint appear for you, not in OBS. Afterwards clicks zoom by themselves again.
+
+5. **Your face live (new in 0.12.0):** switch the camera on before you press **Go live**. In OBS remove your own camera
+   source, or you are in the picture twice. **Ctrl+Alt+Left / Right** or the three buttons change between face, both and screen.
+   *Expected:* it changes calmly about a second later, and your lips fit your voice.
+   If Zoomies says the camera could not be opened, OBS is probably still using it.
+6. **Record what you stream:** press **Record** on the "Ready for OBS" page. Zoom, change the view, press Stop.
+   *Expected:* the stream goes on, and the editor opens with the same zooms and views, ready to be changed.
+
+## 0c. Let Claude edit (5 minutes)
+
+1. Open a recording with your voice, make captions (Captions panel), press **Edit with AI**.
+2. Paste into Claude Code and add what you want, for example "cut the part where I start over, and zoom less".
+   *Expected:* the changes appear in the open editor by themselves, with **Undo**. Tell me what Claude got wrong or could not do.
 
 ## 0b. Face and screen (10 minutes)
 

@@ -63,6 +63,9 @@ export function App() {
             <ExportChip />
             <IconButton icon="undo" label="Undo (Ctrl+Z)" disabled={!session.canUndo.value} onClick={() => session.undo()} />
             <IconButton icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!session.canRedo.value} onClick={() => session.redo()} />
+            <button type="button" class="button" title="Copies a request for Claude Code or another AI program. Its changes appear here, and you can undo them." onClick={() => void session.askAi()}>
+              Edit with AI
+            </button>
             <button type="button" class="button primary" onClick={() => (exportOpen.value = true)}>
               <Icon name="export" />
               Export
