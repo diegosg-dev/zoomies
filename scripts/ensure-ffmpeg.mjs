@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Ensures a full FFmpeg (mp4/wav muxers, libx264, pcm_s16le, lavfi) is available
-// for development and tests. Resolution order: $PUNCHIN_FFMPEG, `ffmpeg` on
+// for development and tests. Resolution order: $ZOOMIES_FFMPEG, `ffmpeg` on
 // PATH, `.tools/ffmpeg` (bootstrapped here from the imageio-ffmpeg static build
 // into a gitignored project-local `.tools/` dir). On Windows it is the pinned
 // build that ships inside the app. Prints the resolved binary.
@@ -26,8 +26,8 @@ function capable(bin) {
   }
 }
 
-if (process.env.PUNCHIN_FFMPEG && capable(process.env.PUNCHIN_FFMPEG)) {
-  console.log(process.env.PUNCHIN_FFMPEG)
+if (process.env.ZOOMIES_FFMPEG && capable(process.env.ZOOMIES_FFMPEG)) {
+  console.log(process.env.ZOOMIES_FFMPEG)
   process.exit(0)
 }
 // on Windows the shipped build is used even if there is another one, so tests run what users get
@@ -75,6 +75,6 @@ try {
   console.log(target)
 } catch (err) {
   console.error(String(err))
-  console.error('Could not provide a capable ffmpeg. Install one manually and set PUNCHIN_FFMPEG.')
+  console.error('Could not provide a capable ffmpeg. Install one manually and set ZOOMIES_FFMPEG.')
   process.exit(1)
 }

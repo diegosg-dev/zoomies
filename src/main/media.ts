@@ -6,11 +6,11 @@ import { Readable } from 'node:stream'
 import { parseRange } from '../shared/httpRange'
 
 /**
- * punchin-media:// gives PunchIn's own windows access to recording files. It
+ * zoomies-media:// gives Zoomies' own windows access to recording files. It
  * answers range requests: without them a browser cannot jump around in a video
  * and has to read long ones from the start.
  */
-const SCHEME = 'punchin-media'
+const SCHEME = 'zoomies-media'
 const TYPES: Record<string, string> = {
   '.mp4': 'video/mp4', '.webm': 'video/webm', '.wav': 'audio/wav',
   '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp'

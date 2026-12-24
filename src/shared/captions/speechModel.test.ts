@@ -13,7 +13,7 @@ let dir = ''
 let model: SpeechModel
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'punchin-model-'))
+  dir = await mkdtemp(join(tmpdir(), 'zoomies-model-'))
   server = createServer((req, res) => (req.url === '/m' ? res.end(body) : res.writeHead(404).end()))
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`

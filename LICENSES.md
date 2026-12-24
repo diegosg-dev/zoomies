@@ -14,9 +14,10 @@
 | Mona Sans (font of the app) | OFL-1.1 | https://github.com/github/mona-sans |
 | Preact 11.3.0 | MIT | https://github.com/preactjs/preact |
 | @preact/signals 2.12.0 | MIT | https://github.com/preactjs/signals |
+| NSIS (the installer) | zlib/libpng | https://nsis.sourceforge.io/License |
 | Lucide (shapes of the icons) | ISC | https://github.com/lucide-icons/lucide |
 
-FFmpeg and whisper.cpp are separate programs that PunchIn starts; they are not
+FFmpeg and whisper.cpp are separate programs that Zoomies starts; they are not
 linked into it. Whoever hands the app to others must also offer the source code
 of the GPL and LGPL parts; the links above lead to it.
 

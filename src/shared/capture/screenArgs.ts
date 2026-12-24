@@ -2,7 +2,7 @@ import type { Rect } from '../recording/types'
 
 /**
  * FFmpeg command lines that record the screen WITHOUT the mouse pointer, which
- * PunchIn draws itself. Electron's own capture cannot leave the pointer out: it
+ * Zoomies draws itself. Electron's own capture cannot leave the pointer out: it
  * accepts `cursor: 'never'` and ignores it (checked on Electron 45).
  */
 
@@ -80,7 +80,7 @@ export function captureMethods(t: ScreenTarget): CaptureMethod[] {
 const LIVE_PIXELS = 1280 * 720
 
 /**
- * Pictures of the running screen for PunchIn's own windows, as plain NV12 on
+ * Pictures of the running screen for Zoomies' own windows, as plain NV12 on
  * the standard output, shrunk while they are still on the graphics chip. With
  * the pointer, unlike the recording. Null where this way does not exist.
  */

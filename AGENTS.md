@@ -1,6 +1,6 @@
-# Working on PunchIn
+# Working on Zoomies
 
-When Diego says "continue" or similar, read `PLAN.md` and `PROGRESS.md`, then do the next unfinished milestone. If Diego asks for something specific, do that instead.
+When Diego says "continue" or similar, read `ROADMAP.md`, `PLAN.md` and `PROGRESS.md`, then do the next open step of the roadmap. If Diego asks for something specific, do that instead.
 
 Diego has very little time. Work alone, never wait for an answer, and leave things in a state that needs no cleanup.
 

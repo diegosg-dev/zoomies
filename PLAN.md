@@ -1,10 +1,10 @@
-# PunchIn plan
+# Zoomies plan
 
 Follow the working rules in `AGENTS.md`. Local only: commit to `main`, never add a remote or push unless Diego asks.
 
 **The app:** a Windows screen recorder for YouTubers, in the style of Screen Studio (which is Mac-only). Press record, use the computer, press stop, and get a finished video: smooth zooms where you clicked, a clean enlarged cursor, a nice background with rounded corners, silences cut and captions added.
 
-**What makes it different:** free tools such as OpenScreen and Recordly already do zooms, but leave you in an editor. PunchIn's promise is *no editing*: the automatic result should be good enough to upload. Editing is optional and small.
+**What makes it different:** free tools such as OpenScreen and Recordly already do zooms, but leave you in an editor. Zoomies' promise is *no editing*: the automatic result should be good enough to upload. Editing is optional and small.
 
 Write it from scratch. You may read open-source projects to learn how they solve a problem, but do not copy code, and never copy Screen Studio's name, artwork or text. Check the licence of every dependency and list it in `LICENSES.md`.
 

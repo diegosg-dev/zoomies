@@ -16,8 +16,8 @@ import { sanitizeProject } from '../shared/recording/project'
 import type { ProjectFile } from '../shared/recording/types'
 
 const programPath = (): string =>
-  process.env.PUNCHIN_WHISPER_CLI ?? join(process.resourcesPath, 'whisper', process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli')
-const modelPath = (): string => process.env.PUNCHIN_WHISPER_MODEL ?? join(app.getPath('userData'), 'models', SPEECH_MODEL.file)
+  process.env.ZOOMIES_WHISPER_CLI ?? join(process.resourcesPath, 'whisper', process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli')
+const modelPath = (): string => process.env.ZOOMIES_WHISPER_MODEL ?? join(app.getPath('userData'), 'models', SPEECH_MODEL.file)
 
 /** Bytes that making captions will download first; 0 when everything is in place. */
 export const captionsDownloadBytes = (): number => (existsSync(programPath()) && !existsSync(modelPath()) ? SPEECH_MODEL.bytes : 0)
@@ -33,7 +33,7 @@ async function pickTranscriber(
   if (script && existsSync(join(dir, script))) return createSpeechScriptTranscriber(join(dir, script))
   if (!existsSync(programPath())) return createUnavailableTranscriber(WHISPER_NOT_CONFIGURED_MESSAGE)
   await downloadModel(SPEECH_MODEL, modelPath(), (fraction) => onProgress({ step: 'download', fraction }))
-  const language = process.env.PUNCHIN_WHISPER_LANG
+  const language = process.env.ZOOMIES_WHISPER_LANG
   return createWhisperCppTranscriber({ ffmpeg, cliPath: programPath(), modelPath: modelPath(), ...(language ? { language } : {}) })
 }
 

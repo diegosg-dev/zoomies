@@ -14,7 +14,7 @@ import { applyMarks, applyZooms, CAPTURE_FILES, dropHiddenActions, eventsOnVideo
 const T0 = 1_800_000_000_000
 let dir = ''
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'punchin-finalize-'))
+  dir = mkdtempSync(join(tmpdir(), 'zoomies-finalize-'))
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 

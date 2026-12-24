@@ -45,7 +45,7 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
           ))}
         </dl>
       </div>
-      <p class="fine">PunchIn {api.version}. Recordings never leave this computer, and which keys you press is never saved.</p>
+      <p class="fine">Zoomies {api.version}. Recordings never leave this computer, and which keys you press is never saved.</p>
     </Dialog>
   )
 }

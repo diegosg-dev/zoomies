@@ -19,7 +19,7 @@ describe('fake capture backend', () => {
   })
 
   it('writes a recoverable partial on start and a complete recording on stop', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-capture-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-capture-'))
     const backend = createFakeBackend(5)
     const source = (await backend.listSources())[1]! // the 1280x720 fake window
     const recorder = backend.createRecorder()

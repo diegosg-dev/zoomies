@@ -7,7 +7,7 @@ import { drawWallpaper, wallpaperOf } from './wallpapers'
 import { gradientOf, type RenderStyle, type Rgb } from './style'
 
 /**
- * The one drawing routine of PunchIn. The live preview, the exporter and the
+ * The one drawing routine of Zoomies. The live preview, the exporter and the
  * tests all call drawScene with a normal 2D canvas, so what is reviewed is
  * what is exported. In the app the canvas is Chromium's (graphics card when
  * there is one); in tests it is @napi-rs/canvas, which wraps the same Skia
@@ -107,7 +107,7 @@ export interface Point {
   y: number
 }
 
-export const CAPTION_FONT = 'PunchIn Caption'
+export const CAPTION_FONT = 'Zoomies Caption'
 
 const css = (c: Rgb, a = 1): string => `rgba(${c.r}, ${c.g}, ${c.b}, ${a})`
 

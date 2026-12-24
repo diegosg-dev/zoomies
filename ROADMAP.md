@@ -1,0 +1,119 @@
+# Zoomies roadmap
+
+What to do next, in order. `PLAN.md` says what the app is and what never changes;
+`PROGRESS.md` is the log of what was done and measured.
+
+**How to use it:** "continue" means the first open step. A step is done when its
+*Done when* line is true and written down in `PROGRESS.md`; then tick it here. Steps
+marked **Diego** need a yes first: skip them, do the next one, and say so in the report.
+
+## Where things stand (2026-12-24)
+
+Work goes on in **this branch, `zoomies`** (0.9.0): the redesign under the new name,
+with a logo and an installer. Two older lines stay as they were: `redesign-0.4` (0.8.1,
+where this branch comes from) and `main` (0.3.3), which still has two things this
+branch needs, see 1.2 and 1.3.
+
+## 1. One app
+
+- [x] **1.1 Name, logo, installer** on the redesign (0.9.0, 2026-12-24). The `punchin` data
+  folder and the `app: 'punchin'` marker stay, or existing recordings disappear.
+- [ ] **1.2 The window for OBS**, brought over by hand from `main` (`live.ts`, `director.ts`,
+  `flv.ts`, `gpuRenderer.ts`, `scripts/check-live.ts`). A git merge does not work: whole parts
+  were rewritten on both sides. It must not hide from capture like the other windows here.
+  *Done when* OBS shows it and `main`'s live checks pass here.
+- [ ] **1.3 Low memory.** First measure this version with `main`'s `scripts/check-load.ts`, then
+  bring over what helps: the graphics helper (`graphicsHelper.ts`, `graphicsProcess.ts`,
+  `link.ts`), sound read in pieces, one file thread.
+  *Done when* the goals in the table at the end are met.
+- [ ] **1.4 Retire the old lines. Diego.** Rename the GitHub repository to `zoomies` and make
+  this branch the main one, with tags on the old ones.
+  *Done when* there is one branch, one name and one app folder.
+
+## 2. Trust: it works on real recordings
+
+Most checks so far used made-up recordings or a small test window.
+
+- [ ] **2.1 One real recording, start to finish. Diego**, 5 minutes: own screen, own
+  microphone, webcam on, then export. `TRY-ON-WINDOWS.md` has the steps.
+  *Done when* picture, voice and pointer line up and there is only one pointer.
+- [ ] **2.2 A long one.** Record 30 minutes of a test window with sound, review, export.
+  *Done when* memory stays flat, sound and picture are under 50 ms apart at the end, and
+  stopping takes under 5 s.
+- [ ] **2.3 Captions with real speech.** So far only tried with a stand-in for the speech
+  program. Use a freely licensed speech recording.
+  *Done when* the words are right and each lights up within 0.2 s of being said.
+- [ ] **2.4 Breaking it on purpose:** unplug the microphone, close the filmed window, fill
+  the disk, lock the screen, sleep, change the display scaling, kill the app.
+  *Done when* each one ends in a usable recording or a clear message.
+- [ ] **2.5 Exports elsewhere.** The redesign's exports have a variable frame rate.
+  *Done when* one imports in sync into DaVinci Resolve or another common editor, or there is a
+  "constant frame rate" choice that does.
+
+## 3. The promise: no editing needed
+
+Diego's complaints so far: clunky, too fast, too much in and out, zooms at the wrong spot.
+
+- [ ] **3.1 Judge the automatic result** on 20 varied recordings (4 done), and fix the worst
+  one per run: forms, code, long scrolling, menus, games, two screens.
+  *Done when* 18 of 20 would be uploaded without a change.
+- [ ] **3.2 Zoom to the thing, not the click.** Frame the dialog, field or window that was
+  clicked, so text is not cut off, also in vertical video.
+  *Done when* no zoomed picture in the 20 recordings cuts through the clicked control.
+- [ ] **3.3 Live zooms match recorded ones.** Same calm camera in the OBS window.
+  *Done when* the same clicks give the same zooms live and recorded, apart from the 1 s.
+- [ ] **3.4 Rate it by hand. Diego**, 10 minutes: watch three results and say what is annoying.
+
+## 4. Light and fast
+
+- [ ] **4.1 Live under 450 MB.** What is left is one graphics driver, a decoder and an
+  encoder. Going lower means drawing the live window without Chromium: try it as an
+  experiment first. *Done when* it is under 450 MB without torn pictures, or shown
+  not to be worth it.
+- [ ] **4.2 Export with webcam twice as fast.** It takes 95 s where the same video without
+  one takes 35 s. *Done when* it takes under 50 s, with the same picture.
+- [ ] **4.3 Other graphics cards.** NVIDIA, AMD and Windows 10 have never been tried.
+  *Done when* `check:windows` passes on one PC of each kind. **Diego** if that means
+  borrowing or renting one.
+
+## 5. First release as Zoomies
+
+- [ ] **5.1 Is the name free? Diego decides.** Searched twice, 2026-12-24: no screen recorder
+  called Zoomies. Close: Zumie, Zoomix and Zoomflow, all Chrome extensions that record with
+  automatic zoom. Also a cat racing game "Zoomies!" and a US trademark application "ZOOMIE" for
+  a pet app (97095617). Not looked up: the trademark registers themselves and the domain.
+- [x] **5.2 An installer** (2026-12-24): no questions, no administrator, start menu entry,
+  updates over an open copy, uninstalls without touching recordings. `npm run check:install`.
+- [ ] **5.2b Hand it out. Diego.** The repository is private, so nobody else can download from it.
+  Recommended: a separate public repository with only the installer and a page, so the code
+  and the log stay private.
+- [ ] **5.2c Updates by itself**, once 5.2b has a place to look for them.
+- [ ] **5.3 Signing. Diego**, costs money. Without it Windows warns about an unknown publisher.
+- [ ] **5.4 First five minutes:** what a new user sees before the first recording.
+  *Done when* someone who has never seen it gets a finished video without help.
+- [ ] **5.5 A page, a licence check and a 30-second video**, made with Zoomies. Publishing: **Diego**.
+
+## Later, if wanted
+
+Keyboard shortcuts shown on screen (only ones the user picks: never record what is typed),
+chapters from pauses, several recordings in one video, noise removal, templates.
+
+## Not doing
+
+Accounts, cloud, tracking, a full video editor, streaming without OBS, Mac or Linux.
+
+## Numbers that must not get worse
+
+Diego's PC (i7-1355U, Iris Xe). `npm run check:load` for the first group; runs differ by
+about 30 MB. Peak reserved memory; Task Manager shows about a third less.
+
+| | `main` 0.3.2 | `redesign-0.4` 0.8.1 | Goal |
+|---|---|---|---|
+| Home screen | 109 MB | not measured | under 130 MB |
+| Recording | 350 MB | not measured | under 400 MB |
+| Live for OBS, moving screen | 596 MB | has none | under 450 MB |
+| Review, 10-minute recording | about 490 MB | not measured | under 500 MB |
+| Export, 30 s of 1080p | 762 MB, 12-18 s | not measured | under 800 MB |
+| Export, 2:23 of 1080p at 60 fps | not measured | 35 s, with webcam 95 s | 35 s, 50 s |
+| Picture against mouse, recorded | under 51 ms | under 48 ms | under 50 ms |
+| Live delay | 1 s, off by under 60 ms | has none | same |

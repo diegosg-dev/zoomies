@@ -15,7 +15,7 @@ describe('names of finished videos', () => {
     const of = { createdAt: '2026-01-02T03:04:05', title: 'Demo', aspect: '9:16' as const }
     expect(exportPath('x', of, () => false)).toMatch(/Demo vertical\.mp4$/)
     expect(exportPath('x', of, (p) => !String(p).includes('(3)'))).toMatch(/Demo vertical \(3\)\.mp4$/)
-    expect(exportPath('x', { createdAt: of.createdAt }, () => false)).toMatch(/PunchIn 2026-01-02 03\.04\.05\.mp4$/)
+    expect(exportPath('x', { createdAt: of.createdAt }, () => false)).toMatch(/Zoomies 2026-01-02 03\.04\.05\.mp4$/)
   })
 })
 

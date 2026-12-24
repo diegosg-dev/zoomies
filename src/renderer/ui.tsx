@@ -51,11 +51,11 @@ export const Icon = ({ name, size = 16 }: { name: IconName; size?: number }) => 
   />
 )
 
-/** PunchIn's sign: a viewfinder closing in on the thing that matters. */
+/** Zoomies' sign: a Z drawn in one go, ending in the record dot. */
 export const Mark = ({ size = 20 }: { size?: number }) => (
   <svg class="mark" width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M2.5 8V5a2.5 2.5 0 0 1 2.5-2.500h3M16 2.500h3A2.5 2.5 0 0 1 21.5 5v3M21.5 16v3a2.5 2.5 0 0 1-2.5 2.500h-3M8 21.500H5A2.5 2.5 0 0 1 2.5 19v-3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
-    <circle cx="12" cy="12" r="5" fill="var(--accent)" />
+    <path d="M4.1 4.1H18.5L5 18h6.2" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="18.6" cy="18" r="3.5" fill="var(--accent)" />
   </svg>
 )
 

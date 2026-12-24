@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# PunchIn
+# Zoomies
 
 Created in [T3 Code](https://t3.codes).
 
@@ -12,14 +12,28 @@ computer.
 Press record, use the computer, press stop. The result opens finished; if you
 want to change something, there is a timeline with every zoom and cut on it.
 
+## Install it
+
+Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.9.0.exe`: it
+installs without questions or administrator rights and starts Zoomies. Windows may
+warn about an unknown publisher, because the app is not signed yet: "More info", then
+"Run anyway". To remove it, use Settings, Apps; your recordings stay.
+
+`Zoomies-0.9.0-win.zip` is the same app without installing.
+
+It contains FFmpeg (GPL-3.0) and other free software: [LICENSES.md](LICENSES.md) says
+where to get their source code. Formerly called PunchIn.
+
 ## Working on it
 
 - `npm install`, then `npm run dev` starts the app, `npm test` runs the tests.
   On Windows the first test run downloads FFmpeg and whisper.cpp into `.tools/`
   and checks their checksums. If npm skipped Electron's own download, run
   `node node_modules/electron/install.js` once.
-- `npm run dist:win` builds the Windows app into `dist/`.
-- `npm run icon` redraws `assets/icon.png` from `assets/icon.svg`.
-- [TRY-ON-WINDOWS.md](TRY-ON-WINDOWS.md): what has been tried on a real Windows
+- `npm run check` runs types, tests and build. `npm run dist:win` builds the installer and
+  the zip into `dist/`; `npm run check:install` then installs, records, exports, updates
+  and uninstalls it for real.
+- `npm run icon` redraws `assets/icon.png` and `icon.ico` from `assets/icon.svg`.
+- [ROADMAP.md](ROADMAP.md): what comes next. [TRY-ON-WINDOWS.md](TRY-ON-WINDOWS.md): what has been tried on a real Windows
   computer and what has not. [PLAN.md](PLAN.md), [PROGRESS.md](PROGRESS.md):
   plan and log. [LICENSES.md](LICENSES.md): everything it is built from.

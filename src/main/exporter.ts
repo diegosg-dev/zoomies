@@ -43,7 +43,7 @@ export function exportPath(
 ): string {
   const d = new Date(of.createdAt)
   const p = (n: number): string => String(n).padStart(2, '0')
-  const when = `PunchIn ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`
+  const when = `Zoomies ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`
   const name = (safeFileName(of.title ?? '') || when) + SHAPE_NAMES[of.aspect ?? '16:9']
   for (let i = 1; ; i++) {
     const path = join(folder, `${name}${i > 1 ? ` (${i})` : ''}.mp4`)

@@ -14,22 +14,30 @@ import { EngineClient } from './engineClient'
 import { cutsOf, exportFormat, exportVideo } from './exporter'
 import { adoptBackground, IMAGE_TYPES, library, makePoster, savePoster, writeProject } from './library'
 import { mediaFolderUrl, mediaUrlFor, registerMediaScheme, serveMedia } from './media'
+import { dataFolderBeforeRename, exportsFolderNow } from './beforeRename'
 import { Aim, Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
 import { RecordingController, type RecordingRequest } from './recording'
 import { SettingsStore } from './settings'
+
+// the name Windows knows it by: one taskbar button, shared with the installed shortcut
+app.setAppUserModelId('app.zoomies.desktop')
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+  const old = dataFolderBeforeRename(app.getPath('appData'))
+  if (old) app.setPath('userData', old)
+}
 
 // a second copy would fight over the shortcut, the microphone and the recordings folder
 if (!app.requestSingleInstanceLock()) app.exit(0)
 
 registerMediaScheme()
 
-const recordingsRoot = resolve(process.env.PUNCHIN_RECORDINGS_DIR ?? join(app.getPath('userData'), 'recordings'))
+const recordingsRoot = resolve(process.env.ZOOMIES_RECORDINGS_DIR ?? join(app.getPath('userData'), 'recordings'))
 const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'), {
   countdown: 3,
   autoZoom: true,
   motion: {},
   liveView: true,
-  exportsFolder: resolve(process.env.PUNCHIN_EXPORTS_DIR ?? join(app.getPath('videos'), 'PunchIn')),
+  exportsFolder: resolve(process.env.ZOOMIES_EXPORTS_DIR ?? join(app.getPath('videos'), 'Zoomies')),
   mic: true,
   systemAudio: process.platform === 'win32', // offered by Windows only
   webcam: false,
@@ -37,6 +45,11 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
   webcamId: null,
   sourceId: null
 })
+{
+  const { exportsFolder } = settings.get()
+  const now = exportsFolderNow(exportsFolder, app.getPath('videos'))
+  if (now !== exportsFolder) settings.save({ exportsFolder: now })
+}
 /** videos made since the app was started; windows may ask for these and no other files */
 const exported = new Set<string>()
 const STOP_SHORTCUT = 'CommandOrControl+Shift+X'
@@ -57,7 +70,7 @@ const page = (win: BrowserWindow, name: Page): Promise<void> =>
     : win.loadFile(join(__dirname, `../renderer/${name}/index.html`))
 
 let win: BrowserWindow | null = null
-/** when the user last came back to PunchIn during a recording */
+/** when the user last came back to Zoomies during a recording */
 let returnedAt: number | null = null
 
 const busyWithApp = (): boolean => (win?.isFocused() ?? false) || hud.hoveredSince !== null || liveView.hovered
@@ -75,7 +88,7 @@ const backend = createCaptureBackend({
   // wheel and clicks while aiming are meant for the zoom
   busyWithApp: () => busyWithApp() || aim.active,
   onInput: (e) => {
-    // reaching for PunchIn's own buttons is not part of what is filmed
+    // reaching for Zoomies' own buttons is not part of what is filmed
     if (e.type === 'active' || !busyWithApp()) recording.input(e)
   },
   isOwnWindow: (name) => OWN_WINDOWS.includes(name),
@@ -160,7 +173,7 @@ const createWindow = (): void => {
     minWidth: 980,
     minHeight: 640,
     backgroundColor: '#100f0e',
-    title: 'PunchIn',
+    title: 'Zoomies',
     show: false,
     // the app draws its own title bar; Windows adds its three buttons to it
     titleBarStyle: 'hidden',
@@ -173,9 +186,9 @@ const createWindow = (): void => {
     }
   })
   win.setMenu(null)
-  // keeps PunchIn itself out of the recording (Windows 10 version 2004 and later)
+  // keeps Zoomies itself out of the recording (Windows 10 version 2004 and later)
   win.setContentProtection(true)
-  // titles would otherwise follow the page and break leaving PunchIn out of the source list
+  // titles would otherwise follow the page and break leaving Zoomies out of the source list
   win.on('page-title-updated', (e) => e.preventDefault())
   win.once('ready-to-show', () => win?.show())
   win.on('focus', () => {
@@ -200,7 +213,7 @@ app.whenReady().then(() => {
   /** a finished video, and nothing else on the computer */
   const exportedFile = (path: unknown): string => {
     const abs = resolve(String(path))
-    if (!exported.has(abs)) throw new Error('not a video made by PunchIn')
+    if (!exported.has(abs)) throw new Error('not a video made by Zoomies')
     return abs
   }
   /** a folder with a readable recording inside the recordings folder */
@@ -366,7 +379,7 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => app.quit())
 
-// closing PunchIn during a recording finishes the recording first
+// closing Zoomies during a recording finishes the recording first
 let finishing = false
 app.on('before-quit', (e) => {
   if (!session.recording || finishing) return

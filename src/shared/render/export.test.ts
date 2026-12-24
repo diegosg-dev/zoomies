@@ -22,7 +22,7 @@ afterEach(async () => {
 
 describe('exportRecording (integration, real ffmpeg)', () => {
   it('renders a test recording into a playable MP4 with audio', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-export-test-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-export-test-'))
     const screen = { width: 640, height: 360 }
     await generateTestRecording({ outDir: join(dir, 'rec'), screen, durationSec: 3, fps: 10, seed: 3, webcam: false })
     const outPath = join(dir, 'out.mp4')
@@ -41,7 +41,7 @@ describe('exportRecording (integration, real ffmpeg)', () => {
   }, 120000)
 
   it('cuts silences with padding, keeps A/V in sync and reports time saved', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-export-cut-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-export-cut-'))
     const recDir = join(dir, 'rec')
     await generateTestRecording({ outDir: recDir, screen: { width: 640, height: 360 }, durationSec: 4, fps: 10, seed: 3, webcam: false })
     const ffmpeg = resolveFfmpegPath()
@@ -83,7 +83,7 @@ describe('exportRecording (integration, real ffmpeg)', () => {
   }, 180000)
 
   it('exports a vertical 9:16 Shorts version from the same recording', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-export-vert-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-export-vert-'))
     const recDir = join(dir, 'rec')
     await generateTestRecording({ outDir: recDir, screen: { width: 640, height: 360 }, durationSec: 3, fps: 10, seed: 3, webcam: false })
     const outPath = join(dir, 'vertical.mp4')
@@ -106,7 +106,7 @@ describe('exportRecording (integration, real ffmpeg)', () => {
   }, 120000)
 
   it('applies project.json edits (background color, deleted zooms) to the export', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-export-edits-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-export-edits-'))
     const recDir = join(dir, 'rec')
     await generateTestRecording({
       outDir: recDir,

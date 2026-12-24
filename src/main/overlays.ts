@@ -4,8 +4,8 @@ import type { AimAction, HudAction, HudState, LiveState } from '../shared/ipc'
 import { CLOSEST_ZOOM, type HeldZoom, type LiveInput } from '../shared/planner/liveCamera'
 import { ZOOM_SPEEDS, type ZoomSpeed } from '../shared/recording/types'
 
-/** Names of the small windows; the main window is called PunchIn. */
-export const OWN_WINDOWS = ['PunchIn', 'PunchIn countdown', 'PunchIn recorder', 'PunchIn live view', 'PunchIn aiming']
+/** Names of the small windows; the main window is called Zoomies. */
+export const OWN_WINDOWS = ['Zoomies', 'Zoomies countdown', 'Zoomies recorder', 'Zoomies live view', 'Zoomies aiming']
 
 const HUD = { width: 412, height: 76 }
 
@@ -54,7 +54,7 @@ export class Countdown {
 
   async open(display: Display): Promise<void> {
     this.close()
-    const win = overlayWindow('PunchIn countdown', display.bounds)
+    const win = overlayWindow('Zoomies countdown', display.bounds)
     this.win = win
     win.setIgnoreMouseEvents(true)
     await this.load(win, 'countdown')
@@ -91,7 +91,7 @@ export class Hud {
   async open(display: Display, state: HudState): Promise<void> {
     this.close()
     const { x, y, width, height } = display.workArea
-    const win = overlayWindow('PunchIn recorder', {
+    const win = overlayWindow('Zoomies recorder', {
       x: Math.round(x + (width - HUD.width) / 2),
       y: Math.round(y + height - HUD.height - 20),
       ...HUD
@@ -178,7 +178,7 @@ export class LiveView {
     own.setDisplayMediaRequestHandler((_req, respond) => {
       this.source().then((s) => respond(s ? { video: s } : {}), () => respond({}))
     })
-    const win = overlayWindow('PunchIn live view', bounds, {
+    const win = overlayWindow('Zoomies live view', bounds, {
       transparent: false, backgroundColor: '#191715', resizable: true, hasShadow: true, minWidth: 760, minHeight: 420, webPreferences: { session: own }
     })
     this.win = win
@@ -246,7 +246,7 @@ export class Aim {
   /** `area`: where the filmed picture is on the desktop right now; null = nowhere */
   async open(area: () => Electron.Rectangle | null, keys: AimKeys, state: LiveState): Promise<void> {
     this.close()
-    const win = overlayWindow('PunchIn aiming', area() ?? { x: 0, y: 0, width: 100, height: 100 })
+    const win = overlayWindow('Zoomies aiming', area() ?? { x: 0, y: 0, width: 100, height: 100 })
     this.win = win
     await this.load(win, 'aim')
     if (win.isDestroyed()) return

@@ -1,17 +1,17 @@
 import { computed, signal } from '@preact/signals'
 import type { CaptureSource } from '../shared/capture/capture'
-import type { AppSettings, ExportOptions, ExportResult, LibraryItem, PunchinApi, RecordingInfo } from '../shared/ipc'
+import type { AppSettings, ExportOptions, ExportResult, LibraryItem, ZoomiesApi, RecordingInfo } from '../shared/ipc'
 import { initialUiState, reduceUi, type UiAction } from '../shared/recorder/uiState'
 import { EditorSession } from './editorSession'
 
 declare global {
   interface Window {
-    punchin: PunchinApi
+    zoomies: ZoomiesApi
   }
 }
 
 /** State of the whole window. Components read the signals; only the functions below change them. */
-export const api = window.punchin
+export const api = window.zoomies
 
 export const recorder = signal(initialUiState())
 export const settings = signal<AppSettings | null>(null)

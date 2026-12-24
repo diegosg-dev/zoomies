@@ -29,7 +29,7 @@ const events = (): EventsFile => ({
 
 describe('recording io', () => {
   it('round-trips manifest, events and project', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-io-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-io-'))
     await writeRecordingMeta(dir, { manifest: manifest(), events: events(), project: defaultProjectFile() })
     const back = await readRecordingMeta(dir)
     expect(back.manifest.durationSec).toBe(10)
@@ -38,7 +38,7 @@ describe('recording io', () => {
   })
 
   it('rejects a recording whose events violate the privacy rule', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-io-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-io-'))
     await writeRecordingMeta(dir, { manifest: manifest(), events: events(), project: defaultProjectFile() })
     const bad = { version: 1, clock: 'seconds-since-record-start', events: [{ t: 1, type: 'typing', key: 'x' }] }
     await writeFile(join(dir, RECORDING_FILES.events), JSON.stringify(bad), 'utf8')

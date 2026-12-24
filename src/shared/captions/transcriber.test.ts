@@ -21,7 +21,7 @@ afterEach(async () => {
 
 describe('createSpeechScriptTranscriber (fake, generated recordings)', () => {
   it('reads scripted words from speech.json, sorted by time', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-transcriber-test-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-transcriber-test-'))
     const scriptPath = join(dir, 'speech.json')
     await writeFile(
       scriptPath,
@@ -42,7 +42,7 @@ describe('createSpeechScriptTranscriber (fake, generated recordings)', () => {
   })
 
   it('fails loudly when the script is missing or empty', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-transcriber-test-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-transcriber-test-'))
     const missing = createSpeechScriptTranscriber(join(dir, 'nope.json'))
     await expect(missing.transcribe({ audioPath: 'x', durationSec: 1, workDir: dir })).rejects.toThrow(/no scripted speech/)
     const emptyPath = join(dir, 'speech.json')
@@ -133,7 +133,7 @@ describe('createUnavailableTranscriber', () => {
 
 describe('createWhisperCppTranscriber', () => {
   it('runs the program in the recording folder, reports progress and cleans up', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'punchin-whisper-'))
+    const dir = await mkdtemp(join(tmpdir(), 'zoomies-whisper-'))
     try {
       // stands in for whisper-cli: checks its input like the real one and answers in its format
       const cli = join(dir, 'fake-whisper.mjs')

@@ -14,7 +14,7 @@ afterEach(async () => {
 
 describe('exportRecording frame-rate mismatch (regression)', () => {
   it('completes when outFps < inFps (decoder tail unread) without hanging', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-export-fps-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-export-fps-'))
     const recDir = join(dir, 'rec')
     // generated at 30 fps, exported at 10 fps: the render loop stops before
     // the decoder finishes, leaving tail frames unread in the pipe

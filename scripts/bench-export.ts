@@ -14,7 +14,7 @@ async function main(): Promise<void> {
   const W = Number(process.argv[2] ?? 1280)
   const H = Number(process.argv[3] ?? 720)
   const secs = Number(process.argv[4] ?? 5)
-  const dir = await mkdtemp(join(tmpdir(), 'punchin-bench-'))
+  const dir = await mkdtemp(join(tmpdir(), 'zoomies-bench-'))
   try {
     const ffmpeg = resolveFfmpegPath()
     await generateTestRecording({

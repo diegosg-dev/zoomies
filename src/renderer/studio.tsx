@@ -272,7 +272,7 @@ export function Studio() {
         {nothing && (
           <div class="live">
             <p class="live-empty">
-              PunchIn found no screen to record.
+              Zoomies found no screen to record.
               <button type="button" class="button" onClick={() => void refreshSources()}><Icon name="refresh" />Look again</button>
             </p>
           </div>
@@ -294,7 +294,7 @@ export function Studio() {
         <span class="dock-line" />
         <Choice
           field="autoZoom" icon="zoom" label={auto ? 'Auto zoom' : 'Zoom by hand'}
-          on="PunchIn zooms in where you click. Click to zoom only by hand." off={`Only you zoom, with ${ZOOM_SHORTCUT} while recording or later in the editor. Click for automatic zooms.`}
+          on="Zoomies zooms in where you click. Click to zoom only by hand." off={`Only you zoom, with ${ZOOM_SHORTCUT} while recording or later in the editor. Click for automatic zooms.`}
         />
         {(sources.value ?? []).filter((s) => s.kind === 'screen').length > 1 && (
           <Choice
@@ -308,7 +308,7 @@ export function Studio() {
         </button>
       </div>
       <p class="hint">
-        {auto ? 'Just use your computer. PunchIn zooms and cuts the pauses.' : 'PunchIn cuts the pauses, you do the zooms.'} Zoom yourself with <Keys keys={ZOOM_SHORTCUT} /> Stop with <Keys keys="Ctrl+Shift+X" />
+        {auto ? 'Just use your computer. Zoomies zooms and cuts the pauses.' : 'Zoomies cuts the pauses, you do the zooms.'} Zoom yourself with <Keys keys={ZOOM_SHORTCUT} /> Stop with <Keys keys="Ctrl+Shift+X" />
       </p>
     </section>
   )

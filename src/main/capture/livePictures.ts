@@ -18,7 +18,7 @@ interface Deps {
 }
 
 /**
- * The screen as it is right now, for one of PunchIn's windows. Electron's own
+ * The screen as it is right now, for one of Zoomies' windows. Electron's own
  * way copies every picture through the processor and reached 24 pictures per
  * second during a recording; here the graphics chip captures and shrinks them.
  * They are only shown, never written anywhere.

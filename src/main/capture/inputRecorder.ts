@@ -16,7 +16,7 @@ const FLUSH_MS = 500
 /**
  * Records mouse activity of the whole desktop, and the fact that something was
  * typed. PRIVACY: the keyboard callback takes no argument, so which key was
- * pressed never enters PunchIn's code, let alone a file.
+ * pressed never enters Zoomies' code, let alone a file.
  */
 export async function startInputRecording(
   logPath: string,

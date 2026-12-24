@@ -40,7 +40,7 @@ export interface ExportResult {
   bytes: number
 }
 
-/** Playable media URLs (punchin-media:// scheme) for a recording's files. */
+/** Playable media URLs (zoomies-media:// scheme) for a recording's files. */
 export interface RecordingMedia {
   /** address of the folder; add an encoded file name */
   folder: string
@@ -134,7 +134,7 @@ export type AimAction =
   | { kind: 'area'; zoom: HeldZoom | null }
 
 /** Typed API exposed by the preload bridge to the main window. */
-export interface PunchinApi {
+export interface ZoomiesApi {
   version: string
   platform: string
   listSources(): Promise<CaptureSource[]>

@@ -70,7 +70,7 @@ export function App() {
           </>
         ) : (
           <>
-            <span class="wordmark"><Mark /> PunchIn</span>
+            <span class="wordmark"><Mark /> Zoomies</span>
             <span class="grow" />
             <ExportChip />
             <IconButton icon="gear" label="Settings" onClick={() => setSettingsOpen(true)} />

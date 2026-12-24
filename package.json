@@ -1,8 +1,8 @@
 {
-  "name": "punchin",
-  "version": "0.8.1",
+  "name": "zoomies",
+  "version": "0.9.0",
   "private": true,
-  "description": "PunchIn - a Windows screen recorder for YouTubers. Press record, use the computer, press stop, get a finished video. No editing required.",
+  "description": "Zoomies: a screen recorder that finishes the video for you.",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -14,11 +14,13 @@
     "plan": "vite-node scripts/plan.ts",
     "ffmpeg:setup": "node scripts/ensure-ffmpeg.mjs",
     "dist:win": "node scripts/fetch-win-tools.mjs && electron-vite build && electron-builder --win --x64",
-    "icon": "node scripts/make-icon.mjs"
+    "icon": "node scripts/make-icon.mjs",
+    "check": "npm run typecheck && npm test && npm run build",
+    "check:install": "node scripts/check-install.mjs"
   },
   "build": {
-    "appId": "app.punchin.desktop",
-    "productName": "PunchIn",
+    "appId": "app.zoomies.desktop",
+    "productName": "Zoomies",
     "files": [
       "out/**/*",
       "assets/icon.png",
@@ -42,9 +44,10 @@
     },
     "win": {
       "target": [
+        "nsis",
         "zip"
       ],
-      "icon": "assets/icon.png"
+      "icon": "assets/icon.ico"
     },
     "npmRebuild": false,
     "asarUnpack": [
@@ -71,7 +74,19 @@
         "from": "LICENSES.md",
         "to": "LICENSES.md"
       }
-    ]
+    ],
+    "copyright": "Copyright © 2026 Zoomies",
+    "artifactName": "${productName}-${version}-win.${ext}",
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "shortcutName": "Zoomies",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "uninstallDisplayName": "Zoomies",
+      "deleteAppDataOnUninstall": false
+    }
   },
   "license": "MIT",
   "devDependencies": {
@@ -93,5 +108,6 @@
   "dependencies": {
     "koffi": "3.5.1",
     "uiohook-napi": "1.5.5"
-  }
+  },
+  "author": "Zoomies"
 }

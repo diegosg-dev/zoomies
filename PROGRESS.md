@@ -783,3 +783,19 @@ our own over the whole main screen: start screen 58 pictures per second, live vi
 the recording a steady 60 with the live view open. (With the measuring code running it was 46; reading
 pixels back is what costs.) From the screen to the live view it takes about 0.18 s, measured the same way.
 **Not checked:** windows as a source, the second screen as the filmed one, running on battery, other graphics chips.
+
+## Zoomies — 2026-12-24 (Diego: "rename and make it a proper app that's downloadable and shareable") — version 0.9.0
+
+- New branch `zoomies` from `redesign-0.4`. **PunchIn is Zoomies** in every window, text,
+  file name and setting. Kept on purpose: the `%APPDATA%\punchin` folder when it has
+  recordings, and `app: 'punchin'` inside them. New videos go to `Videos\Zoomies`, unless
+  `Videos\PunchIn` exists or another folder was chosen (`beforeRename.ts`, 2 tests).
+- **Logo:** a Z drawn in one go, ending in the record dot. Of four drafts the one that is
+  still readable at 16 pixels. `npm run icon` makes a real ICO with nine sizes.
+- **Installer** `Zoomies-Setup-0.9.0.exe`, 156 MB (the zip is 197 MB): for this user only, no
+  questions. Not signed, so Windows warns about an unknown publisher.
+- **Checked for real on Diego's PC** with `npm run check:install`: installs in 16 s, records a
+  test window, exports it, installs over an open copy, uninstalls, recordings untouched.
+  All 343 tests pass.
+- Not in this version yet: the window for OBS and the low memory use of `main`.
+- Nothing was published or pushed.

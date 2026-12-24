@@ -52,7 +52,7 @@ describe('exportRecording captions (integration, real ffmpeg)', () => {
   }
 
   it('burns captions into the MP4 and writes a matching SRT', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-export-cap-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-export-cap-'))
     const recDir = join(dir, 'rec')
     await setupCaptionedRecording(recDir)
     const ffmpeg = resolveFfmpegPath()
@@ -110,7 +110,7 @@ describe('exportRecording captions (integration, real ffmpeg)', () => {
   }, 240000)
 
   it('maps SRT times onto the silence-cut timeline', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-export-capcut-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-export-capcut-'))
     const recDir = join(dir, 'rec')
     await setupCaptionedRecording(recDir)
     const ffmpeg = resolveFfmpegPath()

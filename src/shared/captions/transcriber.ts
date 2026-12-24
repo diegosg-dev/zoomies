@@ -80,7 +80,7 @@ const entryTimes = (e: WhisperEntry): { from: number; to: number } | null => {
 const NOT_SPEECH = /\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪/g
 
 /**
- * Parse whisper-cli JSON output into words. PunchIn asks for one entry per word
+ * Parse whisper-cli JSON output into words. Zoomies asks for one entry per word
  * (WHISPER_ARGS); two other shapes are understood as well:
  * - entries with a `tokens` array: tokens are accumulated into words (a new
  *   word starts at a token whose text begins with a space);
@@ -187,7 +187,7 @@ export function createWhisperCppTranscriber(opts: WhisperCppOptions): Transcribe
       // The program cannot open paths with letters outside the system's code page
       // (a user called Łukasz), so it runs inside the recording folder and gets
       // relative names, which are always plain.
-      const base = '.punchin-transcript'
+      const base = '.zoomies-transcript'
       const wav = join(req.workDir, `${base}.wav`)
       const json = join(req.workDir, `${base}.json`)
       try {
@@ -220,4 +220,4 @@ export function createUnavailableTranscriber(message: string): Transcriber {
 }
 
 export const WHISPER_NOT_CONFIGURED_MESSAGE =
-  'Captions need the speech program whisper.cpp, which is missing from this copy of PunchIn.'
+  'Captions need the speech program whisper.cpp, which is missing from this copy of Zoomies.'

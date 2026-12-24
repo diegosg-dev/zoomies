@@ -27,7 +27,7 @@ describe.each(CAPTURE_ENCODERS.filter(works))('recording a screen that stands st
   let keys: number[] = []
 
   beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'punchin-still-'))
+    dir = mkdtempSync(join(tmpdir(), 'zoomies-still-'))
     const out = join(dir, 'screen.nut')
     // two pixels change after 3.5 s, and everything moves during the last second
     const screen = "color=c=gray:s=320x240:r=30:d=8,drawbox=x=100:y=60:w=2:h=2:color=red:t=fill:enable='gte(t,3.5)'[bg];" +

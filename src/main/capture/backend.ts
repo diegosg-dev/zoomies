@@ -34,9 +34,9 @@ const hwndOf = (id: string): string => id.split(':')[1] ?? ''
 export interface BackendDeps {
   ffmpeg: string
   engine: EngineClient
-  /** true while the user is operating PunchIn itself */
+  /** true while the user is operating Zoomies itself */
   busyWithApp: () => boolean
-  /** names of PunchIn's own windows, which are no use as a source */
+  /** names of Zoomies' own windows, which are no use as a source */
   isOwnWindow: (name: string) => boolean
   /** what the user does in the filmed area while it is recorded */
   onInput?: (e: LiveInput) => void

@@ -17,7 +17,7 @@ afterEach(async () => {
 
 describe('generateTestRecording (integration, real ffmpeg)', () => {
   it('writes a complete recording folder with playable media, valid events and a valid camera path', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-gen-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-gen-'))
     const screen = { width: 640, height: 360 }
     const { manifest } = await generateTestRecording({ outDir: dir, screen, durationSec: 3, fps: 10, seed: 3, webcam: true })
 
@@ -63,7 +63,7 @@ describe('generateTestRecording (integration, real ffmpeg)', () => {
 
 describe('generated speech script (fake transcriber input)', () => {
   it('writes speech.json with deterministic words and sets the manifest field', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-gen-speech-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-gen-speech-'))
     const screen = { width: 640, height: 360 }
     const { manifest } = await generateTestRecording({ outDir: dir, screen, durationSec: 8, fps: 10, seed: 5, webcam: false, runFfmpeg: false })
     expect(manifest.files.speechScript).toBe(RECORDING_FILES.speechScript)
@@ -76,7 +76,7 @@ describe('generated speech script (fake transcriber input)', () => {
       expect(w.endSec).toBeLessThanOrEqual(8)
     }
     // deterministic per seed
-    const dir2 = await mkdtemp(join(tmpdir(), 'punchin-gen-speech-'))
+    const dir2 = await mkdtemp(join(tmpdir(), 'zoomies-gen-speech-'))
     try {
       await generateTestRecording({ outDir: dir2, screen, durationSec: 8, fps: 10, seed: 5, webcam: false, runFfmpeg: false })
       const raw2 = JSON.parse(await readFile(join(dir2, RECORDING_FILES.speechScript), 'utf8'))
@@ -87,7 +87,7 @@ describe('generated speech script (fake transcriber input)', () => {
   })
 
   it('omits the speech script when speech is off', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-gen-nospeech-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-gen-nospeech-'))
     const { manifest } = await generateTestRecording({
       outDir: dir,
       screen: { width: 640, height: 360 },

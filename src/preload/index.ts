@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { PunchinApi } from '../shared/ipc'
+import type { ZoomiesApi } from '../shared/ipc'
 import { pictures } from './pictures'
 
 declare const __APP_VERSION__: string
@@ -9,7 +9,7 @@ const on = <T>(channel: string) => (cb: (value: T) => void): void => {
   ipcRenderer.on(channel, (_e, value: T) => cb(value))
 }
 
-const api: PunchinApi = {
+const api: ZoomiesApi = {
   version: __APP_VERSION__,
   platform: process.platform,
   listSources: call('sources:list'),
@@ -46,4 +46,4 @@ const api: PunchinApi = {
   pickExportsFolder: call('settings:exports-folder')
 }
 
-contextBridge.exposeInMainWorld('punchin', api)
+contextBridge.exposeInMainWorld('zoomies', api)

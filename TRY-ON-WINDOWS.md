@@ -4,15 +4,15 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Start `dist\0.8.1\win-unpacked\PunchIn.exe`, or unpack `PunchIn-0.8.1-win.zip` and
-start `PunchIn.exe`. Windows may warn about an unknown publisher, because the
+Install it with `dist\Zoomies-Setup-0.9.0.exe`, or unpack `Zoomies-0.9.0-win.zip` and
+start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
 ## 1. The first recording (5 minutes)
 
 1. The start screen shows a picture of what will be recorded. Choose the screen
    at the left of the bar below it, leave the microphone on and press **Record**.
-   *Expected:* PunchIn gets out of the way, 3-2-1 appears (Escape gives up), and
+   *Expected:* Zoomies gets out of the way, 3-2-1 appears (Escape gives up), and
    then a small recorder bar with the time.
 2. Click a few things, type somewhere, talk, stay silent for a few seconds. Try
    pause and continue in the recorder bar. Then press Ctrl+Shift+X.
@@ -26,13 +26,13 @@ app is not signed: "More info", "Run anyway".
    - zooms, clicks or voice come **too early or too late** (0.5.0 and 0.5.1 did this;
      use a new recording, old ones cannot be repaired), especially after a
      pause
-   - PunchIn, its countdown or its recorder bar is visible in the recording
+   - Zoomies, its countdown or its recorder bar is visible in the recording
    - a yellow frame around the screen while recording is normal on Windows 10
    - the picture **freezes or jumps** where the screen did move: since 0.5.0
      pictures of an unchanged screen are left out
 4. Press **Export**, choose a size, and drag the finished file somewhere or show
    it in its folder.
-   *Expected:* the video in `Videos\PunchIn` looks like the preview.
+   *Expected:* the video in `Videos\Zoomies` looks like the preview.
 
 If recording does not start, the message says why; please copy it.
 
@@ -88,7 +88,7 @@ From your first zoom by hand the automatic ones stop. **Automatic zooms** in the
 
 ## 6. When things go wrong
 
-- End PunchIn in the Task Manager while recording, start it again.
+- End Zoomies in the Task Manager while recording, start it again.
   *Expected:* the recording is offered for recovery, and works.
 - Check in the Task Manager that no `ffmpeg.exe` keeps running after that.
 - Unplug the microphone and record: there should be a clear message.

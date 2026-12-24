@@ -21,7 +21,7 @@ afterEach(async () => {
 
 describe('exportRecording webcam bubble (integration, real ffmpeg)', () => {
   it('draws the webcam bubble, smaller while zoomed, and honors the project toggle', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-export-webcam-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-export-webcam-'))
     const recDir = join(dir, 'rec')
     // generated recording WITH a webcam track (320x240 testsrc2)
     await generateTestRecording({
