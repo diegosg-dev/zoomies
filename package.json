@@ -1,6 +1,6 @@
 {
   "name": "punchin",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "description": "PunchIn - a Windows screen recorder for YouTubers. Press record, use the computer, press stop, get a finished video. No editing required.",
   "main": "out/main/index.js",

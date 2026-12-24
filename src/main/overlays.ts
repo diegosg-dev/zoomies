@@ -143,10 +143,13 @@ export class LiveView {
   private state: LiveState | null = null
   hovered = false
 
+  /** whether a message came from this window */
+  owns = (sender: Electron.WebContents): boolean => !!this.win && !this.win.isDestroyed() && sender === this.win.webContents
+
   constructor(private readonly load: Load, actions: LiveActions) {
     const on = <T>(channel: string, act: (value: T) => void): void =>
       void ipcMain.on(channel, (e, value: T) => {
-        if (this.win && !this.win.isDestroyed() && e.sender === this.win.webContents) act(value)
+        if (this.owns(e.sender)) act(value)
       })
     on<HeldZoom | null>('live:hold', (z) => actions.onHold(heldZoom(z)))
     on<{ steps: number; x: number; y: number }>('live:by', (v) => actions.onZoomBy(turns(v?.steps), { x: part(v?.x), y: part(v?.y) }))

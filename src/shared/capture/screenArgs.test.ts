@@ -1,9 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { CAPTURE_ENCODERS, captureMethods, FIRST_FRAME, screenRecordArgs, statedStartMs, type ScreenTarget } from './screenArgs'
+import { CAPTURE_ENCODERS, captureMethods, FIRST_FRAME, livePictureArgs, screenRecordArgs, statedStartMs, type ScreenTarget } from './screenArgs'
 
 const monitor: ScreenTarget = {
   platform: 'win32', fps: 60, area: { x: -1920, y: 0, w: 1920, h: 1080 }, hmonitor: '65537', singleMonitor: false
 }
+
+describe('livePictureArgs', () => {
+  it('shrinks to a size that arrives in time, in the shape of the source', () => {
+    expect(livePictureArgs(monitor)).toMatchObject({ width: 1280, height: 720 })
+    const wide = livePictureArgs({ ...monitor, area: { x: 0, y: 0, w: 2560, h: 1080 } })!
+    expect(wide.width / wide.height).toBeCloseTo(2560 / 1080, 1)
+    expect(wide.width * wide.height).toBeLessThan(1280 * 720 * 1.01)
+    expect(livePictureArgs({ ...monitor, area: { x: 0, y: 0, w: 401, h: 301 } })).toMatchObject({ width: 400, height: 300 })
+  })
+
+  it('does not limit Windows to 60, which would lose a third of the pictures', () => {
+    expect(livePictureArgs(monitor)!.args.join(' ')).toContain('max_framerate=120')
+  })
+
+  it('films the chosen window, and says so when there is no such way', () => {
+    expect(livePictureArgs({ ...monitor, hwnd: '42' })!.args.join(' ')).toContain('hwnd=42')
+    expect(livePictureArgs({ platform: 'linux', fps: 30, area: monitor.area, display: ':1' })).toBeNull()
+  })
+})
 
 describe('captureMethods', () => {
   it('never records the mouse pointer', () => {

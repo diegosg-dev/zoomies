@@ -11,7 +11,8 @@ export default defineConfig({
   },
   preload: {
     define: { __APP_VERSION__: JSON.stringify(version) },
-    build: { rollupOptions: { input: { index: at('src/preload/index.ts'), engine: at('src/preload/engine.ts'), overlay: at('src/preload/overlay.ts') } } }
+    // each one a single file: a sandboxed preload cannot load others
+    build: { isolatedEntries: true, rollupOptions: { input: { index: at('src/preload/index.ts'), engine: at('src/preload/engine.ts'), overlay: at('src/preload/overlay.ts') } } }
   },
   renderer: {
     root: at('src'),

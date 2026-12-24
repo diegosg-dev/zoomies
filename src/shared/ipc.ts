@@ -101,6 +101,18 @@ export interface HudState {
 export type HudAction = 'stop' | 'pause' | 'restart' | 'discard' | 'zoom'
 
 /** What the live view on another screen shows. */
+/**
+ * A picture of the running screen (NV12), or why there are none: the source is
+ * `gone` (closed, minimized), or this computer cannot do it this way.
+ */
+export type LivePicture = { width: number; height: number; data: Uint8Array } | 'gone' | 'unavailable'
+
+export interface PicturesApi {
+  /** Pictures of a source, or of what is being recorded (null), until `stop` or a reason why not. */
+  watch(id: string | null, cb: (p: LivePicture) => void): void
+  stop(): void
+}
+
 export interface LiveState {
   /** null until the recording has begun */
   hud: HudState | null
@@ -127,6 +139,8 @@ export interface PunchinApi {
   platform: string
   listSources(): Promise<CaptureSource[]>
   /** current picture of a source as JPEG; null when it is gone */
+  pictures: PicturesApi
+  /** a single picture, where `pictures` are unavailable */
   sourcePicture(id: string): Promise<Uint8Array | null>
   /** begins the countdown; everything after that is reported through onRecorder */
   startRecording(settings: Omit<CaptureSettings, 'outDir'>): Promise<void>
@@ -169,6 +183,7 @@ export interface PunchinApi {
 
 /** API of the live view. */
 export interface LiveViewApi {
+  pictures: PicturesApi
   onState(cb: (s: LiveState) => void): void
   /** what the user does in the filmed area */
   onInput(cb: (e: LiveInput) => void): void

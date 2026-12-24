@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { CaptureSource } from '../shared/capture/capture'
 import { loudness } from '../shared/audio/loudness'
 import { clock } from '../shared/edit/timeAxis'
+import { LivePictureView } from '../shared/render/livePicture'
 import { COUNTDOWNS, ZOOM_SHORTCUT } from '../shared/ipc'
 import {
   api, chooseDevice, chooseSource, micId, mics, recorder, recordingSince, refreshSources, remember, settings, source, sources,
@@ -21,6 +22,23 @@ function LivePicture({ id }: { id: string }) {
     if (!active) return
     let stopped = false
     let timer = 0
+    let shown = 0
+    const view = new LivePictureView(main.current!, () => {
+      setState('live')
+      const c = main.current!
+      // the glow is a blur; nobody sees whether it changes 60 times a second
+      if (shown++ % 12 === 0) glow.current!.getContext('2d')!.drawImage(c, 0, 0, glow.current!.width, glow.current!.height)
+    })
+    const watch = (): void =>
+      api.pictures.watch(id, (p) => {
+        if (stopped) return
+        if (p === 'unavailable') void update()
+        else if (p === 'gone') {
+          setState('gone')
+          timer = window.setTimeout(watch, REFRESH_MS) // it may come back
+        } else view.add(p)
+      })
+    /** single pictures, where the fast way does not exist */
     const update = async (): Promise<void> => {
       try {
         const jpeg = await api.sourcePicture(id)
@@ -43,9 +61,11 @@ function LivePicture({ id }: { id: string }) {
       }
       if (!stopped) timer = window.setTimeout(() => void update(), REFRESH_MS)
     }
-    void update()
+    watch()
     return () => {
       stopped = true
+      api.pictures.stop()
+      view.close()
       window.clearTimeout(timer)
     }
   }, [id, active])

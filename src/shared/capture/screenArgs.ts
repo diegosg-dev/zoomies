@@ -76,6 +76,36 @@ export function captureMethods(t: ScreenTarget): CaptureMethod[] {
   return methods
 }
 
+/** Live pictures have at most this many pixels: more would come late, and too seldom. */
+const LIVE_PIXELS = 1280 * 720
+
+/**
+ * Pictures of the running screen for PunchIn's own windows, as plain NV12 on
+ * the standard output, shrunk while they are still on the graphics chip. With
+ * the pointer, unlike the recording. Null where this way does not exist.
+ */
+export function livePictureArgs(t: ScreenTarget): { width: number; height: number; args: string[] } | null {
+  const target = t.hwnd ? `hwnd=${t.hwnd}` : t.hmonitor ? `hmonitor=${t.hmonitor}` : null
+  if (t.platform !== 'win32' || !target) return null
+  const { w, h } = t.area
+  const shrink = Math.min(1, Math.sqrt(LIVE_PIXELS / (w * h)))
+  const even = (v: number): number => Math.max(2, Math.floor((v * shrink) / 2) * 2)
+  const width = even(w)
+  const height = even(h)
+  return {
+    width,
+    height,
+    args: [
+      '-hide_banner', '-nostats', '-loglevel', 'error', '-filter_complex',
+      // the limit is twice what is wanted, for the same reason as in captureMethods; equal pictures
+      // are left out, or showing one on the filmed screen would cause the next, without end
+      `gfxcapture=${target}:capture_cursor=1:max_framerate=${t.fps * 2}:width=${width}:height=${height}:resize_mode=scale_aspect,` +
+        'hwdownload,format=bgra,scale=out_color_matrix=bt709:out_range=tv,format=nv12,mpdecimate=hi=0:lo=0:frac=0[v]',
+      '-map', '[v]', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-flush_packets', '1', 'pipe:1'
+    ]
+  }
+}
+
 /**
  * H.264 encoders to try for live capture, fastest first, tuned for near-lossless
  * quality. None may hold pictures back: on a still screen the next one can be far

@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { PunchinApi } from '../shared/ipc'
+import { pictures } from './pictures'
 
 declare const __APP_VERSION__: string
 
@@ -12,6 +13,7 @@ const api: PunchinApi = {
   version: __APP_VERSION__,
   platform: process.platform,
   listSources: call('sources:list'),
+  pictures,
   sourcePicture: call('sources:picture'),
   startRecording: call('record:start'),
   stopRecording: call('record:stop'),

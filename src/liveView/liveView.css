@@ -21,7 +21,7 @@ button:hover { color: #f4efe7; }
 .picture[data-held='true'] { cursor: grab; }
 .picture[data-held='true']:active { cursor: grabbing; }
 .picture[data-view='screen'] { cursor: crosshair; }
-video { display: block; width: 100%; height: 100%; will-change: transform; }
+video, .picture canvas { display: block; width: 100%; height: 100%; will-change: transform; }
 .frame { position: absolute; border: 3px solid #ff5b2e; border-radius: 6px; box-shadow: 0 0 0 4000px rgb(0 0 0 / 0.45); transition: opacity 200ms; pointer-events: none; }
 .gone { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; color: #b8afa4; background: #171513; }
 footer { flex-direction: column; justify-content: center; gap: 8px; padding: 0 16px; }

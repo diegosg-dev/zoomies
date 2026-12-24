@@ -208,7 +208,8 @@ function createRecorder(deps: BackendDeps): Recorder {
   }
 }
 
-async function resolveTarget(source: CaptureSource): Promise<{ target: ScreenTarget; scaleFactor: number }> {
+/** What a source is on this computer right now; throws when it cannot be filmed. */
+export async function resolveTarget(source: Pick<CaptureSource, 'id' | 'kind'>): Promise<{ target: ScreenTarget; scaleFactor: number }> {
   const displays = screen.getAllDisplays()
   if (source.kind === 'window') {
     const api = await windowsApi()

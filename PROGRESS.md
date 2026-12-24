@@ -761,3 +761,25 @@ calmer camera feels to Diego. Programs that use Ctrl+Alt themselves (Blender, Ph
 mouse actions with it while a recording runs.
 **Not now:** live streaming. OBS cannot see the live view, because PunchIn hides its windows from
 every recording; it would need a clean output window made for that.
+
+## Live pictures that are live — 2026-12-24 (Diego: "the preview is the laggiest I have ever seen") — version 0.8.1
+
+**Measured first:** the start screen's picture was a new photo every 1.5 s; the live view got 24
+pictures per second during a recording, unevenly, because Electron copies each one through the
+processor. The editor was fine (60 redraws per second, at most 0.02 s for a jump at a cut).
+
+**Now** both get pictures from the graphics chip (`livePictures.ts`: a second FFmpeg with `gfxcapture`,
+shrunk to about 1280 x 720, uncompressed, only shown and never written).
+- Its limit has to be 120, as for the recording: with 60, Windows drops a third of the pictures.
+- One picture may wait for its turn (`LivePictureView`), or two arrive for one refresh and none for the next.
+- Equal pictures are left out, or the start screen on the filmed screen would cause its own next picture.
+- Where this way does not exist (Linux, old Windows), the old ways are still there.
+
+**Found on the way:** Windows functions asked for by two parts at once failed ("Duplicate type name"),
+now loaded once; preload scripts must not share a file (`isolatedEntries`), the sandbox cannot load it.
+
+**Checked:** 341/341 tests, typecheck; the packaged app on this laptop, filming a moving test pattern of
+our own over the whole main screen: start screen 58 pictures per second, live view 56 (52 while zooming),
+the recording a steady 60 with the live view open. (With the measuring code running it was 46; reading
+pixels back is what costs.) From the screen to the live view it takes about 0.18 s, measured the same way.
+**Not checked:** windows as a source, the second screen as the filmed one, running on battery, other graphics chips.

@@ -8,6 +8,7 @@ import type { LiveState, LiveViewApi } from '../shared/ipc'
 import { LiveCamera, NORMAL_ZOOM, zoomOnArea, type HeldZoom } from '../shared/planner/liveCamera'
 import { ZOOM_SPEEDS, type ZoomSpeed } from '../shared/recording/types'
 import type { CameraState } from '../shared/planner/zoomPlanner'
+import { LivePictureView } from '../shared/render/livePicture'
 import { recordedSec } from '../shared/recorder/hudTime'
 import { cameraOf, placeFrame, press, wheelSteps, type Point } from './gestures'
 
@@ -33,7 +34,10 @@ const ready = (): boolean => !!state.value?.hud && !state.value.hud.finishing
 
 /** The filmed picture: as the camera shows it, or whole with a frame around what the camera shows. */
 function Picture({ view }: { view: View }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
   const video = useRef<HTMLVideoElement>(null)
+  /** Electron's own, slower pictures, where the fast ones do not exist */
+  const [slow, setSlow] = useState(false)
   const frame = useRef<HTMLDivElement>(null)
   const picture = useRef<HTMLDivElement>(null)
   const shown = useRef<CameraState>(cameraOf(null))
@@ -43,6 +47,21 @@ function Picture({ view }: { view: View }) {
   const [gone, setGone] = useState(false)
 
   useEffect(() => {
+    const c = canvas.current!
+    const view = new LivePictureView(c, () => setShape(c.width / c.height))
+    liveView.pictures.watch(null, (p) => {
+      if (p === 'gone') setGone(true)
+      else if (p === 'unavailable') setSlow(true)
+      else view.add(p)
+    })
+    return () => {
+      liveView.pictures.stop()
+      view.close()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!slow) return
     const v = video.current!
     navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { max: 30 }, width: { max: 1920 } }, audio: false }).then(
       (stream) => {
@@ -54,14 +73,15 @@ function Picture({ view }: { view: View }) {
         setGone(true)
       }
     )
-  }, [])
+  }, [slow])
 
   useEffect(() => {
     let raf = 0
     const draw = (): void => {
       const c = camera.step(seconds())
       shown.current = c
-      video.current!.style.transform = view === 'result' ? `scale(${c.zoom}) translate(${(0.5 - c.cx) * 100}%, ${(0.5 - c.cy) * 100}%)` : ''
+      const moved = view === 'result' ? `scale(${c.zoom}) translate(${(0.5 - c.cx) * 100}%, ${(0.5 - c.cy) * 100}%)` : ''
+      for (const el of [canvas.current, video.current]) if (el) el.style.transform = moved
       const f = drawn.current === undefined ? c : cameraOf(drawn.current)
       placeFrame(frame.current!, f, view === 'screen' && f.zoom > 1.02)
       raf = requestAnimationFrame(draw)
@@ -119,10 +139,12 @@ function Picture({ view }: { view: View }) {
   return (
     <div class="room">
       <div class="picture" ref={picture} style={{ '--shape': shape }} data-held={!!state.value?.held} data-view={view} onPointerDown={down}>
-        <video
-          ref={video} autoplay muted playsInline
-          onResize={(e) => e.currentTarget.videoHeight > 0 && setShape(e.currentTarget.videoWidth / e.currentTarget.videoHeight)}
-        />
+        {slow ? (
+          <video
+            ref={video} autoplay muted playsInline
+            onResize={(e) => e.currentTarget.videoHeight > 0 && setShape(e.currentTarget.videoWidth / e.currentTarget.videoHeight)}
+          />
+        ) : <canvas ref={canvas} />}
         <div class="frame" ref={frame} />
         {gone && <p class="gone">There is no live picture right now. The recording goes on.</p>}
       </div>

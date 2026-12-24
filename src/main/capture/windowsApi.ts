@@ -17,10 +17,12 @@ interface Api {
   mouseDown(): boolean
 }
 
-let api: Api | null = null
+let api: Promise<Api> | null = null
 
-export async function windowsApi(): Promise<Api> {
-  if (api) return api
+/** Loaded once, also when several ask at the same moment: the types below may only be named once. */
+export const windowsApi = (): Promise<Api> => (api ??= load())
+
+async function load(): Promise<Api> {
   const { default: koffi } = await import('koffi')
   const user32 = koffi.load('user32.dll')
   const POINT = koffi.struct('POINT', { x: 'int32_t', y: 'int32_t' })
@@ -35,7 +37,7 @@ export async function windowsApi(): Promise<Api> {
   const LEFT_ALT = 0xa4
   const RIGHT_ALT = 0xa5
   const down = (key: number): boolean => (GetAsyncKeyState(key) as number) < 0
-  api = {
+  return {
     mouseDown: () => [0x01, 0x02, 0x04].some(down),
     aimKeysDown: () => down(LEFT_ALT) && down(CTRL) && !down(RIGHT_ALT),
     monitorAt: (x, y) => String(MonitorFromPoint({ x, y }, NEAREST)),
@@ -48,5 +50,4 @@ export async function windowsApi(): Promise<Api> {
       return r.right > 0 && r.bottom > 0 ? { x: origin.x, y: origin.y, w: r.right, h: r.bottom } : null
     }
   }
-  return api
 }

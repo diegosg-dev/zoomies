@@ -1,0 +1,102 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import type { WebContents } from 'electron'
+import { livePictureArgs, type ScreenTarget } from '../../shared/capture/screenArgs'
+import type { LivePicture } from '../../shared/ipc'
+
+const FIRST_PICTURE_MS = 3000
+const LOOK_EVERY_MS = 1000
+/** A window that does not keep up gets fewer pictures, never a growing queue of old ones. */
+const MOST_WAITING = 3
+
+interface Deps {
+  ffmpeg(): string
+  /** throws when the source cannot be filmed right now */
+  target(): Promise<ScreenTarget>
+  /** false: a filmed window was minimized or closed */
+  visible(target: ScreenTarget): boolean
+  to: WebContents
+}
+
+/**
+ * The screen as it is right now, for one of PunchIn's windows. Electron's own
+ * way copies every picture through the processor and reached 24 pictures per
+ * second during a recording; here the graphics chip captures and shrinks them.
+ * They are only shown, never written anywhere.
+ */
+export class LivePictures {
+  private proc: ChildProcess | null = null
+  private timers: NodeJS.Timeout[] = []
+  private stopped = false
+  private waiting = 0
+
+  constructor(private readonly deps: Deps) {
+    void this.run()
+  }
+
+  /** the window has taken a picture */
+  seen(): void {
+    this.waiting = Math.max(0, this.waiting - 1)
+  }
+
+  stop(): void {
+    this.stopped = true
+    this.timers.forEach(clearInterval)
+    this.proc?.kill()
+    this.proc = null
+  }
+
+  private send(p: LivePicture): void {
+    const { to } = this.deps
+    if (!this.stopped && !to.isDestroyed()) to.send('pictures:next', p)
+  }
+
+  /** nothing more comes */
+  private finish(why: 'gone' | 'unavailable'): void {
+    this.send(why)
+    this.stop()
+  }
+
+  private async run(): Promise<void> {
+    let target: ScreenTarget
+    try {
+      target = await this.deps.target()
+    } catch {
+      return this.finish('gone')
+    }
+    const how = livePictureArgs(target)
+    if (!how) return this.finish('unavailable')
+    if (this.stopped) return
+    const { width, height, args } = how
+    const proc = (this.proc = spawn(this.deps.ffmpeg(), args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }))
+    const data = Buffer.allocUnsafeSlow((width * height * 3) / 2)
+    let filled = 0
+    let any = false
+    let log = ''
+    proc.stderr.on('data', (d: Buffer) => (log = (log + d.toString()).slice(-1000)))
+    proc.stdout.on('data', (d: Buffer) => {
+      for (let at = 0; at < d.length; ) {
+        const n = Math.min(data.length - filled, d.length - at)
+        d.copy(data, filled, at, at + n)
+        filled += n
+        at += n
+        if (filled < data.length) break
+        filled = 0
+        any = true
+        if (this.waiting >= MOST_WAITING) continue
+        this.waiting++
+        this.send({ width, height, data })
+      }
+    })
+    const over = (): void => {
+      if (this.stopped) return
+      if (!any) console.error('live picture:', log.trim())
+      this.finish(any ? 'gone' : 'unavailable')
+    }
+    proc.once('error', over)
+    proc.once('exit', over)
+    this.timers = [
+      setTimeout(() => !any && over(), FIRST_PICTURE_MS),
+      setInterval(() => !this.deps.visible(target) && this.finish('gone'), LOOK_EVERY_MS)
+    ]
+  }
+}

@@ -6,7 +6,8 @@ import { findRecoverableRecordings, RecorderSession, recoverRecording } from '..
 import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
 import { captionsDownloadBytes, makeCaptions } from './captions'
-import { capturable, createCaptureBackend, displayOf, placeOf, sourcePicture } from './capture/backend'
+import { capturable, createCaptureBackend, displayOf, placeOf, resolveTarget, sourcePicture } from './capture/backend'
+import { LivePictures } from './capture/livePictures'
 import { captureEncoder } from './capture/screenRecorder'
 import { windowsApi } from './capture/windowsApi'
 import { EngineClient } from './engineClient'
@@ -89,6 +90,13 @@ const liveView = new LiveView(page, {
   onAutoZoom: (on) => recording.setAutoZoom(on),
   onSpeed: (speed) => recording.setSpeed(speed)
 })
+/** running pictures, by the window that shows them */
+const pictures = new Map<Electron.WebContents, LivePictures>()
+const stopPictures = (of: Electron.WebContents): void => {
+  pictures.get(of)?.stop()
+  pictures.delete(of)
+}
+let filmed: RecordingRequest['source'] | null = null
 const aim = new Aim(page, (a) => recording.aimed(a))
 engine.onLevel = (value) => hud.level(value)
 const recording = new RecordingController({
@@ -96,8 +104,9 @@ const recording = new RecordingController({
   hud,
   countdown: new Countdown(page),
   live: {
-    async open(filmed, request, state) {
-      const other = screen.getAllDisplays().find((d) => d.id !== filmed.id)
+    async open(display, request, state) {
+      filmed = request.source
+      const other = screen.getAllDisplays().find((d) => d.id !== display.id)
       if (other && settings.get().liveView) await liveView.open(other, () => capturable(request.source.id), state)
     },
     update: (s) => liveView.update(s),
@@ -201,6 +210,24 @@ app.whenReady().then(() => {
   }
 
   ipcMain.handle('sources:list', () => backend.listSources())
+  ipcMain.on('pictures:watch', (e, id: unknown) => {
+    const { sender } = e
+    stopPictures(sender)
+    const source = liveView.owns(sender) ? filmed
+      : sender === win?.webContents && typeof id === 'string' ? { id, kind: id.startsWith('screen:') ? 'screen' as const : 'window' as const } : null
+    if (!source) return
+    let area: ((hwnd: string) => unknown) | null = null
+    if (process.platform === 'win32') void windowsApi().then((api) => (area = api.windowArea))
+    pictures.set(sender, new LivePictures({
+      ffmpeg: resolveFfmpegPath,
+      target: async () => (await resolveTarget(source)).target,
+      visible: ({ hwnd }) => !hwnd || !area || area(hwnd) !== null,
+      to: sender
+    }))
+    sender.once('destroyed', () => stopPictures(sender))
+  })
+  ipcMain.on('pictures:seen', (e) => pictures.get(e.sender)?.seen())
+  ipcMain.on('pictures:stop', (e) => stopPictures(e.sender))
   ipcMain.handle('sources:picture', (_e, id: string) => sourcePicture(id))
   ipcMain.handle('record:start', (_e, request: RecordingRequest) => void recording.start(request))
   ipcMain.handle('record:stop', (_e, viaButton: boolean) => void recording.stop(viaButton && returnedAt ? returnedAt : undefined))
@@ -351,4 +378,7 @@ app.on('before-quit', (e) => {
     .finally(() => app.quit())
 })
 
-app.on('will-quit', () => globalShortcut.unregisterAll())
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll()
+  for (const p of pictures.values()) p.stop()
+})
