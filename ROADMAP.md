@@ -16,8 +16,7 @@ branch needs, see 1.3.
 
 ## 1. One app
 
-- [x] **1.1 Name, logo, installer** on the redesign (0.9.0, 2026-12-24). The `punchin` data
-  folder and the `app: 'punchin'` marker stay, or existing recordings disappear.
+- [x] **1.1 Name, logo, installer** on the redesign (0.9.0, 2026-12-24).
 - [ ] **1.2 The window for OBS**: built (0.10.0, 2026-12-24), with this version's own camera
   and look; `npm run check:stream` passes. *Done when* Diego has seen it in OBS
   (TRY-ON-WINDOWS.md, part 0). Until then, go on with 1.3.

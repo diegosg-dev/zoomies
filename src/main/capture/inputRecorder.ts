@@ -13,6 +13,9 @@ const MOVE_INTERVAL_MS = 8
 const TYPING_INTERVAL_MS = 250
 const FLUSH_MS = 500
 
+/** The recording and the window for OBS can listen at the same time; the hook runs while anybody does. */
+let listeners = 0
+
 /**
  * Hears mouse activity of the whole desktop, and the fact that something was
  * typed. PRIVACY: the keyboard callback takes no argument, so which key was
@@ -86,10 +89,13 @@ export async function watchInput(
   uIOhook.on('mouseup', onUp)
   uIOhook.on('wheel', onWheel)
   uIOhook.on('keydown', onKey)
-  uIOhook.start()
+  if (listeners++ === 0) uIOhook.start()
 
+  let over = false
   return () => {
-    uIOhook.stop()
+    if (over) return
+    over = true
+    if (--listeners === 0) uIOhook.stop()
     uIOhook.off('mousemove', onMove)
     uIOhook.off('mousedown', onDown)
     uIOhook.off('mouseup', onUp)

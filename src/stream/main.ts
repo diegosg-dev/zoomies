@@ -1,15 +1,17 @@
 import type { StreamMessage, StreamWindowApi } from '../shared/ipc'
-import { defaultProjectFile, type ScreenSize } from '../shared/recording/types'
+import { defaultProjectFile, type Rect, type SceneView, type ScreenSize, type ZoomSpeed } from '../shared/recording/types'
 import { browserKit } from '../shared/render/browserKit'
 import { drawScene, type Picture } from '../shared/render/scene'
 import { uiScaleFor } from '../shared/render/scenePlan'
 import { defaultRenderStyle, styleFromProject } from '../shared/render/style'
 import { STREAM_DELAY_SEC, StreamDirector, type StreamPicture } from '../shared/stream/director'
+import { LiveFace } from '../shared/stream/face'
+import { LiveCamera } from './camera'
+import { DelayedVideo } from './delayed'
 
 /**
  * The window OBS captures. It draws the same scene as the editor and the
- * export, STREAM_DELAY_SEC behind reality. The delay is held as compressed
- * video and only unpacked just before it is shown, so it costs next to no memory.
+ * export, STREAM_DELAY_SEC behind reality.
  */
 declare global {
   interface Window {
@@ -22,19 +24,15 @@ const canvas = document.querySelector<HTMLCanvasElement>('#view')!
 const ctx = canvas.getContext('2d', { alpha: false })!
 const kit = browserKit()
 const style = { ...defaultRenderStyle(), ...styleFromProject(defaultProjectFile()) }
-/** Unpack this far ahead of showing. */
-const DECODE_AHEAD_SEC = 0.2
 
 let director: StreamDirector | null = null
 let blur = true
 let screen: ScreenSize = { width: 1, height: 1 }
-let decoder: VideoDecoder | null = null
-let config: VideoDecoderConfig | null = null
-let needKey = true
-let waiting: { t: number; key: boolean; data: Uint8Array }[] = []
-let decoded: VideoFrame[] = []
-let frame: VideoFrame | null = null
-let frames = 0
+const video = new DelayedVideo()
+let camera: LiveCamera | null = null
+let face: LiveFace | null = null
+/** chosen before the camera was there */
+let early: { view: SceneView; t: number } | null = null
 /** main process's clock minus ours; messages can only be late, so the largest seen is the truest */
 let clockOffset = -Infinity
 let ticks = 0
@@ -49,17 +47,16 @@ const picture = (f: VideoFrame, key: string): Picture => ({
   texture: () => ({ width: f.displayWidth, height: f.displayHeight, key, send: (take) => take(f) })
 })
 
-const openDecoder = (): void => {
-  if (decoder && decoder.state !== 'closed') decoder.close()
-  needKey = true
-  decoder = new VideoDecoder({
-    output: (f) => decoded.push(f),
-    error: () => {
-      decoder = null // reopened at the next complete picture, at most 2 s away
-      needKey = true
-    }
-  })
-  if (config) decoder.configure(config)
+const clock = (): number => performance.now() / 1000 + clockOffset
+const out = (): ScreenSize => ({ width: canvas.width, height: canvas.height })
+const uiScale = (): number => uiScaleFor(canvas, { width: canvas.width, height: 1080 }, false)
+
+/** Only a part of the picture: without the camera the stream goes on. */
+const openCamera = async (id: string, speed: ZoomSpeed): Promise<void> => {
+  const cam = await LiveCamera.open(id, clock)
+  face = new LiveFace({ out: out(), screen, webcam: cam.size, paddingPx: style.paddingPx, uiScale: uiScale(), circle: style.webcamCircle, speed })
+  if (early) face.show(early.view, early.t)
+  camera = cam
 }
 
 const onMessage = (m: StreamMessage): void => {
@@ -70,62 +67,62 @@ const onMessage = (m: StreamMessage): void => {
     canvas.height = m.picture.height
     screen = m.screen
     blur = m.look.motion.blur !== 0
+    const { webcam } = m.look
+    if (webcam !== null) void openCamera(webcam, m.look.motion.speed ?? 'normal').catch((e: unknown) => {
+      console.error('camera:', e)
+      api.noCamera()
+    })
     director = new StreamDirector(m.screen, { auto: m.look.autoZoom, speed: m.look.motion.speed ?? 'normal' })
   } else if (m.type === 'input') {
     director?.push([m.event])
+  } else if (m.type === 'view') {
+    if (face) face.show(m.view, m.t)
+    else early = m
   } else if (m.packet.kind === 'config') {
-    config = {
+    video.configure({
       codec: m.packet.codec,
       description: m.packet.description,
       optimizeForLatency: true,
       colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false }
-    }
-    openDecoder()
+    })
   } else {
-    waiting.push({ t: m.t, key: m.packet.key, data: m.packet.data })
+    video.add({ t: m.t, key: m.packet.key, data: m.packet.data })
   }
 }
 
 const tick = (): void => {
   requestAnimationFrame(tick)
   if (!director) return
-  const t = performance.now() / 1000 + clockOffset - STREAM_DELAY_SEC
-
-  while (waiting[0] && waiting[0].t <= t + DECODE_AHEAD_SEC) {
-    const p = waiting.shift()!
-    if (needKey && !p.key) continue
-    if (!decoder) openDecoder()
-    needKey = false
-    decoder!.decode(new EncodedVideoChunk({ type: p.key ? 'key' : 'delta', timestamp: Math.round(p.t * 1e6), data: p.data }))
-  }
-  while (decoded[0] && decoded[0].timestamp <= t * 1e6) {
-    frame?.close()
-    frame = decoded.shift()!
-    frames++
-  }
+  const t = clock() - STREAM_DELAY_SEC
+  const frame = video.at(t)
+  const taken = camera?.at(t) ?? null
   ticks++
   const now = director.step(t)
   const last = before ?? now
   before = now
+  const place = face?.step(t, now.view, screen.width / now.view.w, now.cursor) ?? null
   if (!frame) return
   const glowing = now.cursor.clicks.some((c) => t - c.t < style.clickEffectSec)
   const round = (p: StreamPicture): string => [p.view.x, p.view.y, p.view.w, p.cursor.x, p.cursor.y].map((n) => n.toFixed(1)).join() + p.cursor.visible
-  const look = `${frames} ${round(last)} ${round(now)}`
+  const at = (r: Rect): string => [r.x, r.y, r.w, r.h].map((n) => n.toFixed(4)).join()
+  const beside = taken && place ? `${camera!.video.count} ${at(place.rect)} ${place.layout ? at(place.layout.webcam) : ''}` : ''
+  const look = `${video.count} ${round(last)} ${round(now)} ${beside}`
   if (!glowing && look === shown) return
   shown = look
   drawScene(ctx, kit, {
-    out: { width: canvas.width, height: canvas.height },
+    out: out(),
     screen,
     view: now.view,
     motion: blur ? { from: last.view, to: now.view } : null,
     trail: blur && last.cursor.visible && now.cursor.visible ? { from: last.cursor, to: now.cursor } : null,
     style,
-    uiScale: uiScaleFor(canvas, { width: canvas.width, height: 1080 }, false),
+    uiScale: uiScale(),
     t,
-    picture: picture(frame, String(frames)),
+    picture: picture(frame, String(video.count)),
+    layout: taken && place ? place.layout : null,
     cursor: now.cursor,
     caption: null,
-    webcam: null
+    webcam: taken && place ? { picture: picture(taken, `face ${camera!.video.count}`), rect: place.rect } : null
   })
 }
 

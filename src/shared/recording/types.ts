@@ -12,7 +12,7 @@ export interface Rect {
 
 export interface RecordingManifest {
   version: 1
-  app: 'punchin'
+  app: 'zoomies'
   createdAt: string
   durationSec: number
   /** 'recording' = capture in progress or crashed (recoverable); 'complete' = finished cleanly */

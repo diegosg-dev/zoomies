@@ -92,16 +92,16 @@ export const defaultWebcamBubbleOptions = (
 const SMOOTH_SHARE = 0.8
 
 /** Bubble rect (content fractions) for a corner at a given size. */
-function cornerRect(corner: Corner, w: number, h: number, margin: number): Rect {
+export function cornerRect(corner: Corner, w: number, h: number, margin: number): Rect {
   const x = corner === 'tl' || corner === 'bl' ? margin : 1 - margin - w
   const y = corner === 'tl' || corner === 'tr' ? margin : 1 - margin - h
   return { x, y, w, h }
 }
 
-const cornerCenter = (r: Rect): { x: number; y: number } => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 })
+export const cornerCenter = (r: Rect): { x: number; y: number } => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 })
 
 /** Bubble size (content fractions) preserving the webcam's pixel aspect. */
-function bubbleSize(widthFrac: number, opts: WebcamBubbleOptions): { w: number; h: number } {
+export function bubbleSize(widthFrac: number, opts: Pick<WebcamBubbleOptions, 'contentAspect' | 'webcamAspect'>): { w: number; h: number } {
   const w = widthFrac
   // hPx/wPx = 1/webcamAspect and hFrac = hPx/contentHeight, wFrac = wPx/contentWidth
   const h = (w * opts.contentAspect) / opts.webcamAspect

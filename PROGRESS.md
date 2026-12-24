@@ -1,14 +1,14 @@
-# PunchIn — progress log
+# Zoomies — progress log
 
-Nightly job file: `/home/dev/.local/share/nightly/PUNCHIN.md` (with `COMMON.md`).
+Nightly job file: kept on the server (with `COMMON.md`).
 Repo: this folder. Remote added 2026-12-23 at Diego's explicit request
 ("init a repo push to main", overriding the local-only rule for this push):
-`origin` = https://github.com/diegosg-dev/punchin (PRIVATE). All history was
+`origin` = https://github.com/diegosg-dev/zoomies (PRIVATE). All history was
 rewritten to the account noreply email (234304475+diegosg-dev@users.noreply.github.com)
 because GitHub blocked the push under email-privacy restrictions; commit hashes
 changed accordingly. Repo-local `user.email` is set to the noreply address so
 future commits (including nightly runs) push cleanly. Nightly runs still commit
-locally only per PUNCHIN.md — they do NOT auto-push unless the job file changes.
+locally only per the job file — they do NOT auto-push unless the job file changes.
 
 ## Run 1 — 2026-12-23 (first run)
 
@@ -96,8 +96,8 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
 ## Run 1 (continued) — milestone 4
 
 - Windows portable zip built ON THIS LINUX MACHINE with electron-builder 26
-  (`npm run dist:win`): `dist/PunchIn-0.1.0-win.zip` (153 MB, gitignored).
-  Verified structurally: `PunchIn.exe` is a PE32+ x86-64 Windows GUI binary and
+  (`npm run dist:win`): `dist/Zoomies-0.1.0-win.zip` (153 MB, gitignored).
+  Verified structurally: `Zoomies.exe` is a PE32+ x86-64 Windows GUI binary and
   `resources/app.asar` contains exactly the built app (out/main, out/preload,
   out/renderer). No wine was needed (electron-builder 26 edits exe resources in
   pure JS); the Windows Electron binary downloaded fine from GitHub.
@@ -136,7 +136,7 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
 
 - User directive: keep iterating for hours while he sleeps; subagents allowed
   (max 2 at a time), "Neon" for advice. Setup: added a second scheduled task
-  "PunchIn overnight iteration (Mistral)" every 2 h (bound to this thread, fresh
+  "Zoomies overnight iteration (Mistral)" every 2 h (bound to this thread, fresh
   session) alongside the daily 23:00 run; spawned 2 children (M9 vertical
   planner implementation on mistral-large-4-0; Neon = Antigravity gemini-4-neon
   design/reliability review for M5/M6 — Neon exists as an Antigravity model).
@@ -197,8 +197,8 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
 
 ## Release v0.2.0 — 2026-12-23 (user request: "cut a release so i can install it")
 
-- GitHub release published: https://github.com/diegosg-dev/punchin/releases/tag/v0.2.0
-  (tag v0.2.0, asset `PunchIn-0.2.0-win.zip`, 146 MB, verified ZIP_OK, asar contains
+- GitHub release published: https://github.com/diegosg-dev/zoomies/releases/tag/v0.2.0
+  (tag v0.2.0, asset `Zoomies-0.2.0-win.zip`, 146 MB, verified ZIP_OK, asar contains
   version 0.2.0 + demo-mode code). Repo is PRIVATE (flip to public on Diego's word).
 - Windows build runs in clearly labeled DEMO mode (sources "DEMO — generated, not your
   actual screen", UI banner + DEMO tag) because real capture is not implemented —
@@ -207,7 +207,7 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
   ENOENT` — wine not installed, and installing it is a system change not authorized).
   build config reverted to zip-only; a true .exe installer is deferred until a
   wine-equipped build machine exists.
-- Export on the user's Windows machine needs FFmpeg on PATH (or PUNCHIN_FFMPEG) —
+- Export on the user's Windows machine needs FFmpeg on PATH (or ZOOMIES_FFMPEG) —
   stated in the release notes. Installer is unsigned (SmartScreen warning) — also noted.
 - 77/77 tests pass (new: windows demo backend test), typecheck/build clean.
 
@@ -233,7 +233,7 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
   `renderFrame`; full-res export output unchanged), audio tracks
   scheduled on the WebAudio clock with the shared cut map
   (`segmentsToSchedule`), master clock with drift correction. New
-  `punchin-media://` privileged scheme in main serves recording files to
+  `zoomies-media://` privileged scheme in main serves recording files to
   the renderer (CORS-enabled, confined to the recordings root) so media
   plays and canvas readback stays untainted. New IPC `recording:load` /
   `project:save`; all renderer-supplied paths are now validated against
@@ -293,7 +293,7 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
   loud not-configured stub. **No model was downloaded** (job rules: only when
   the user asks); the whisper JSON parsing is unit-tested against representative
   samples but NOT verified against a real binary. Main picks per recording:
-  speech script > `PUNCHIN_WHISPER_CLI`/`PUNCHIN_WHISPER_MODEL` env > stub.
+  speech script > `ZOOMIES_WHISPER_CLI`/`ZOOMIES_WHISPER_MODEL` env > stub.
   New IPC `captions:transcribe`.
 - **Export + preview wired**: export burns captions per frame (original
   timeline, so cuts never desync them) and writes `export.srt` next to the MP4
@@ -462,7 +462,7 @@ videos.
   5 frames/s for 720p with webcam, 3 for 1080x1920 (before: about 1 at 1080p).
   Real computers should be much faster; not measured.
 
-- `dist/PunchIn-0.3.0-win.zip` built; its Windows modules are found inside the
+- `dist/Zoomies-0.3.0-win.zip` built; its Windows modules are found inside the
   package (checked without running them).
 
 **Not checked:** anything on Windows, and captions with real speech. No speech
@@ -510,7 +510,7 @@ Diego's laptop (Windows 11, i7-1355U, Intel Iris Xe, 16 GB, 125 % scaling).
 - The app driven by scripted clicks: start screen, settings, editing, all panels,
   vertical, scripted captions, export, cancel. Playback at 60 fps; a 14 s video
   took 11-18 s to export at 1080p60, wide or vertical.
-- `dist/win-unpacked/PunchIn.exe`: starts, loads the window and mouse modules and
+- `dist/win-unpacked/Zoomies.exe`: starts, loads the window and mouse modules and
   exports with the FFmpeg inside the package.
 
 **Not checked:** any real recording on Windows (screen, microphone, camera,
@@ -564,7 +564,7 @@ With a camera, the renderer alone on one same recording (57 s) was only 1.2x fas
 thread. A camera changes 30 times per second, so little can be left out there.
 
 **Tried and not used**
-- A second hidden PunchIn process for half of the video: no gain in the real app.
+- A second hidden Zoomies process for half of the video: no gain in the real app.
 - Keeping pictures on the chip (`enable-skia-graphite` with
   `MediaFoundationD3DVideoProcessing`): half the processor load, 12 % less time.
   Experimental in Chromium and it would also draw the whole interface. Worth
@@ -617,7 +617,7 @@ times. The test used only the software encoder, so it did not notice.
 **Recordings made with 0.5.0 or 0.5.1 stay out of step;** the right times are not in the file.
 
 **Also found and repaired, older than 0.5.0**
-- Still screen at the start: PunchIn believed the recording began up to 1.9 s later than it did.
+- Still screen at the start: Zoomies believed the recording began up to 1.9 s later than it did.
 - Still screen at the end: FFmpeg did not hear "stop", was ended by force after 8 s, and
   the last changes were lost. Every picture is now on disk at once (NUT file instead of
   Matroska) and stopping takes about 1 s.
@@ -759,7 +759,7 @@ zoom arrived in the project. All four shortcuts were free.
 **Not checked:** a person's hand on mouse and wheel, aiming over a whole screen or on the second one, how the
 calmer camera feels to Diego. Programs that use Ctrl+Alt themselves (Blender, Photoshop) do not get
 mouse actions with it while a recording runs.
-**Not now:** live streaming. OBS cannot see the live view, because PunchIn hides its windows from
+**Not now:** live streaming. OBS cannot see the live view, because Zoomies hides its windows from
 every recording; it would need a clean output window made for that.
 
 ## Live pictures that are live — 2026-12-24 (Diego: "the preview is the laggiest I have ever seen") — version 0.8.1
@@ -786,10 +786,8 @@ pixels back is what costs.) From the screen to the live view it takes about 0.18
 
 ## Zoomies — 2026-12-24 (Diego: "rename and make it a proper app that's downloadable and shareable") — version 0.9.0
 
-- New branch `zoomies` from `redesign-0.4`. **PunchIn is Zoomies** in every window, text,
-  file name and setting. Kept on purpose: the `%APPDATA%\punchin` folder when it has
-  recordings, and `app: 'punchin'` inside them. New videos go to `Videos\Zoomies`, unless
-  `Videos\PunchIn` exists or another folder was chosen (`beforeRename.ts`, 2 tests).
+- New branch `zoomies` from `redesign-0.4`. **The app is called Zoomies** in every window,
+  text, file name and setting. New videos go to `Videos\Zoomies`, unless another folder was chosen.
 - **Logo:** a Z drawn in one go, ending in the record dot. Of four drafts the one that is
   still readable at 16 pixels. `npm run icon` makes a real ICO with nine sizes.
 - **Installer** `Zoomies-Setup-0.9.0.exe`, 156 MB (the zip is 197 MB): for this user only, no

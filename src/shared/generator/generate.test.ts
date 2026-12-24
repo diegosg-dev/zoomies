@@ -46,7 +46,7 @@ describe('generateTestRecording (integration, real ffmpeg)', () => {
     expect(cam.width).toBe(320)
 
     const meta = await readRecordingMeta(dir)
-    expect(meta.manifest).toMatchObject({ version: 1, app: 'punchin' })
+    expect(meta.manifest).toMatchObject({ version: 1, app: 'zoomies' })
 
     const path = planRecording(meta)
     for (let t = 0; t <= manifest.durationSec; t += 1 / 30) {

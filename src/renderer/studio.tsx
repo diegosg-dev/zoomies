@@ -3,7 +3,8 @@ import type { CaptureSource } from '../shared/capture/capture'
 import { loudness } from '../shared/audio/loudness'
 import { clock } from '../shared/edit/timeAxis'
 import { LivePictureView } from '../shared/render/livePicture'
-import { AIM_KEYS, COUNTDOWNS, ZOOM_SHORTCUT } from '../shared/ipc'
+import { AIM_KEYS, COUNTDOWNS, VIEW_KEYS, ZOOM_SHORTCUT } from '../shared/ipc'
+import { VIEWS, type SceneView } from '../shared/recording/types'
 import { STREAM_DELAY_SEC } from '../shared/stream/director'
 import {
   api, chooseDevice, chooseSource, micId, mics, recorder, recordingSince, refreshSources, remember, settings, source, sources,
@@ -304,7 +305,7 @@ export function Studio() {
         )}
         <CountdownPicker />
         {api.platform === 'win32' && (
-          <button type="button" class="dock-item stream-button" disabled={!now} title="Opens a clean window with the zooms, for OBS to stream" onClick={() => void startStream()}>
+          <button type="button" class="dock-item stream-button" disabled={!now} title="Opens a clean window with the zooms and your camera, for OBS to stream" onClick={() => void startStream()}>
             <Icon name="stream" size={18} />
             <span class="dock-text">Go live</span>
           </button>
@@ -320,9 +321,11 @@ export function Studio() {
   )
 }
 
+const LIVE_VIEWS: Record<SceneView, string> = { face: 'Face', side: 'Both', screen: 'Screen' }
+
 /** Shown while the window for OBS is open. */
 export function StreamingNow() {
-  const { phase, sameScreen, fps } = stream.value
+  const { phase, sameScreen, fps, view, noCamera } = stream.value
   return (
     <section class="studio streaming-now">
       <h2><i data-on={phase === 'on'} />{phase === 'on' ? 'Ready for OBS' : 'Opening the window for OBS…'}</h2>
@@ -338,11 +341,33 @@ export function StreamingNow() {
       {sameScreen && (
         <p class="streaming-note"><Icon name="alert" />The window is on the screen you are showing. Keep other windows in front of it, or viewers see the picture inside the picture.</p>
       )}
-      <button type="button" class="record" disabled={phase !== 'on'} onClick={() => void api.stopStream()}>
-        <i class="square" /> Close window
-      </button>
+      {noCamera && (
+        <p class="streaming-note"><Icon name="alert" />Your camera could not be opened, so your face is not in the picture. If another program uses it, close that and go live again.</p>
+      )}
+      {view !== undefined && (
+        <div class="live-views" role="group" aria-label="What viewers see">
+          {VIEWS.map((v) => (
+            <button
+              key={v} type="button" class="dock-item" aria-pressed={v === (view ?? 'screen')} disabled={phase !== 'on'}
+              onClick={() => { if (v !== view) void api.streamView(v) }}
+            >
+              <Icon name={v} size={18} />{LIVE_VIEWS[v]}
+            </button>
+          ))}
+        </div>
+      )}
+      <div class="live-actions">
+        <button type="button" class="record" disabled={phase !== 'on'} onClick={() => void startRecording()}>
+          <i /> Record
+        </button>
+        <button type="button" class="button close-stream" disabled={phase !== 'on'} onClick={() => void api.stopStream()}>Close window</button>
+      </div>
+      <p>Going live saves nothing. Press <b>Record</b> too, and you can edit it afterwards, with every zoom and view you chose live.</p>
+      {view !== undefined && (
+        <p class="hint">More of your face <Keys keys={VIEW_KEYS.face} /> More of the screen <Keys keys={VIEW_KEYS.screen} /></p>
+      )}
       <p class="hint">
-        Hold <Keys keys={AIM_KEYS} /> over what you show and use the mouse: wheel, drag or click. Viewers do not see that. {fps ? <span class="tabular">{fps} pictures per second</span> : null}
+        Hold <Keys keys={AIM_KEYS} /> over what you show, then wheel, drag or click {fps ? <span class="tabular">{fps} pictures per second</span> : null}
       </p>
     </section>
   )

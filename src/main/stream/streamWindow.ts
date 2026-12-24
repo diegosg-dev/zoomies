@@ -1,10 +1,11 @@
 import { BrowserWindow, ipcMain, screen, type Display, type IpcMainEvent } from 'electron'
 import { join } from 'node:path'
 import type { CaptureSource } from '../../shared/capture/capture'
-import type { AimAction, LiveState, StreamLook, StreamMessage, StreamStatus, ZoomKey } from '../../shared/ipc'
-import type { LiveInput } from '../../shared/planner/liveCamera'
+import type { AimAction, LiveState, StreamLook, StreamMessage, StreamStatus, ViewKey, ZoomKey } from '../../shared/ipc'
+import type { HeldZoom, LiveInput } from '../../shared/planner/liveCamera'
 import { ZoomSteering } from '../../shared/planner/steering'
-import type { ScreenSize } from '../../shared/recording/types'
+import { nextView } from '../../shared/edit/views'
+import type { SceneView, ScreenSize } from '../../shared/recording/types'
 import type { StreamInput } from '../../shared/stream/director'
 import { displayOf, resolveTarget } from '../capture/backend'
 import { watchInput } from '../capture/inputRecorder'
@@ -23,6 +24,11 @@ interface Deps {
   ffmpeg(): string
   /** the keys that zoom */
   onZoomKey(cb: ((key: ZoomKey) => void) | null): void
+  /** the keys that change between face and screen, with a webcam */
+  onViewKey(cb: ((key: ViewKey) => void) | null): void
+  /** every zoom by hand and every chosen view, for a recording that runs along */
+  onZoom(zoom: HeldZoom | null): void
+  onView(view: SceneView | null): void
   /** the see-through window for aiming, there while Ctrl and Alt are held */
   aim: { open(source: CaptureSource, s: LiveState): Promise<void>; update(s: LiveState): void; input(e: LiveInput): void; close(): void }
   onStatus(s: StreamStatus): void
@@ -44,11 +50,21 @@ export class StreamWindow {
   private video: ScreenVideo | null = null
   private release: Array<() => void> = []
   private steering: ZoomSteering | null = null
+  private tellView: ((view: SceneView) => void) | null = null
+  /** what it shows, while it is open */
+  source: CaptureSource | null = null
   status: StreamStatus = { phase: 'off' }
 
   constructor(private readonly deps: Deps) {
     ipcMain.on('stream:fps', (e, fps: number) => {
       if (this.owns(e) && this.status.phase === 'on') this.set({ ...this.status, fps: Number(fps) || 0 })
+    })
+    ipcMain.on('stream:no-camera', (e) => {
+      if (!this.owns(e) || !this.active) return
+      const { view: _, ...rest } = this.status
+      this.tellView = null
+      this.deps.onViewKey(null)
+      this.set({ ...rest, noCamera: true })
     })
     ipcMain.on('stream:failed', (e, message: string) => {
       if (this.owns(e)) void this.stop(String(message))
@@ -64,6 +80,28 @@ export class StreamWindow {
     this.steering?.aimed(a)
   }
 
+  /** In at the pointer, or out again. */
+  toggleZoom(): void {
+    this.steering?.toggle()
+  }
+
+  /** What was chosen by hand; null when the window is closed. */
+  get shown(): { zoom: HeldZoom | null; view: SceneView | null } | null {
+    return this.active ? { zoom: this.steering?.held ?? null, view: this.status.view ?? null } : null
+  }
+
+  /** A press on one of the three views; the chosen one again = nothing chosen. */
+  pressView(view: SceneView): void {
+    this.setView(this.status.view === view ? null : view)
+  }
+
+  private setView(view: SceneView | null): void {
+    if (!this.tellView || this.status.view === view) return
+    this.tellView(view ?? 'screen')
+    this.set({ ...this.status, view })
+    this.deps.onView(view)
+  }
+
   private owns(e: IpcMainEvent): boolean {
     return this.win !== null && !this.win.isDestroyed() && e.sender === this.win.webContents
   }
@@ -75,7 +113,8 @@ export class StreamWindow {
 
   async start(source: CaptureSource, look: StreamLook): Promise<void> {
     if (this.active) throw new Error('The window for OBS is already open.')
-    this.set({ phase: 'starting' })
+    this.source = source
+    this.set({ phase: 'starting', ...(look.webcam === null ? {} : { view: null }) })
     try {
       await this.open(source, look)
     } catch (e) {
@@ -155,6 +194,7 @@ export class StreamWindow {
       if (!zoom && !steering.camera.zoomed(clockNow())) return
       steering.hold(zoom)
       tell({ t: clockNow(), type: 'hold', zoom })
+      this.deps.onZoom(zoom)
       this.deps.aim.update(liveState())
     })
     steering.camera.auto = look.autoZoom
@@ -190,6 +230,11 @@ export class StreamWindow {
     }
     this.deps.onZoomKey((key) => steering.key(key))
     this.release.push(() => this.deps.onZoomKey(null))
+    if (this.status.view !== undefined) {
+      this.tellView = (view) => send({ type: 'view', now: clockNow(), t: clockNow(), view })
+      this.deps.onViewKey((key) => this.setView(nextView(this.status.view ?? null, key)))
+      this.release.push(() => this.deps.onViewKey(null))
+    }
     // only a help: the stream does not fail with it
     await this.deps.aim.open(source, liveState()).catch((e) => console.error('aiming:', e))
     this.release.push(() => this.deps.aim.close())
@@ -212,7 +257,7 @@ export class StreamWindow {
       here()
     }
     this.video = video
-    this.set({ phase: 'on', sameScreen: source.kind === 'screen' && display.id === shown })
+    this.set({ ...this.status, phase: 'on', sameScreen: source.kind === 'screen' && display.id === shown })
   }
 
   async stop(error?: string): Promise<void> {
@@ -220,6 +265,8 @@ export class StreamWindow {
     this.win = null
     this.video = null
     this.steering = null
+    this.tellView = null
+    this.source = null
     this.release = []
     for (const r of release) r()
     if (win && !win.isDestroyed()) win.destroy()

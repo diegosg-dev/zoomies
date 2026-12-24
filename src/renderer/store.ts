@@ -161,7 +161,7 @@ export async function startStream(): Promise<void> {
   const from = source.value
   if (!from || stream.value.phase !== 'off') return
   const { thumbnail: _t, icon: _i, ...plain } = from
-  await api.startStream(plain).catch(failed('The window for OBS did not open.'))
+  await api.startStream(plain, recorder.value.webcam ? (webcamId.value ?? 'default') : null).catch(failed('The window for OBS did not open.'))
 }
 
 function onStream(s: StreamStatus): void {

@@ -7,7 +7,7 @@ import { appOutputSize, PORTRAIT, planScene, sceneAt } from './scenePlan'
 const screen = { width: 1920, height: 1080, scaleFactor: 1 }
 const meta: RecordingMeta = {
   manifest: {
-    version: 1, app: 'punchin', createdAt: '2026-01-01T00:00:00Z', durationSec: 10, status: 'complete', screen,
+    version: 1, app: 'zoomies', createdAt: '2026-01-01T00:00:00Z', durationSec: 10, status: 'complete', screen,
     files: { video: 'video.mp4', micAudio: null, systemAudio: null, webcam: 'webcam.mp4', events: 'events.json' }
   },
   events: { version: 1, clock: 'seconds-since-record-start', events: [{ t: 0, type: 'move', x: 900, y: 500 }] },

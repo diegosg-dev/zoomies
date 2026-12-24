@@ -131,7 +131,7 @@ export interface LiveState {
 export const ZOOM_KEYS = { toggle: 'Ctrl+Alt+Z', closer: 'Ctrl+Alt+Up', wider: 'Ctrl+Alt+Down', stay: 'Ctrl+Alt+X' } as const
 export type ZoomKey = keyof typeof ZOOM_KEYS
 export const ZOOM_SHORTCUT = ZOOM_KEYS.toggle
-/** While recording with a webcam: one step towards the face, or towards the screen. */
+/** While recording or live with a webcam: one step towards the face, or towards the screen. */
 export const VIEW_KEYS = { face: 'Ctrl+Alt+Left', screen: 'Ctrl+Alt+Right' } as const
 export type ViewKey = keyof typeof VIEW_KEYS
 /** held: the mouse directs the zoom */
@@ -151,6 +151,10 @@ export interface StreamStatus {
   fps?: number
   /** the window is on the screen it shows, so it has to stay behind other windows */
   sameScreen?: boolean
+  /** only with a camera: the view that was chosen; null = none yet, which shows the screen */
+  view?: SceneView | null
+  /** the camera is switched on, but could not be opened */
+  noCamera?: boolean
   /** why it stopped, when it was not the user */
   error?: string
 }
@@ -158,6 +162,8 @@ export interface StreamStatus {
 export interface StreamLook {
   autoZoom: boolean
   motion: MotionSettings
+  /** device id, or 'default'; null = no camera */
+  webcam: string | null
 }
 
 /** To the window for OBS. `now` is the sender's clock, to line the two clocks up. */
@@ -165,12 +171,16 @@ export type StreamMessage =
   | { type: 'init'; now: number; screen: ScreenSize; picture: ScreenSize; look: StreamLook }
   | { type: 'packet'; now: number; t: number; packet: FlvPacket }
   | { type: 'input'; now: number; event: StreamInput }
+  /** who fills the picture from moment t on */
+  | { type: 'view'; now: number; t: number; view: SceneView }
 
 /** API of the window for OBS. */
 export interface StreamWindowApi {
   onMessage(cb: (m: StreamMessage) => void): void
   ready(): void
   fps(value: number): void
+  /** it goes on without */
+  noCamera(): void
   failed(message: string): void
 }
 
@@ -189,9 +199,11 @@ export interface ZoomiesApi {
   stopRecording(viaButton: boolean): Promise<void>
   onRecorder(cb: (action: UiAction) => void): void
 
-  /** open the window for OBS */
-  startStream(source: CaptureSource): Promise<void>
+  /** open the window for OBS; `webcam`: device id or 'default', null = without */
+  startStream(source: CaptureSource, webcam: string | null): Promise<void>
   stopStream(): Promise<void>
+  /** who fills the picture from now on; the chosen one again = nothing chosen */
+  streamView(view: SceneView): Promise<void>
   streamStatus(): Promise<StreamStatus>
   onStream(cb: (s: StreamStatus) => void): void
 

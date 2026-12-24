@@ -248,7 +248,7 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
   const busy = busyFrom(changes, probe.width * probe.height).filter((r) => r.start < durationSec)
   const manifest: RecordingManifest = {
     version: 1,
-    app: 'punchin',
+    app: 'zoomies',
     createdAt: info.createdAt,
     durationSec,
     status: 'complete',

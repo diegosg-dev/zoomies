@@ -326,7 +326,7 @@ const main = async (): Promise<void> => {
     }
     for (const [name, when] of keep)
       spawnSync(ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', '-i', file, '-fps_mode', 'passthrough', '-vf', `select=eq(n\\,${shownAt(when)})`, '-frames:v', '1', join(out, `${name}.png`)])
-    await ui(`document.querySelector('.streaming-now .record').click()`)
+    await ui(`document.querySelector('.close-stream').click()`)
     check('closing it leads back to the start screen', (await until(`!!document.querySelector('.stream-button')`)) && find('Zoomies Live') === 0n)
     await wait(500)
     await ui(`document.querySelector('.stream-button').click()`)

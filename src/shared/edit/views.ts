@@ -1,4 +1,4 @@
-import type { ProjectFile, SceneView, TimeRange, ViewRange } from '../recording/types'
+import { VIEWS, type ProjectFile, type SceneView, type TimeRange, type ViewRange } from '../recording/types'
 
 /** Shorter than this, a view would be gone before the change to it is over. */
 export const MIN_VIEW_SEC = 1
@@ -32,4 +32,10 @@ export function setView(project: ProjectFile, range: TimeRange, view: SceneView 
   const { start, end } = range
   const views = project.views ?? []
   return { ...project, views: view ? addView(views, { start, end, view }) : clearViews(views, { start, end }) }
+}
+
+/** One step along face, both, screen; the same view at the end. Without a choice so far it goes straight to the end. */
+export function nextView(now: SceneView | null, towards: 'face' | 'screen'): SceneView {
+  if (!now) return towards
+  return VIEWS[VIEWS.indexOf(now) + (towards === 'face' ? -1 : 1)] ?? now
 }

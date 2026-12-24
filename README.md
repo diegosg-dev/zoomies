@@ -26,7 +26,7 @@ warn about an unknown publisher, because the app is not signed yet: "More info",
 `Zoomies-0.11.0-win.zip` is the same app without installing.
 
 It contains FFmpeg (GPL-3.0) and other free software: [LICENSES.md](LICENSES.md) says
-where to get their source code. Formerly called PunchIn.
+where to get their source code.
 
 ## Working on it
 

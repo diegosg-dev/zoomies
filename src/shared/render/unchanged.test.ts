@@ -8,7 +8,7 @@ import { looksSame } from './unchanged'
 const picture = { width: 1920, height: 1080, draw: () => undefined }
 const meta = (over: Partial<RecordingMeta['project']> = {}): RecordingMeta => ({
   manifest: {
-    version: 1, app: 'punchin', createdAt: '2026-01-01T00:00:00Z', durationSec: 20, status: 'complete',
+    version: 1, app: 'zoomies', createdAt: '2026-01-01T00:00:00Z', durationSec: 20, status: 'complete',
     screen: { width: 1920, height: 1080, scaleFactor: 1 },
     files: { video: 'video.mp4', micAudio: null, systemAudio: null, webcam: null, events: 'events.json' }
   },

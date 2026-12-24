@@ -145,7 +145,7 @@ function createRecorder(deps: BackendDeps): Recorder {
       const size = { width: target.area.w, height: target.area.h }
       await writeRecordingMeta(dir, {
         manifest: {
-          version: 1, app: 'punchin', createdAt, durationSec: 0, status: 'recording',
+          version: 1, app: 'zoomies', createdAt, durationSec: 0, status: 'recording',
           screen: { ...size, scaleFactor },
           files: { video: RECORDING_FILES.video, micAudio: null, systemAudio: null, webcam: null, events: RECORDING_FILES.events }
         },

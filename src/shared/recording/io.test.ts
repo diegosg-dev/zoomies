@@ -14,7 +14,7 @@ afterEach(async () => {
 
 const manifest = (durationSec = 10): RecordingManifest => ({
   version: 1,
-  app: 'punchin',
+  app: 'zoomies',
   createdAt: new Date().toISOString(),
   durationSec,
   screen: { width: 1920, height: 1080, scaleFactor: 1 },

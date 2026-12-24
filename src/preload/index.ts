@@ -21,6 +21,7 @@ const api: ZoomiesApi = {
 
   startStream: call('stream:start'),
   stopStream: call('stream:stop'),
+  streamView: call('stream:view'),
   streamStatus: call('stream:status'),
   onStream: on('stream:status'),
 

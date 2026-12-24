@@ -15,7 +15,7 @@ const face = solid(220, 30, 30, 160, 90)
 const views: ViewRange[] = [{ start: 0, end: 5, view: 'face' }, { start: 10, end: 15, view: 'side' }, { start: 15, end: 20, view: 'face' }]
 const meta = (project: Partial<ProjectFile> = {}, screen = { width: 1920, height: 1080 }): RecordingMeta => ({
   manifest: {
-    version: 1, app: 'punchin', createdAt: '2026-01-01T00:00:00Z', durationSec: 30, status: 'complete', screen: { ...screen, scaleFactor: 1 },
+    version: 1, app: 'zoomies', createdAt: '2026-01-01T00:00:00Z', durationSec: 30, status: 'complete', screen: { ...screen, scaleFactor: 1 },
     files: { video: 'video.mp4', micAudio: null, systemAudio: null, webcam: 'webcam.mp4', events: 'events.json' }
   },
   events: { version: 1, clock: 'seconds-since-record-start', events: [] },

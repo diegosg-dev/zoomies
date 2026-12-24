@@ -98,7 +98,7 @@ export function createFakeRecorder(defaultSeed = 7): Recorder {
       const screen = screenOf(s)
       const manifest: RecordingManifest = {
         version: 1,
-        app: 'punchin',
+        app: 'zoomies',
         createdAt: new Date().toISOString(),
         durationSec: 0,
         status: 'recording',

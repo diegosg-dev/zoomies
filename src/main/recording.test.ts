@@ -7,7 +7,7 @@ import { RecordingController, type ControllerDeps, type RecordingRequest } from 
 
 const request: RecordingRequest = { source: { id: 'screen:1', kind: 'screen', name: 'Screen' }, mic: true, systemAudio: false, webcam: false }
 
-function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boolean } = {}) {
+function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boolean; leader?: ControllerDeps['leader'] } = {}) {
   const calls: string[] = []
   const reports: UiAction[] = []
   const marks: object[] = []
@@ -43,6 +43,7 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
     }, update: (s) => void (live = s), input: () => undefined, close: () => void (live = null) },
     onZoomKey: (cb) => (zoomKey = cb),
     onViewKey: (cb) => (viewKey = cb),
+    ...(over.leader ? { leader: over.leader } : {}),
     displayOf: () => ({}) as Display,
     countdownSec: () => over.countdown ?? 3,
     onEscape: (cb) => (escape = cb),
@@ -55,7 +56,7 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
     const now = Date.now()
     vi.spyOn(Date, 'now').mockImplementation(() => now + ms)
   }
-  return { c, later, calls, reports, marks, session, hud, hudState: () => hudState!, escape: () => escape?.(), zoomKey: (key: ZoomKey = 'toggle') => zoomKey?.(key), viewKey: (key: ViewKey) => viewKey?.(key), viewKeys: () => viewKey !== null, live: () => live, types: () => reports.map((r) => r.type) }
+  return { c, later, calls, reports, marks, session, hud, hudState: () => hudState!, escape: () => escape?.(), zoomKey: (key: ZoomKey = 'toggle') => zoomKey?.(key), viewKey: (key: ViewKey) => viewKey?.(key), viewKeys: () => viewKey !== null, zoomKeys: () => zoomKey !== null, live: () => live, types: () => reports.map((r) => r.type) }
 }
 
 afterEach(() => void vi.restoreAllMocks())
@@ -291,5 +292,47 @@ describe('RecordingController', () => {
     await vi.waitFor(() => expect(t.c.active && t.c.running).toBe(true))
     t.viewKey('screen')
     expect(t.marks.at(-1)).toEqual({ views: [{ atMs: expect.any(Number), view: 'screen' }] })
+  })
+
+  describe('while the window for OBS is open', () => {
+    type Led = NonNullable<ReturnType<NonNullable<ControllerDeps['leader']>>>
+
+    it('begins with what is shown live, and leaves the keys to that window', async () => {
+      const zoom = { x: 0.3, y: 0.4, still: true, zoom: 2 }
+      const t = setup({ countdown: 0, leader: () => ({ zoom, view: 'face' }) })
+      await t.c.start({ ...request, webcam: true })
+      expect(t.zoomKeys() || t.viewKeys()).toBe(false)
+      const from = t.hudState().startedAtMs
+      expect(t.marks).toEqual([
+        { autoViews: true },
+        { zooms: [{ fromMs: from, x: 0.3, y: 0.4, scale: 2, still: true }] },
+        { views: [{ atMs: from, view: 'face' }] }
+      ])
+      expect(t.hudState()).toMatchObject({ zoomed: true, view: 'face' })
+    })
+
+    it('goes on zooming by itself after a zoom by hand, as the stream does', async () => {
+      const t = setup({ countdown: 0, leader: () => ({ zoom: null, view: null }) })
+      await t.c.start(request)
+      expect(t.marks).toEqual([])
+      t.c.holdZoom({ x: 0.3, y: 0.4, still: false, zoom: 2 })
+      t.c.holdZoom(null)
+      expect(t.live()!.autoZoom).toBe(true)
+      expect(t.marks.at(-1)).not.toHaveProperty('autoUntilMs')
+    })
+
+    it('takes the keys when that window is closed, and only while recording', async () => {
+      let led: Led | null = { zoom: null, view: null }
+      const t = setup({ countdown: 0, leader: () => led })
+      await t.c.start({ ...request, webcam: true })
+      led = null
+      t.c.leaderGone()
+      expect(t.zoomKeys() && t.viewKeys()).toBe(true)
+      t.viewKey('face')
+      expect(t.hudState().view).toBe('face')
+      await t.c.stop()
+      t.c.leaderGone()
+      expect(t.zoomKeys() || t.viewKeys()).toBe(false)
+    })
   })
 })

@@ -2,6 +2,7 @@ import type { Display } from 'electron'
 import type { CaptureMarks, CaptureSettings, MarkedZoom } from '../shared/capture/capture'
 import type { AimAction, HudAction, HudState, LiveState, ViewKey, ZoomKey } from '../shared/ipc'
 import type { HeldZoom, LiveInput } from '../shared/planner/liveCamera'
+import { nextView } from '../shared/edit/views'
 import { ZoomSteering } from '../shared/planner/steering'
 import { VIEWS, type MotionSettings, type SceneView, type ZoomSpeed } from '../shared/recording/types'
 import type { RecorderSession } from '../shared/recorder/session'
@@ -21,6 +22,11 @@ export interface ControllerDeps {
   onViewKey?(cb: ((key: ViewKey) => void) | null): void
   /** the see-through window for aiming, there while Ctrl and Alt are held */
   aim?: { open(r: RecordingRequest, s: LiveState): Promise<void>; update(s: LiveState): void; input(e: LiveInput): void; close(): void }
+  /**
+   * What the window for OBS shows right now, null when it is closed. While it is open it leads:
+   * keys and mouse steer it, and it passes on every zoom and view, so that both show the same.
+   */
+  leader?(): { zoom: HeldZoom | null; view: SceneView | null } | null
   displayOf(settings: RecordingRequest): Display
   countdownSec(): number
   /** Escape gives up while the numbers are showing */
@@ -81,7 +87,8 @@ export class RecordingController {
     this.zooms = []
     this.views = []
     this.autoZoom = request.autoZoom !== false
-    this.autoWanted = false
+    // live, automatic zooms go on after a zoom by hand; the recording shows what the viewers saw
+    this.autoWanted = this.deps.leader?.() != null
     this.motion = request.motion ?? {}
     this.changedAt = -Infinity
     this.steering = new ZoomSteering((zoom) => this.holdZoom(zoom))
@@ -130,9 +137,7 @@ export class RecordingController {
       if (!this.autoZoom || motion) void this.note({ ...(this.autoZoom ? {} : { autoZoom: false }), ...(motion ? { motion } : {}) })
       if (request.webcam && request.autoViews !== false) void this.note({ autoViews: true })
       this.tell()
-      deps.onZoomKey?.((key) => this.steering.key(key))
-      if (request.webcam) deps.onViewKey?.((key) => this.stepView(key))
-      void deps.aim?.open(request, this.liveState()).catch((e) => console.error('aiming:', e))
+      if (!deps.leader?.()) this.takeControls(request)
       deps.report({ type: 'started', dir })
       await deps.hud.open(display, this.state).catch((e) => console.error('recorder bar:', e))
     } catch (e) {
@@ -144,6 +149,23 @@ export class RecordingController {
       this.cancel = null
       this.busy = false
     }
+    // whatever was already chosen live counts from the first picture
+    const led = deps.leader?.()
+    if (!led || !this.state) return
+    const from = this.state.startedAtMs
+    if (led.zoom) this.holdZoom(led.zoom, from)
+    if (led.view) this.setView(led.view, from)
+  }
+
+  /** The window for OBS was closed: from now on keys and mouse steer the recording. */
+  leaderGone(): void {
+    if (this.state && this.request && !this.state.finishing) this.takeControls(this.request)
+  }
+
+  private takeControls(request: RecordingRequest): void {
+    this.deps.onZoomKey?.((key) => this.steering.key(key))
+    if (request.webcam) this.deps.onViewKey?.((key) => this.stepView(key))
+    void this.deps.aim?.open(request, this.liveState()).catch((e) => console.error('aiming:', e))
   }
 
   act(action: HudAction): void {
@@ -164,9 +186,8 @@ export class RecordingController {
   }
 
   /** Zoom in on a place until told otherwise; null = back to the whole picture. */
-  holdZoom(zoom: HeldZoom | null): void {
+  holdZoom(zoom: HeldZoom | null, now = Date.now()): void {
     if (!this.state || this.busy) return
-    const now = Date.now()
     const { held, camera } = this.steering
     if (!zoom && !camera.zoomed(now / 1000)) return
     const open = this.zooms.at(-1)
@@ -189,19 +210,15 @@ export class RecordingController {
   }
 
   /** Who fills the picture from now on: the face, both, or the screen; null = Zoomies decides. */
-  setView(view: SceneView | null): void {
+  setView(view: SceneView | null, now = Date.now()): void {
     if (!this.state || this.busy || this.state.view === undefined || this.state.view === view) return
-    this.views.push({ atMs: Date.now(), view })
+    this.views.push({ atMs: now, view })
     this.show({ ...this.state, view })
     void this.note({ views: this.views.map((v) => ({ ...v })) })
   }
 
-  /** One step along face, both, screen. Without a choice so far it goes straight to the end. */
   private stepView(towards: ViewKey): void {
-    const now = this.state?.view
-    if (!now) return this.setView(towards)
-    const next = VIEWS[VIEWS.indexOf(now) + (towards === 'face' ? -1 : 1)]
-    if (next) this.setView(next)
+    this.setView(nextView(this.state?.view ?? null, towards))
   }
 
   /** In at the pointer, or out again. */

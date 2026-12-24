@@ -6,7 +6,7 @@ import { busyMoments, plannedViews, recordedViews } from './viewPlanner'
 
 const meta = (durationSec: number, events: RecordedEvent[], project: Partial<ProjectFile> = {}, manifest: Partial<RecordingManifest> = {}): RecordingMeta => ({
   manifest: {
-    version: 1, app: 'punchin', createdAt: '2026-01-01T00:00:00Z', durationSec, status: 'complete', screen: { width: 1920, height: 1080, scaleFactor: 1 },
+    version: 1, app: 'zoomies', createdAt: '2026-01-01T00:00:00Z', durationSec, status: 'complete', screen: { width: 1920, height: 1080, scaleFactor: 1 },
     files: { video: 'video.mp4', micAudio: null, systemAudio: null, webcam: 'webcam.mp4', events: 'events.json' }, ...manifest
   },
   events: { version: 1, clock: 'seconds-since-record-start', events },

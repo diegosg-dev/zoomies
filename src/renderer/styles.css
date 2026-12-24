@@ -182,6 +182,11 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .streaming-now ol { display: grid; gap: 10px; max-width: 560px; margin: 0; padding: 18px 22px 18px 40px; background: var(--raised); border-radius: 16px; }
 .streaming-now .streaming-note { display: flex; align-items: flex-start; gap: 10px; text-align: left; }
 .streaming-note .icon { margin-top: 2px; color: var(--accent); }
+.streaming-now .hint { max-width: none; margin-top: 0; white-space: nowrap; }
+.live-views { display: flex; gap: 4px; padding: 4px; background: var(--raised); border-radius: 14px; }
+.live-views .dock-item { height: 40px; border-radius: 10px; }
+.live-views .dock-item[aria-pressed='true'] { background: var(--control); }
+.live-actions { display: flex; align-items: center; gap: 14px; }
 
 /* ---------- home: recordings ---------- */
 .library { max-width: 1320px; margin: 44px auto 0; }

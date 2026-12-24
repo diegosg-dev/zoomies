@@ -4,6 +4,7 @@ import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
 import { VIEW_KEYS, ZOOM_KEYS, type CaptionProgress, type ExportOptions, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
 import type { LiveInput } from '../shared/planner/liveCamera'
+import { VIEWS, type SceneView } from '../shared/recording/types'
 import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
 import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
@@ -104,7 +105,12 @@ const backend = createCaptureBackend({
   isOwnWindow: (name) => OWN_WINDOWS.includes(name),
   onEnded: () => void recording.stop()
 })
-const hud = new Hud(page, (action) => recording.act(action))
+const hud = new Hud(page, (action) => {
+  // while live, zooms and views are the stream's, and the recording hears of them from there
+  if (stream.active && action === 'zoom') stream.toggleZoom()
+  else if (stream.active && views.includes(action)) stream.pressView(action as SceneView)
+  else recording.act(action)
+})
 const liveView = new LiveView(page, {
   onHold: (zoom) => recording.holdZoom(zoom),
   onZoomBy: (steps, at) => recording.zoomBy(steps, at, true),
@@ -121,6 +127,7 @@ const stopPictures = (of: Electron.WebContents): void => {
 }
 let filmed: RecordingRequest['source'] | null = null
 const aim = new Aim(page, (a) => (stream.active ? stream.aimed(a) : recording.aimed(a)))
+const views: readonly string[] = VIEWS
 const aiming = {
   async open(source: CaptureSource, state: LiveState): Promise<void> {
     if (process.platform === 'win32') await aim.open(await placeOf(source), await windowsApi(), state)
@@ -138,6 +145,7 @@ const everywhere = <K extends string>(keys: Record<K, string>) => (cb: ((key: K)
   }
 }
 const onZoomKey = everywhere<ZoomKey>(ZOOM_KEYS)
+const onViewKey = everywhere<ViewKey>(VIEW_KEYS)
 const effort = new Effort({
   stayAwake() {
     const id = powerSaveBlocker.start('prevent-display-sleep') // a dark screen cannot be filmed
@@ -150,10 +158,14 @@ const stream = new StreamWindow({
   load: (w) => page(w, 'stream'),
   ffmpeg: resolveFfmpegPath,
   onZoomKey,
+  onViewKey,
+  onZoom: (zoom) => recording.holdZoom(zoom),
+  onView: (view) => recording.setView(view),
   aim: aiming,
   onStatus: (s) => {
     adjustEffort()
-    // recording and export are not possible while live, and their hidden window takes memory
+    if (s.phase === 'off') recording.leaderGone()
+    // no export is possible while live, and the hidden window for it takes memory; a recording opens it again
     if (s.phase === 'on') engine.rest()
     else if (s.phase === 'off' && win) engine.warmUp() // not while Zoomies is closing
     if (win && !win.isDestroyed()) win.webContents.send('stream:status', s)
@@ -168,15 +180,22 @@ const recording = new RecordingController({
     async open(display, request, state) {
       filmed = request.source
       const other = screen.getAllDisplays().find((d) => d.id !== display.id)
-      if (other && settings.get().liveView) await liveView.open(other, () => capturable(request.source.id), state)
+      if (other && settings.get().liveView && !stream.active) await liveView.open(other, () => capturable(request.source.id), state)
     },
     update: (s) => liveView.update(s),
     input: (e) => liveView.input(e),
     close: () => liveView.close()
   },
-  aim: { ...aiming, open: (request, state) => aiming.open(request.source, state) },
-  onZoomKey,
-  onViewKey: everywhere<ViewKey>(VIEW_KEYS),
+  // While live, these belong to the window for OBS
+  aim: {
+    open: async (request, state) => { if (!stream.active) await aiming.open(request.source, state) },
+    update: (s) => { if (!stream.active) aim.update(s) },
+    input: (e) => { if (!stream.active) aim.input(e) },
+    close: () => { if (!stream.active) aim.close() }
+  },
+  onZoomKey: (cb) => { if (!stream.active) onZoomKey(cb) },
+  onViewKey: (cb) => { if (!stream.active) onViewKey(cb) },
+  leader: () => stream.shown,
   displayOf: (r) => displayOf(r.source),
   countdownSec: () => settings.get().countdown,
   onEscape: (cb) => {
@@ -185,6 +204,7 @@ const recording = new RecordingController({
   },
   report: (action) => {
     adjustEffort()
+    if (stream.active && (action.type === 'stopped' || action.type === 'fail')) engine.rest()
     win?.webContents.send('record:event', action)
   },
   stepAside: () => {
@@ -282,22 +302,25 @@ app.whenReady().then(() => {
   ipcMain.on('pictures:seen', (e) => pictures.get(e.sender)?.seen())
   ipcMain.on('pictures:stop', (e) => stopPictures(e.sender))
   ipcMain.handle('sources:picture', (_e, id: string) => sourcePicture(id))
-  /** a recording, an export and the window for OBS would slow each other down */
+  /** an export would take the power the stream needs */
   const notWhileStreaming = (): void => {
     if (stream.active) throw new Error('Close the window for OBS first.')
   }
   ipcMain.handle('record:start', (_e, request: RecordingRequest) => {
-    notWhileStreaming()
-    void recording.start(request)
+    // while live, what is shown is what is recorded
+    void recording.start(stream.source ? { ...request, source: stream.source } : request)
   })
-  ipcMain.handle('stream:start', async (_e, source: CaptureSource) => {
+  ipcMain.handle('stream:start', async (_e, source: CaptureSource, webcam: unknown) => {
     if (process.platform !== 'win32') throw new Error('This needs Windows.')
     if (recording.active) throw new Error('Finish the recording first.')
     if (exporting) throw new Error('Wait for the export to finish first.')
     const { autoZoom, motion } = settings.get()
-    await stream.start(source, { autoZoom, motion })
+    await stream.start(source, { autoZoom, motion, webcam: typeof webcam === 'string' ? webcam : null })
   })
   ipcMain.handle('stream:stop', () => stream.stop())
+  ipcMain.handle('stream:view', (_e, view: unknown) => {
+    if (views.includes(String(view))) stream.pressView(view as SceneView)
+  })
   ipcMain.handle('stream:status', () => stream.status)
   ipcMain.handle('record:stop', (_e, viaButton: boolean) => void recording.stop(viaButton && returnedAt ? returnedAt : undefined))
 

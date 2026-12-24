@@ -22,7 +22,7 @@ const check = (what, ok, detail = '') => {
   if (!ok) failed = true
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`)
 }
-const recordings = join(process.env.APPDATA, 'punchin', 'recordings')
+const recordings = join(process.env.APPDATA, 'zoomies', 'recordings')
 const listing = () => existsSync(recordings) ? readdirSync(recordings, { recursive: true }).map((f) => { const s = statSync(join(recordings, f)); return s.isFile() ? `${f} ${s.size} ${s.mtimeMs}` : f }).sort().join('\n') : ''
 const registered = () => spawnSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', '/s', '/f', 'Zoomies', '/d'], { encoding: 'utf8' }).stdout.includes('DisplayName')
 

@@ -56,7 +56,7 @@ export async function generateTestRecording(opts: GenerateOptions): Promise<Gene
   const events: EventsFile = { version: 1, clock: 'seconds-since-record-start', events: scene.events }
   const manifest: RecordingManifest = {
     version: 1,
-    app: 'punchin',
+    app: 'zoomies',
     createdAt: new Date().toISOString(),
     durationSec,
     status: 'complete',
