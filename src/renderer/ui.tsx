@@ -40,6 +40,9 @@ const ICONS = {
   timer: '<path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/>',
   image: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 8v8M8 12h8"/>',
   stream: '<circle cx="12" cy="12" r="2"/><path d="M16.200 7.800a6 6 0 0 1 0 8.400M7.800 16.200a6 6 0 0 1 0-8.400M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"/>',
+  face: '<rect width="20" height="16" x="2" y="4" rx="2.5"/><circle cx="12" cy="10.5" r="2.5"/><path d="M7 20c.4-3.4 2.3-5 5-5s4.6 1.6 5 5"/>',
+  side: '<rect width="11" height="12" x="1.5" y="6" rx="2"/><rect width="7" height="12" x="15.5" y="6" rx="2"/><circle cx="19" cy="11" r="1"/>',
+  screen: '<rect width="20" height="16" x="2" y="4" rx="2.5"/><rect fill="currentColor" width="6" height="4.5" x="13" y="12.5" rx="1"/>',
   mirror: '<path d="M12 3v18M8 7l-5 10h5zM16 7l5 10h-5z"/>'
 } as const
 export type IconName = keyof typeof ICONS

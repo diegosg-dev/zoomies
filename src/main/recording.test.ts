@@ -1,6 +1,6 @@
 import type { Display } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { HudState, LiveState, ZoomKey } from '../shared/ipc'
+import type { HudState, LiveState, ViewKey, ZoomKey } from '../shared/ipc'
 import { recordedSec } from '../shared/recorder/hudTime'
 import type { UiAction } from '../shared/recorder/uiState'
 import { RecordingController, type ControllerDeps, type RecordingRequest } from './recording'
@@ -13,6 +13,7 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
   const marks: object[] = []
   let escape: (() => void) | null = null
   let zoomKey: ((key: ZoomKey) => void) | null = null
+  let viewKey: ((key: ViewKey) => void) | null = null
   let live: LiveState | null = null
   let hudState: HudState | null = null
   const hud: ControllerDeps['hud'] = {
@@ -41,6 +42,7 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
       live = s
     }, update: (s) => void (live = s), input: () => undefined, close: () => void (live = null) },
     onZoomKey: (cb) => (zoomKey = cb),
+    onViewKey: (cb) => (viewKey = cb),
     displayOf: () => ({}) as Display,
     countdownSec: () => over.countdown ?? 3,
     onEscape: (cb) => (escape = cb),
@@ -53,7 +55,7 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
     const now = Date.now()
     vi.spyOn(Date, 'now').mockImplementation(() => now + ms)
   }
-  return { c, later, calls, reports, marks, session, hud, hudState: () => hudState!, escape: () => escape?.(), zoomKey: (key: ZoomKey = 'toggle') => zoomKey?.(key), live: () => live, types: () => reports.map((r) => r.type) }
+  return { c, later, calls, reports, marks, session, hud, hudState: () => hudState!, escape: () => escape?.(), zoomKey: (key: ZoomKey = 'toggle') => zoomKey?.(key), viewKey: (key: ViewKey) => viewKey?.(key), viewKeys: () => viewKey !== null, live: () => live, types: () => reports.map((r) => r.type) }
 }
 
 afterEach(() => void vi.restoreAllMocks())
@@ -242,5 +244,52 @@ describe('RecordingController', () => {
     t.c.act('restart')
     await vi.waitFor(() => expect(t.session.start).toHaveBeenCalledTimes(2))
     expect(t.session.discard).toHaveBeenCalledOnce()
+  })
+
+  it('changes between face and screen with the keys and the bar, and notes when', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start({ ...request, webcam: true })
+    expect(t.marks).toEqual([{ autoViews: true }])
+    expect(t.hudState().view).toBeNull()
+    t.viewKey('face')
+    expect(t.hudState().view).toBe('face')
+    t.viewKey('face') // already there
+    await t.later(5000)
+    t.viewKey('screen')
+    expect(t.hudState().view).toBe('side')
+    await t.later(5000)
+    t.c.act('screen')
+    t.c.act('screen') // the same button again: Zoomies decides
+    expect(t.hudState().view).toBeNull()
+    const { views } = t.marks.at(-1) as { views: Array<{ atMs: number; view: string | null }> }
+    expect(views.map((v) => v.view)).toEqual(['face', 'side', 'screen', null])
+    expect(views[1]!.atMs - views[0]!.atMs).toBeGreaterThanOrEqual(5000)
+    t.c.act('stop')
+    await vi.waitFor(() => expect(t.types().at(-1)).toBe('stopped'))
+    expect(t.viewKeys()).toBe(false)
+  })
+
+  it('has no views to change without a camera, and none by itself when that is switched off', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start(request)
+    expect(t.viewKeys()).toBe(false)
+    t.c.act('face')
+    expect(t.hudState()).not.toHaveProperty('view')
+    expect(t.c.running).toBe(true)
+    const off = setup({ countdown: 0 })
+    await off.c.start({ ...request, webcam: true, autoViews: false })
+    expect(off.marks).toEqual([])
+  })
+
+  it('starting over forgets the views that were chosen', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start({ ...request, webcam: true })
+    t.viewKey('face')
+    t.c.act('restart')
+    await vi.waitFor(() => expect(t.session.start).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(t.hudState().view).toBeNull())
+    await vi.waitFor(() => expect(t.c.active && t.c.running).toBe(true))
+    t.viewKey('screen')
+    expect(t.marks.at(-1)).toEqual({ views: [{ atMs: expect.any(Number), view: 'screen' }] })
   })
 })

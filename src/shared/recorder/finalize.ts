@@ -5,12 +5,15 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { CaptureMarks } from '../capture/capture'
 import { addCut } from '../edit/cuts'
+import { MIN_VIEW_SEC, setView } from '../edit/views'
 import { probeMediaInfo } from '../ffmpeg'
 import { MIN_ZOOM_SEC, yieldToOwnZooms } from '../planner/projectEdits'
 import { defaultPlannerOptions } from '../planner/zoomPlanner'
 import { RECORDING_FILES, readRecordingMeta, writeRecordingMeta, type RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
 import { defaultProjectFile, type ProjectFile, type RecordedEvent, type RecordingManifest, type ScreenSize, type ZoomEdit } from '../recording/types'
+import { busyFrom } from './busy'
+import { cameraInput, cameraPieces } from './cameraPieces'
 
 const execFileAsync = promisify(execFile)
 
@@ -122,11 +125,27 @@ export function applyZooms(project: ProjectFile, marks: CaptureMarks, startedAtM
   }
 }
 
+/** Views chosen while recording become views chosen by hand. One that was only passed on the way to the next is left out. */
+export function applyViews(project: ProjectFile, marks: CaptureMarks, startedAtMs: number, durationSec: number): ProjectFile {
+  const at = (ms: number): number => Math.min(durationSec, Math.max(0, (ms - startedAtMs) / 1000))
+  let out: ProjectFile = marks.autoViews ? { ...project, autoViews: true } : project
+  const steps = marks.views ?? []
+  steps.forEach(({ atMs, view }, i) => {
+    const next = steps[i + 1]
+    const range = { start: at(atMs), end: next ? at(next.atMs) : durationSec }
+    if (view && range.end - range.start >= MIN_VIEW_SEC) out = setView(out, range, view)
+  })
+  return out
+}
+
 /** Clicks and typing before the video begins or during a pause must not move its camera. */
 export function dropHiddenActions(events: RecordedEvent[], project: ProjectFile): RecordedEvent[] {
   const hidden = [...(project.trim ? [{ start: 0, end: project.trim.start }] : []), ...(project.cuts ?? [])]
   return events.filter((e) => e.type === 'move' || !hidden.some((r) => e.t >= r.start && e.t < r.end))
 }
+
+/** a camera that ends sooner than this before the recording was lost on the way */
+const CAMERA_GONE_SEC = 2
 
 const run = (ffmpeg: string, args: string[]): Promise<unknown> =>
   execFileAsync(ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', ...args], { maxBuffer: 16 * 1024 * 1024, windowsHide: true })
@@ -163,13 +182,20 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
   const rawVideo = [CAPTURE_FILES.video, OLD_VIDEO].map((f) => join(dir, f)).find((f) => existsSync(f)) ?? join(dir, CAPTURE_FILES.video)
   const video = join(dir, RECORDING_FILES.video)
   // a capture that died while finalizing may already have been converted
+  let changes = ''
   if (existsSync(rawVideo)) {
     const tmp = join(dir, 'video.tmp.mp4')
+    const list = join(dir, 'changes.tmp.txt')
     try {
-      await run(ffmpeg, ['-i', rawVideo, '-map', '0:v:0', '-c', 'copy', '-movflags', '+faststart', tmp])
+      // the sizes of the pictures come along while the video is copied anyway
+      const copy = ['-map', '0:v:0', '-c', 'copy']
+      await run(ffmpeg, ['-i', rawVideo, ...copy, '-movflags', '+faststart', tmp, ...copy, '-f', 'framecrc', list])
+      changes = await readFile(list, 'utf8').catch(() => '')
+      await rm(list, { force: true })
       await rename(tmp, video)
     } catch {
       await rm(tmp, { force: true })
+      await rm(list, { force: true })
       throw new Error('The screen video of this recording cannot be read.')
     }
   }
@@ -197,14 +223,19 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
   const systemAudio = await audio(info.systemAudio, RECORDING_FILES.systemAudio)
 
   let webcam: string | null = null
-  if (info.webcam && existsSync(join(dir, info.webcam.file))) {
-    const from = join(dir, info.webcam.file)
-    partials.push(from)
-    for (const name of [RECORDING_FILES.webcam, 'webcam.webm']) {
+  let webcamOffsetSec = 0
+  let webcamEndSec = Infinity
+  const camera = info.webcam ? await cameraPieces(dir, info.webcam, (f) => probeMediaInfo(ffmpeg, f).width > 0) : null
+  if (camera) {
+    partials.push(...camera.files)
+    for (const name of camera.pieces.length > 0 ? [RECORDING_FILES.webcam, 'webcam.webm'] : []) {
       try {
-        await run(ffmpeg, ['-i', from, '-map', '0:v:0', '-c', 'copy', join(dir, name)])
-        if (probeMediaInfo(ffmpeg, join(dir, name)).width === 0) throw new Error('empty')
+        await run(ffmpeg, [...(await cameraInput(dir, camera.pieces)), '-map', '0:v:0', '-c', 'copy', join(dir, name)])
+        const made = probeMediaInfo(ffmpeg, join(dir, name))
+        if (made.width === 0) throw new Error('empty')
         webcam = name
+        webcamOffsetSec = (camera.pieces[0]!.startedAtMs - info.startedAtMs) / 1000
+        if (made.durationSec > 0) webcamEndSec = webcamOffsetSec + made.durationSec
         break
       } catch {
         await rm(join(dir, name), { force: true }) // codec does not fit this container
@@ -214,6 +245,7 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
 
   const log = await readFile(join(dir, CAPTURE_FILES.events), 'utf8').catch(() => '')
   const events = eventsOnVideoClock(parseCapturedEvents(log), info.startedAtMs, durationSec)
+  const busy = busyFrom(changes, probe.width * probe.height).filter((r) => r.start < durationSec)
   const manifest: RecordingManifest = {
     version: 1,
     app: 'punchin',
@@ -223,13 +255,16 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
     screen: { width: probe.width, height: probe.height, scaleFactor: info.scaleFactor },
     files: { video: RECORDING_FILES.video, micAudio, systemAudio, webcam, events: RECORDING_FILES.events },
     fps: info.fps,
-    ...(webcam && info.webcam ? { webcamOffsetSec: (info.webcam.startedAtMs - info.startedAtMs) / 1000 } : {}),
-    ...(info.cursorInVideo ? { cursorInVideo: true } : {})
+    ...(webcam ? { webcamOffsetSec } : {}),
+    ...(webcam && webcamEndSec < durationSec - CAMERA_GONE_SEC ? { webcamEndSec } : {}),
+    ...(info.cursorInVideo ? { cursorInVideo: true } : {}),
+    ...(busy.length > 0 ? { busy } : {})
   }
   const project = await readFile(join(dir, RECORDING_FILES.project), 'utf8')
     .then((s) => sanitizeProject(JSON.parse(s)))
     .catch(() => defaultProjectFile())
     .then((p) => applyZooms(applyMarks(p, info, info.startedAtMs, durationSec), info, info.startedAtMs, durationSec, manifest.screen))
+    .then((p) => (webcam ? applyViews(p, info, info.startedAtMs, durationSec) : p))
     .then(sanitizeProject)
   const made: RecordingMeta = {
     manifest,

@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-24)
 
-Work goes on in **this branch, `zoomies`** (0.10.4): the redesign under the new name,
+Work goes on in **this branch, `zoomies`** (0.11.0): the redesign under the new name,
 with a logo, an installer and the window for OBS. Two older lines stay as they were: `redesign-0.4` (0.8.1,
 where this branch comes from) and `main` (0.3.3), which still has one thing this
 branch needs, see 1.3.
@@ -82,6 +82,8 @@ Do 2.3 (captions with real speech) before 3b.2.
   bubble (the only one so far). A key changes between them while recording; the timeline can change
   it later. If nobody chooses: the face while the screen stands still, the screen once something happens.
   *Done when* a 5-minute recording changes at sensible moments by itself, and calmly.
+  **Built in 0.11.0** (2026-12-24), tried with made-up recordings only. Open until Diego has seen a real five
+  minutes: do the changes come at the right moments, and is the camera sharp and smooth at 1080p?
 - [ ] **3b.2 Mistakes cut out by themselves.** A sentence that is started, dropped and said again: only the
   last take stays. At first only obvious repeats. Every cut shows in the timeline and comes back with
   one click, like silences. A pure function, words in, cuts out, on this computer. "Um" comes later.

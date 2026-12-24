@@ -38,6 +38,8 @@ export function looksSame(a: SceneFrame, b: SceneFrame): boolean {
   if (a.glass && b.glass && (a.glass.open !== b.glass.open || apart(a.glass, b.glass))) return false
   if (!a.webcam !== !b.webcam) return false
   if (a.webcam && b.webcam && moved(a.webcam.rect, b.webcam.rect, b.out.width, b.out.height)) return false
+  if (!a.layout !== !b.layout) return false
+  if (a.layout && b.layout && (moved(a.layout.screen, b.layout.screen, 1, 1) || moved(a.layout.webcam, b.layout.webcam, 1, 1))) return false
   const p = a.caption
   const q = b.caption
   if (!p || !q) return !p === !q

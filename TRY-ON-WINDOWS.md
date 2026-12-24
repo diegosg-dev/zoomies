@@ -4,7 +4,7 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Install it with `dist\Zoomies-Setup-0.10.4.exe`, or unpack `Zoomies-0.10.4-win.zip` and
+Install it with `dist\Zoomies-Setup-0.11.0.exe`, or unpack `Zoomies-0.11.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -21,6 +21,19 @@ app is not signed: "More info", "Run anyway".
 4. While live, hold **Ctrl+Alt** (the Alt key at the left) over what you show: **wheel** = closer or
    wider, **drag** = show this area, **click** = zoom in here or back.
    *Expected:* an orange edge and a hint appear for you, not in OBS. Afterwards clicks zoom by themselves again.
+
+## 0b. Face and screen (10 minutes)
+
+1. Switch the camera on, choose the screen and record five minutes the way you want to make videos: talk to the
+   camera, then show something, then talk again. Do not press anything special.
+   *Expected:* the video opens with your face, goes to the screen shortly before you do something there, and comes
+   back when nothing has happened for a while. Tell me if it changes too often, too seldom, too early or too late.
+2. Record another minute and change it yourself: **Ctrl+Alt+Left** = more of your face, **Ctrl+Alt+Right** = more of
+   the screen, or the three buttons in the recorder bar. The lit button pressed again: Zoomies decides.
+3. In the editor, the lane under the zooms shows who fills the picture. Click a part to change it, or press **1**
+   (face), **2** (both), **3** (screen) at the playhead.
+4. Look at your face in full size: sharp, moving smoothly, and your lips fit your voice?
+   The camera is now recorded at 1080p instead of 720p. If your face **stands still** anywhere, tell me.
 
 ## 1. The first recording (5 minutes)
 

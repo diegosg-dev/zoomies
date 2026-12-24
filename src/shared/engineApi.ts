@@ -50,7 +50,10 @@ export interface EngineMethods {
 }
 
 /** Where a piece of data belongs: a running track, or a position in the video being rendered. */
-export type EngineSink = { track: TrackName } | { position: number }
+export type EngineSink =
+  /** `from`: the camera was started again at this wall clock (ms) and goes on in another file */
+  | { track: TrackName; from?: number }
+  | { position: number }
 
 export interface EngineBridge {
   onCall(handler: (method: keyof EngineMethods, arg: unknown) => Promise<unknown>): void

@@ -7,7 +7,8 @@ import { ZOOM_SPEEDS, type ZoomSpeed } from '../shared/recording/types'
 /** Names of the small windows; the main window is called Zoomies. */
 export const OWN_WINDOWS = ['Zoomies', 'Zoomies countdown', 'Zoomies recorder', 'Zoomies live view', 'Zoomies aiming', 'Zoomies Live']
 
-const HUD = { width: 412, height: 76 }
+/** `views`: with a webcam there are three buttons more */
+const HUD = { width: 412, height: 76, views: 126 }
 
 type Load = (win: BrowserWindow, page: 'hud' | 'countdown' | 'liveView' | 'aim') => Promise<void>
 
@@ -91,10 +92,11 @@ export class Hud {
   async open(display: Display, state: HudState): Promise<void> {
     this.close()
     const { x, y, width, height } = display.workArea
+    const size = { width: HUD.width + (state.view === undefined ? 0 : HUD.views), height: HUD.height }
     const win = overlayWindow('Zoomies recorder', {
-      x: Math.round(x + (width - HUD.width) / 2),
-      y: Math.round(y + height - HUD.height - 20),
-      ...HUD
+      x: Math.round(x + (width - size.width) / 2),
+      y: Math.round(y + height - size.height - 20),
+      ...size
     })
     this.win = win
     await this.load(win, 'hud')

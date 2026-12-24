@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { clock } from '../shared/edit/timeAxis'
+import { VIEWS } from '../shared/recording/types'
 import { wallpaperCss, wallpaperOf } from '../shared/render/wallpapers'
 import type { EditorSession } from './editorSession'
 import { Inspector } from './inspector'
@@ -21,6 +22,7 @@ export function removeSelected(s: EditorSession): void {
   const chosen = s.selection.value
   if (chosen?.kind === 'zoom' && s.selectedZoom.value) s.deleteZoom(s.selectedZoom.value)
   if (chosen?.kind === 'range') s.cutOut(chosen.range)
+  if (chosen?.kind === 'view' && s.selectedView.value?.own) s.changeView(s.selectedView.value, null)
 }
 
 function useShortcuts(s: EditorSession): void {
@@ -46,6 +48,7 @@ function useShortcuts(s: EditorSession): void {
       } else if (key === 'home') step(-Infinity)
       else if (key === 'end') step(1e9)
       else if (key === 'z') s.addZoom(s.time.value.moment)
+      else if (s.views.value && (key === '1' || key === '2' || key === '3')) s.chooseView(VIEWS[Number(key) - 1]!)
       else if (key === 'delete' || key === 'backspace') removeSelected(s)
       else if (key === 'escape') s.selection.value = null
       else return

@@ -1,9 +1,9 @@
 import type { Display } from 'electron'
 import type { CaptureMarks, CaptureSettings, MarkedZoom } from '../shared/capture/capture'
-import type { AimAction, HudAction, HudState, LiveState, ZoomKey } from '../shared/ipc'
+import type { AimAction, HudAction, HudState, LiveState, ViewKey, ZoomKey } from '../shared/ipc'
 import type { HeldZoom, LiveInput } from '../shared/planner/liveCamera'
 import { ZoomSteering } from '../shared/planner/steering'
-import type { MotionSettings, ZoomSpeed } from '../shared/recording/types'
+import { VIEWS, type MotionSettings, type SceneView, type ZoomSpeed } from '../shared/recording/types'
 import type { RecorderSession } from '../shared/recorder/session'
 import type { UiAction } from '../shared/recorder/uiState'
 
@@ -17,6 +17,8 @@ export interface ControllerDeps {
   live?: { open(filmed: Display, r: RecordingRequest, s: LiveState): Promise<void>; update(s: LiveState): void; input(e: LiveInput): void; close(): void }
   /** the keys that zoom while recording */
   onZoomKey?(cb: ((key: ZoomKey) => void) | null): void
+  /** the keys that change between face and screen, with a webcam */
+  onViewKey?(cb: ((key: ViewKey) => void) | null): void
   /** the see-through window for aiming, there while Ctrl and Alt are held */
   aim?: { open(r: RecordingRequest, s: LiveState): Promise<void>; update(s: LiveState): void; input(e: LiveInput): void; close(): void }
   displayOf(settings: RecordingRequest): Display
@@ -54,6 +56,7 @@ export class RecordingController {
   /** the user switched automatic zooms on again after zooming by hand, so they stay on */
   private autoWanted = false
   private motion: MotionSettings = {}
+  private views: NonNullable<CaptureMarks['views']> = []
   private steering = new ZoomSteering((zoom) => this.holdZoom(zoom))
   private changedAt = -Infinity
   private cancel: (() => void) | null = null
@@ -76,6 +79,7 @@ export class RecordingController {
     this.busy = true
     this.request = request
     this.zooms = []
+    this.views = []
     this.autoZoom = request.autoZoom !== false
     this.autoWanted = false
     this.motion = request.motion ?? {}
@@ -121,11 +125,13 @@ export class RecordingController {
       const now = Date.now()
       if (seconds > 0) await deps.session.mark({ beginAtMs: now })
       this.pauses = []
-      this.state = { startedAtMs: now, pausedMs: 0, pausedSinceMs: null, mic: request.mic, finishing: false, zoomed: false }
+      this.state = { startedAtMs: now, pausedMs: 0, pausedSinceMs: null, mic: request.mic, finishing: false, zoomed: false, ...(request.webcam ? { view: null } : {}) }
       const motion = Object.keys(this.motion).length > 0 ? this.motion : null
       if (!this.autoZoom || motion) void this.note({ ...(this.autoZoom ? {} : { autoZoom: false }), ...(motion ? { motion } : {}) })
+      if (request.webcam && request.autoViews !== false) void this.note({ autoViews: true })
       this.tell()
       deps.onZoomKey?.((key) => this.steering.key(key))
+      if (request.webcam) deps.onViewKey?.((key) => this.stepView(key))
       void deps.aim?.open(request, this.liveState()).catch((e) => console.error('aiming:', e))
       deps.report({ type: 'started', dir })
       await deps.hud.open(display, this.state).catch((e) => console.error('recorder bar:', e))
@@ -145,7 +151,9 @@ export class RecordingController {
     if (action === 'stop') void this.stop(this.deps.hud.hoveredSince ?? undefined)
     else if (action === 'pause') void this.togglePause()
     else if (action === 'zoom') this.toggleZoom()
-    else void this.throwAway(action === 'restart')
+    else if (action === 'restart' || action === 'discard') void this.throwAway(action === 'restart')
+    // the chosen one again: Zoomies decides from here on
+    else if (VIEWS.includes(action)) this.setView(this.state.view === action ? null : action)
   }
 
   /** What the user does in the filmed area. */
@@ -178,6 +186,22 @@ export class RecordingController {
     this.steering.hold(zoom)
     this.show({ ...this.state, zoomed: zoom !== null })
     void this.note({ zooms: this.zooms.map((z) => ({ ...z })), ...(takesOver ? { autoUntilMs: now } : {}) })
+  }
+
+  /** Who fills the picture from now on: the face, both, or the screen; null = Zoomies decides. */
+  setView(view: SceneView | null): void {
+    if (!this.state || this.busy || this.state.view === undefined || this.state.view === view) return
+    this.views.push({ atMs: Date.now(), view })
+    this.show({ ...this.state, view })
+    void this.note({ views: this.views.map((v) => ({ ...v })) })
+  }
+
+  /** One step along face, both, screen. Without a choice so far it goes straight to the end. */
+  private stepView(towards: ViewKey): void {
+    const now = this.state?.view
+    if (!now) return this.setView(towards)
+    const next = VIEWS[VIEWS.indexOf(now) + (towards === 'face' ? -1 : 1)]
+    if (next) this.setView(next)
   }
 
   /** In at the pointer, or out again. */
@@ -281,6 +305,7 @@ export class RecordingController {
     const { deps, request } = this
     deps.hud.close()
     deps.onZoomKey?.(null)
+    deps.onViewKey?.(null)
     deps.aim?.close()
     try {
       await deps.session.discard()
@@ -301,6 +326,7 @@ export class RecordingController {
     this.deps.live?.close()
     this.deps.aim?.close()
     this.deps.onZoomKey?.(null)
+    this.deps.onViewKey?.(null)
     this.deps.countdown.close()
     this.deps.comeBack()
     this.deps.report(action)

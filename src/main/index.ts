@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, power
 import { join, resolve, sep } from 'node:path'
 import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
-import { ZOOM_KEYS, type CaptionProgress, type ExportOptions, type LiveState, type RecordingMedia, type ZoomKey } from '../shared/ipc'
+import { VIEW_KEYS, ZOOM_KEYS, type CaptionProgress, type ExportOptions, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
 import type { LiveInput } from '../shared/planner/liveCamera'
 import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
 import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
@@ -44,6 +44,7 @@ const recordingsRoot = resolve(process.env.ZOOMIES_RECORDINGS_DIR ?? join(app.ge
 const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'), {
   countdown: 3,
   autoZoom: true,
+  autoViews: true,
   motion: {},
   liveView: true,
   exportsFolder: resolve(process.env.ZOOMIES_EXPORTS_DIR ?? join(app.getPath('videos'), 'Zoomies')),
@@ -128,13 +129,15 @@ const aiming = {
   input: (e: LiveInput) => aim.input(e),
   close: () => aim.close()
 }
-/** The zoom keys work in every program, while something is there to be zoomed. */
-const onZoomKey = (cb: ((key: ZoomKey) => void) | null): void => {
-  for (const [key, shortcut] of Object.entries(ZOOM_KEYS)) {
+/** Keys that work in every program, for as long as there is something for them to do. */
+const everywhere = <K extends string>(keys: Record<K, string>) => (cb: ((key: K) => void) | null): void => {
+  for (const key of Object.keys(keys) as K[]) {
+    const shortcut = keys[key]
     globalShortcut.unregister(shortcut)
-    if (cb && !globalShortcut.register(shortcut, () => cb(key as ZoomKey))) console.error(`${shortcut} is taken by another program`)
+    if (cb && !globalShortcut.register(shortcut, () => cb(key))) console.error(`${shortcut} is taken by another program`)
   }
 }
+const onZoomKey = everywhere<ZoomKey>(ZOOM_KEYS)
 const effort = new Effort({
   stayAwake() {
     const id = powerSaveBlocker.start('prevent-display-sleep') // a dark screen cannot be filmed
@@ -173,6 +176,7 @@ const recording = new RecordingController({
   },
   aim: { ...aiming, open: (request, state) => aiming.open(request.source, state) },
   onZoomKey,
+  onViewKey: everywhere<ViewKey>(VIEW_KEYS),
   displayOf: (r) => displayOf(r.source),
   countdownSec: () => settings.get().countdown,
   onEscape: (cb) => {

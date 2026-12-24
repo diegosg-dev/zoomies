@@ -1,5 +1,6 @@
-import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, NORMAL_STAY_SEC, ZOOM_SPEEDS } from './types'
-import type { BackgroundStyle, CaptionSegment, CaptionsSettings, CaptionWord, MotionSettings, ProjectFile, TimeRange, WebcamStyle, ZoomEdit } from './types'
+import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from './types'
+import { addView } from '../edit/views'
+import type { BackgroundStyle, CaptionSegment, CaptionsSettings, CaptionWord, MotionSettings, ProjectFile, TimeRange, ViewRange, WebcamStyle, ZoomEdit } from './types'
 
 const HEX = /^#?([0-9a-fA-F]{6})$/
 
@@ -113,6 +114,13 @@ const range = (v: unknown): TimeRange | null => {
 const ranges = (v: unknown): TimeRange[] =>
   (Array.isArray(v) ? v.map(range).filter((r): r is TimeRange => r !== null) : []).sort((a, b) => a.start - b.start)
 
+const views = (v: unknown): ViewRange[] =>
+  (Array.isArray(v) ? v : []).reduce<ViewRange[]>((all, one) => {
+    const r = range(one)
+    const view = oneOf((one as Partial<ViewRange> | null)?.view, VIEWS)
+    return r && view ? addView(all, { ...r, view }) : all
+  }, [])
+
 function sanitizeWebcam(v: unknown): WebcamStyle | undefined {
   if (typeof v !== 'object' || v === null) return undefined
   const w = v as Partial<WebcamStyle>
@@ -173,6 +181,8 @@ export function sanitizeProject(input: unknown): ProjectFile {
     ...filled('motion', sanitizeMotion(p.motion)),
     ...(captions ? { captions } : {}),
     ...(webcamBubble ? { webcamBubble } : {}),
+    ...(p.autoViews === true ? { autoViews: true } : {}),
+    ...filled('views', views(p.views)),
     ...(title ? { title } : {}),
     ...(trim ? { trim } : {}),
     ...filled('cuts', ranges(p.cuts)),

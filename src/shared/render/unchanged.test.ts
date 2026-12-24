@@ -58,4 +58,12 @@ describe('looksSame', () => {
     const f = at(meta(), true)(1)
     expect(looksSame(f, { ...f, webcam: { picture, rect: { ...f.webcam!.rect, x: f.webcam!.rect.x - 0.01 } } })).toBe(false)
   })
+
+  it('sees screen and camera change places', () => {
+    const scene = at(meta({ views: [{ start: 0, end: 3, view: 'face' }, { start: 14, end: 20, view: 'side' }] }), true)
+    expect(looksSame(scene(1), scene(1.5))).toBe(true)
+    expect(looksSame(scene(1), scene(4))).toBe(false)
+    expect(looksSame(scene(3), scene(3.02))).toBe(false)
+    expect(looksSame(scene(16), scene(18))).toBe(true)
+  })
 })

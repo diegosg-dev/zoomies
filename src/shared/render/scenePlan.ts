@@ -3,11 +3,13 @@ import { captionStateAt } from '../captions/captions'
 import { glassAt, planGlasses, type GlassPath } from '../planner/magnifier'
 import { effectiveCameraPath, finishedPointer, finishedZooms } from '../planner/projectEdits'
 import { followVertically, portraitRect } from '../planner/verticalPlanner'
+import { plannedViews, type ViewStretch } from '../planner/viewPlanner'
 import { bubbleAt, defaultWebcamBubbleOptions, planWebcamBubble, type BubblePath } from '../planner/webcamBubble'
 import { cameraAt, visibleRect, type CameraPath } from '../planner/zoomPlanner'
 import type { RecordingMeta } from '../recording/io'
 import type { Rect, ScreenSize, VideoAspect } from '../recording/types'
 import { cursorStateAt, defaultCursorOptions, type CursorState } from './cursor'
+import { layoutFrom, layoutRects, VIEW_MOVE_SEC, viewShares, type Layout, type LayoutRects } from './layout'
 import { contentRect, type Picture, type SceneFrame } from './scene'
 import { defaultRenderStyle, styleFromProject, type RenderStyle } from './style'
 
@@ -30,6 +32,8 @@ export interface ScenePlan {
   style: RenderStyle
   uiScale: number
   bubble: BubblePath | null
+  /** who fills the picture when; null = always the screen */
+  views: { stretches: ViewStretch[]; rects: LayoutRects; moveSec: number } | null
   glasses: GlassPath[]
   /** how long the shutter is open for every picture; 0 = no motion blur */
   shutterSec: number
@@ -131,6 +135,7 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
   const uiScale = uiScaleFor(out, screen, viewAspect !== null)
 
   let bubble: BubblePath | null = null
+  let views: ScenePlan['views'] = null
   if (opts.webcam && opts.webcam.width > 0 && opts.webcam.height > 0) {
     const c = contentRect(out, viewAspect ?? screen.width / screen.height, style.paddingPx * uiScale)
     const shape = style.webcamCircle ? 1 : opts.webcam.width / opts.webcam.height
@@ -143,11 +148,19 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
       homeCorner: project.webcamBubble?.corner ?? 'br',
       ...(viewAspect ? { viewAspect } : {})
     })
+    const stretches = plannedViews(meta, timeline)
+    if (stretches.some((v) => v.view !== 'screen')) {
+      const rects = layoutRects({
+        out, frame: c, screenAspect: screen.width / screen.height, reshaped: viewAspect !== null, paddingPx: style.paddingPx, uiScale,
+        corner: project.webcamBubble?.corner ?? 'br'
+      })
+      views = { stretches, rects, moveSec: VIEW_MOVE_SEC[project.motion?.speed ?? 'normal'] }
+    }
   }
   const captions = opts.captions ?? meta.project.captions?.enabled ?? false
   const glasses = planGlasses(zooms, pointer, { screen, durationSec: duration, instant: project.motion?.speed === 'instant' })
   const shutterSec = SHUTTER_SEC * (project.motion?.blur ?? 1)
-  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, glasses, shutterSec, captions }
+  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, views, glasses, shutterSec, captions }
 }
 
 /** The moment of the finished video that shows moment t of the recording. */
@@ -157,15 +170,24 @@ const finishedTime = (plan: ScenePlan, t: number): number => plan.timeline?.toNe
 export const viewAt = (plan: ScenePlan, t: number): Rect => viewIn(plan, finishedTime(plan, t))
 
 /** The same for a moment of the finished video. */
-function viewIn(plan: ScenePlan, t: number): Rect {
+function viewIn(plan: ScenePlan, t: number, aspect = plan.viewAspect): Rect {
   const cam = cameraAt(plan.path, t)
-  return plan.viewAspect
-    ? portraitRect(cam.cx, cam.cy, cam.zoom, plan.screen, plan.viewAspect)
+  return aspect
+    ? portraitRect(cam.cx, cam.cy, cam.zoom, plan.screen, aspect)
     : visibleRect(cam, plan.screen)
 }
 
+/** Where screen and camera are at moment t of the finished video; null = in their normal places. */
+function layoutAt(plan: ScenePlan, t: number): Layout | null {
+  if (!plan.views || !plan.bubble) return null
+  const { stretches, rects, moveSec } = plan.views
+  const { frame } = rects
+  const b = bubbleAt(plan.bubble, t)
+  return layoutFrom(rects, viewShares(stretches, t, moveSec), { x: frame.x + b.x * frame.w, y: frame.y + b.y * frame.h, w: b.w * frame.w, h: b.h * frame.h })
+}
+
 /** What moves while the shutter is open around moment t of the recording. */
-function motionAt(plan: ScenePlan, t: number, cursor: CursorState | null): Pick<SceneFrame, 'motion' | 'trail'> {
+function motionAt(plan: ScenePlan, t: number, cursor: CursorState | null, aspect: number | null): Pick<SceneFrame, 'motion' | 'trail'> {
   const half = plan.shutterSec / 2
   if (half <= 0) return {}
   const at = finishedTime(plan, t)
@@ -176,7 +198,7 @@ function motionAt(plan: ScenePlan, t: number, cursor: CursorState | null): Pick<
     if (c <= at) opens = Math.max(opens, c)
     else closes = Math.min(closes, c - 1e-4)
   }
-  const motion = { from: viewIn(plan, opens), to: viewIn(plan, closes) }
+  const motion = { from: viewIn(plan, opens, aspect), to: viewIn(plan, closes, aspect) }
   if (!cursor?.visible) return { motion }
   const pointer = (when: number): CursorState => cursorStateAt(plan.meta.events.events, when, defaultCursorOptions())
   const before = pointer(t - (at - opens))
@@ -193,12 +215,17 @@ export function sceneAt(
 ): SceneFrame {
   const { meta } = plan
   const { captions } = meta.project
+  if (t > (meta.manifest.webcamEndSec ?? Infinity)) webcam = null // or its last picture would stay
   const cursor = meta.manifest.cursorInVideo || meta.project.cursor?.hidden ? null : cursorStateAt(meta.events.events, t, defaultCursorOptions())
+  const layout = webcam ? layoutAt(plan, finishedTime(plan, t)) : null
+  // next to the camera, a reshaped video shows a part of the screen that has the shape of its place there
+  const aspect = plan.viewAspect && layout ? layout.screen.w / layout.screen.h : plan.viewAspect
   return {
     out: plan.out,
     screen: plan.screen,
-    view: viewAt(plan, t),
-    ...motionAt(plan, t, cursor),
+    view: viewIn(plan, finishedTime(plan, t), aspect),
+    layout,
+    ...motionAt(plan, t, cursor, aspect),
     glass: glassAt(plan.glasses, finishedTime(plan, t)),
     style: plan.style,
     uiScale: plan.uiScale,

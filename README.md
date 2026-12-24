@@ -5,7 +5,7 @@
 Created in [T3 Code](https://t3.codes).
 
 A screen recorder for Windows that finishes the video for you: it zooms in where
-you click, enlarges and smooths the pointer, cuts silences, puts your webcam and
+you click, enlarges and smooths the pointer, cuts silences, changes between your face and the screen, puts your webcam and
 captions on top, and exports wide or vertical MP4s. Everything stays on your
 computer.
 
@@ -18,12 +18,12 @@ Hold Ctrl+Alt and use the mouse (wheel, drag, click) to direct the zoom yourself
 
 ## Install it
 
-Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.10.4.exe`: it
+Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.11.0.exe`: it
 installs without questions or administrator rights and starts Zoomies. Windows may
 warn about an unknown publisher, because the app is not signed yet: "More info", then
 "Run anyway". To remove it, use Settings, Apps; your recordings stay.
 
-`Zoomies-0.10.4-win.zip` is the same app without installing.
+`Zoomies-0.11.0-win.zip` is the same app without installing.
 
 It contains FFmpeg (GPL-3.0) and other free software: [LICENSES.md](LICENSES.md) says
 where to get their source code. Formerly called PunchIn.

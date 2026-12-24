@@ -2,6 +2,7 @@ import { BrowserWindow, desktopCapturer, ipcMain, type IpcMainEvent, type IpcMai
 import { appendFile, open, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { EncoderFormat, EngineMethods, EngineSink, RenderRequest, StartedTracks, TrackName, TrackRequest } from '../shared/engineApi'
+import { cameraPiece } from '../shared/recorder/cameraPieces'
 import type { CapturedTrack } from '../shared/recorder/finalize'
 
 const TRACK_FILES: Record<TrackName, string> = {
@@ -44,7 +45,8 @@ export class EngineClient {
     ipcMain.handle('engine:write', async (e, sink: EngineSink, data: Uint8Array) => {
       if (!mine(e)) throw new Error('not allowed')
       if ('track' in sink) {
-        const name = TRACK_FILES[sink.track]
+        // the time is in the name, so that it is still known after a crash
+        const name = sink.track === 'webcam' && Number.isSafeInteger(sink.from) ? cameraPiece(sink.from!) : TRACK_FILES[sink.track]
         if (this.trackDir && name) await appendFile(join(this.trackDir, name), data)
       } else {
         await this.video?.write(data, 0, data.length, sink.position)

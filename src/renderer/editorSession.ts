@@ -1,11 +1,13 @@
 import { computed, signal } from '@preact/signals'
-import { addCut, effectiveCuts, restoreRange, trimOf } from '../shared/edit/cuts'
+import { addCut, effectiveCuts, effectiveTimeline, restoreRange, trimOf } from '../shared/edit/cuts'
 import { record, redo, startHistory, undo } from '../shared/edit/history'
+import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
 import type { CaptionProgress, RecordingLoad } from '../shared/ipc'
 import { editZoom, freeSpan, MIN_ZOOM_SEC, removeZoom, zoomBlocks, type ZoomBlock } from '../shared/planner/projectEdits'
+import { recordedViews, type ViewStretch } from '../shared/planner/viewPlanner'
 import type { RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
-import type { ProjectFile, TimeRange } from '../shared/recording/types'
+import type { ProjectFile, SceneView, TimeRange } from '../shared/recording/types'
 import type { PlayerTime, PreviewPlayer } from './player'
 import { api, dateOf, failed } from './store'
 
@@ -14,6 +16,8 @@ export type Selection =
   /** marked by dragging over the timeline */
   | { kind: 'range'; range: TimeRange }
   | { kind: 'cut'; range: TimeRange }
+  /** the stretch with one view around this moment */
+  | { kind: 'view'; at: number }
   | null
 
 export const PANELS = ['look', 'zoom', 'cursor', 'camera', 'captions', 'audio'] as const
@@ -47,6 +51,9 @@ export class EditorSession {
   readonly current
   readonly zooms
   readonly selectedZoom
+  /** who fills the picture when, in recorded time; null without a camera */
+  readonly views
+  readonly selectedView
 
   private saveTimer: number | null = null
   private saving: Promise<void> = Promise.resolve()
@@ -69,6 +76,15 @@ export class EditorSession {
     this.selectedZoom = computed(() => {
       const s = this.selection.value
       return s?.kind === 'zoom' ? (this.zooms.value.find((z) => z.id === s.id && !z.disabled) ?? null) : null
+    })
+    this.views = computed<ViewStretch[] | null>(() => {
+      const project = this.project.value
+      if (!load.media.webcam || project.webcamBubble?.enabled === false) return null
+      return recordedViews(this.current.value, effectiveTimeline(load.cuts, project, this.duration))
+    })
+    this.selectedView = computed(() => {
+      const s = this.selection.value
+      return s?.kind === 'view' ? this.viewAt(s.at) : null
     })
   }
 
@@ -195,6 +211,32 @@ export class EditorSession {
       if ('x' in e) at = { x: e.x, y: e.y }
     }
     return at
+  }
+
+  // ---------- views ----------
+
+  private viewAt(t: number): ViewStretch | null {
+    const all = this.views.value ?? []
+    return all.find((v) => t >= v.start && t < v.end) ?? all.at(-1) ?? null
+  }
+  /** Choose a view for a stretch; null leaves it to Zoomies again. */
+  changeView(range: TimeRange, view: SceneView | null): void {
+    this.edit((p) => setView(p, range, view))
+  }
+  /** Change the chosen stretch, or everything from the playhead to the next change. */
+  chooseView(view: SceneView): void {
+    const chosen = this.selectedView.value
+    if (chosen) return this.changeView(chosen, view)
+    const { moment } = this.time.value
+    const now = this.viewAt(moment)
+    if (now && now.view !== view) this.changeView({ start: Math.max(now.start, Math.min(moment, now.end - MIN_VIEW_SEC)), end: now.end }, view)
+  }
+  selectView(at: number): void {
+    this.selection.value = { kind: 'view', at }
+    this.panel.value = 'camera'
+    const v = this.selectedView.value
+    const { moment } = this.time.value
+    if (v && !this.playing.value && (moment < v.start || moment > v.end)) this.player.value?.seekMoment((v.start + v.end) / 2)
   }
 
   // ---------- captions ----------

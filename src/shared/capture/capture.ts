@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises'
-import type { MotionSettings, Rect, RecordingManifest, ScreenSize } from '../recording/types'
+import type { MotionSettings, Rect, RecordingManifest, SceneView, ScreenSize } from '../recording/types'
 import { defaultProjectFile } from '../recording/types'
 import type { EventsFile } from '../recording/types'
 import { generateTestRecording } from '../generator/generate'
@@ -27,6 +27,8 @@ export interface CaptureSettings {
   webcamId?: string
   /** false: only zooms the user makes (default true) */
   autoZoom?: boolean
+  /** the view changes by itself between face and screen (default true) */
+  autoViews?: boolean
   /** how the camera of the finished video moves */
   motion?: MotionSettings
   outDir: string
@@ -62,6 +64,10 @@ export interface CaptureMarks {
   /** the user took over then: automatic zooms only before that */
   autoUntilMs?: number
   motion?: MotionSettings
+  /** the view changes by itself wherever none was chosen */
+  autoViews?: boolean
+  /** the user chose a view, which counts until the next one; null = Zoomies decides again */
+  views?: Array<{ atMs: number; view: SceneView | null }>
 }
 
 export interface MarkedZoom {

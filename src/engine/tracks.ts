@@ -1,5 +1,5 @@
 import { loudness } from '../shared/audio/loudness'
-import type { EngineBridge, StartedTracks, TrackName, TrackRequest } from '../shared/engineApi'
+import type { EngineBridge, EngineSink, StartedTracks, TrackName, TrackRequest } from '../shared/engineApi'
 
 /**
  * Records microphone, webcam and system audio, each to its own file. Data goes
@@ -7,7 +7,7 @@ import type { EngineBridge, StartedTracks, TrackName, TrackRequest } from '../sh
  */
 
 interface Running {
-  recorder: MediaRecorder
+  stop(): void
   streams: MediaStream[]
   /** resolves when the last piece is on disk */
   finished: Promise<void>
@@ -53,35 +53,111 @@ function explain(what: string, err: unknown): Error {
   return new Error(`${what} ${why}`)
 }
 
-async function begin(
-  bridge: EngineBridge,
-  track: TrackName,
-  stream: MediaStream,
-  mimeType: string,
-  bits: Pick<MediaRecorderOptions, 'audioBitsPerSecond' | 'videoBitsPerSecond'>
-): Promise<number> {
-  const recorder = new MediaRecorder(stream, { mimeType, ...bits })
-  let writes: Promise<void> = Promise.resolve()
-  recorder.ondataavailable = (e) => {
-    writes = writes.then(async () => {
-      if (e.data.size > 0) await bridge.write({ track }, new Uint8Array(await e.data.arrayBuffer()))
+/** Brings pieces to disk in their order. One that fails is reported at the end and does not keep back the others. */
+function writer(bridge: EngineBridge) {
+  let queue: Promise<void> = Promise.resolve()
+  let failed: Error | null = null
+  return {
+    add(sink: EngineSink, data: Blob): void {
+      if (data.size === 0) return
+      queue = queue
+        .then(async () => bridge.write(sink, new Uint8Array(await data.arrayBuffer())))
+        .catch((e: unknown) => void (failed ??= e instanceof Error ? e : new Error(String(e))))
+    },
+    async done(): Promise<void> {
+      await queue
+      if (failed) throw failed
+    }
+  }
+}
+
+/** a camera recorder that delivers nothing for this long has died */
+const DEAD_MS = 5000
+
+/**
+ * The camera is encoded on the graphics chip, next to the screen and whatever
+ * else the computer is doing. On a very busy one it was seen to stop after a
+ * while, without a word, and the face stood still for the rest of the video.
+ * So it is watched, and started again in a new file if that happens.
+ */
+async function beginCamera(bridge: EngineBridge, stream: MediaStream, options: MediaRecorderOptions): Promise<number> {
+  const writes = writer(bridge)
+  let recorder: MediaRecorder
+  let wanted = true
+  let heard = 0
+  let finish!: () => void
+  const finished = new Promise<void>((res) => (finish = res)).then(() => writes.done())
+  finished.catch(() => undefined) // reported by stopTracks
+  const record = (first: boolean): Promise<number> => {
+    const r = new MediaRecorder(stream, options)
+    recorder = r
+    heard = performance.now()
+    let from: number | undefined
+    return new Promise<number>((res, rej) => {
+      r.onstart = () => {
+        const now = wallClock()
+        if (!first) from = Math.round(now)
+        res(now)
+      }
+      r.onerror = () => rej(new Error('recording could not start'))
+      r.ondataavailable = (e) => {
+        if (e.data.size > 0 && recorder === r) heard = performance.now()
+        writes.add({ track: 'webcam', ...(first ? {} : { from }) }, e.data)
+      }
+      r.onstop = () => {
+        if (!wanted) finish()
+        else if (recorder === r) heard = -Infinity // the watch below starts it again
+      }
+      r.start(CHUNK_MS)
     })
   }
-  const finished = new Promise<void>((res, rej) => {
-    recorder.onstop = () => writes.then(res, rej)
+  let watch: ReturnType<typeof setInterval> | undefined
+  const look = (): void => {
+    const live = stream.getVideoTracks().some((t) => t.readyState === 'live')
+    if (!live || performance.now() - heard < DEAD_MS) return
+    console.error('the camera recorder stopped and is started again')
+    const dead = recorder
+    record(false).catch(() => undefined)
+    if (dead.state !== 'inactive') dead.stop() // what it still has goes to its own file
+  }
+  running.push({
+    streams: [stream],
+    finished,
+    stop() {
+      wanted = false
+      clearInterval(watch)
+      if (recorder.state === 'inactive') finish()
+      else recorder.stop()
+    }
   })
+  const startedAt = await record(true)
+  if (wanted) watch = setInterval(look, CHUNK_MS)
+  return startedAt
+}
+
+async function begin(
+  bridge: EngineBridge,
+  track: Exclude<TrackName, 'webcam'>,
+  stream: MediaStream,
+  mimeType: string,
+  bits: Pick<MediaRecorderOptions, 'audioBitsPerSecond'>
+): Promise<number> {
+  const recorder = new MediaRecorder(stream, { mimeType, ...bits })
+  const writes = writer(bridge)
+  recorder.ondataavailable = (e) => writes.add({ track }, e.data)
+  const finished = new Promise<void>((res) => (recorder.onstop = () => res())).then(() => writes.done())
   finished.catch(() => undefined) // reported by stopTracks
   const started = new Promise<number>((res, rej) => {
     recorder.onstart = () => res(wallClock())
     recorder.onerror = () => rej(new Error('recording could not start'))
   })
-  running.push({ recorder, streams: [stream], finished })
+  running.push({ stop: () => recorder.state !== 'inactive' && recorder.stop(), streams: [stream], finished })
   const asked = wallClock()
   recorder.start(CHUNK_MS)
-  const reported = await started
+  await started
   // Sound is recorded from the moment of asking; the event only reports it
   // later. The first webcam picture, on the other hand, comes with the event.
-  return track === 'webcam' ? reported : asked
+  return asked
 }
 
 export async function startTracks(bridge: EngineBridge, req: TrackRequest): Promise<StartedTracks> {
@@ -97,8 +173,9 @@ export async function startTracks(bridge: EngineBridge, req: TrackRequest): Prom
         .catch((e) => Promise.reject(explain('The microphone', e)))
     }
     if (req.webcam !== null) {
+      // the face can fill the whole video, so it is recorded as large as that
       open.webcam = await mediaDevices
-        .getUserMedia({ video: { ...pick(req.webcam), width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } })
+        .getUserMedia({ video: { ...pick(req.webcam), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } })
         .catch((e) => Promise.reject(explain('The webcam', e)))
     }
     if (req.systemAudio) {
@@ -122,7 +199,7 @@ export async function startTracks(bridge: EngineBridge, req: TrackRequest): Prom
     }
     if (open.webcam) {
       const type = firstSupported(['video/x-matroska;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8'])
-      started.webcam = await begin(bridge, 'webcam', open.webcam, type, { videoBitsPerSecond: 8_000_000 })
+      started.webcam = await beginCamera(bridge, open.webcam, { mimeType: type, videoBitsPerSecond: 12_000_000 })
     }
     if (open.mic) stopMeter = meter(bridge, open.mic)
     return started
@@ -138,7 +215,7 @@ export async function stopTracks(): Promise<void> {
   stopMeter = null
   const list = running
   running = []
-  for (const r of list) if (r.recorder.state !== 'inactive') r.recorder.stop()
+  for (const r of list) r.stop()
   // always release the devices, or the webcam light would stay on
   const results = await Promise.allSettled(list.map((r) => r.finished))
   for (const r of list) for (const s of r.streams) s.getTracks().forEach((t) => t.stop())

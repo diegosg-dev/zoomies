@@ -5,7 +5,7 @@ import { clock } from '../shared/edit/timeAxis'
 import { GLASS_SIZE } from '../shared/planner/magnifier'
 import type { ZoomBlock } from '../shared/planner/projectEdits'
 import {
-  ASPECTS, CORNERS, DEFAULT_BACKGROUND_COLOR, NORMAL_STAY_SEC, type BackgroundStyle, type CaptionSegment, type Corner, type MotionSettings,
+  ASPECTS, CORNERS, VIEWS, DEFAULT_BACKGROUND_COLOR, NORMAL_STAY_SEC, type BackgroundStyle, type CaptionSegment, type Corner, type MotionSettings,
   type ProjectFile, type VideoAspect
 } from '../shared/recording/types'
 import { gradientOf, hexToRgb } from '../shared/render/style'
@@ -14,6 +14,7 @@ import { WALLPAPERS, wallpaperCss } from '../shared/render/wallpapers'
 import type { EditorSession, Panel } from './editorSession'
 import { sanitizeMotion } from '../shared/recording/project'
 import { api, failed, remember, settings, toast } from './store'
+import { VIEW_NAMES } from './timeline'
 import { Brackets, drag, Icon, Segmented, Slider, Switch, type IconName } from './ui'
 
 const TABS: Array<{ id: Panel; name: string; icon: IconName }> = [
@@ -317,12 +318,39 @@ function Pointer({ session }: P) {
 
 const CORNER_NAMES: Record<Corner, string> = { tl: 'Top left', tr: 'Top right', bl: 'Bottom left', br: 'Bottom right' }
 
+/** For the part chosen in the timeline, or for the whole video. */
+function Views({ session }: P) {
+  const chosen = session.selectedView.value
+  const { autoViews, views = [] } = session.project.value
+  return (
+    <Group title="Face and screen">
+      <Switch
+        on={autoViews === true} label="Change by itself" hint="Your face while the screen stands still, the screen once something happens"
+        onChange={(on) => session.edit(({ autoViews: _, ...p }) => (on ? { ...p, autoViews: true } : p))}
+      />
+      {chosen ? (
+        <>
+          <p class="fine">{clock(chosen.start, 1)} to {clock(chosen.end, 1)}{chosen.own ? ', chosen by you' : ''}</p>
+          <Segmented
+            label="View of this part" value={chosen.view} onChange={(v) => session.changeView(chosen, v)}
+            options={VIEWS.map((v) => ({ value: v, label: VIEW_NAMES[v] }))}
+          />
+          {chosen.own && <button type="button" class="button" onClick={() => session.changeView(chosen, null)}><Icon name="restore" />{autoViews ? 'Let Zoomies decide' : 'Back to the screen'}</button>}
+        </>
+      ) : <p class="fine">Choose a part in the timeline to change it, or press 1 (face), 2 (both) or 3 (screen) to change it from the playhead on.</p>}
+      {views.length > 0 && !chosen && <button type="button" class="button" onClick={() => session.edit(({ views: _, ...p }) => p)}><Icon name="restore" />Undo all my changes of view</button>}
+    </Group>
+  )
+}
+
 function Camera({ session }: P) {
   if (!session.load.media.webcam) return <p class="nothing">There is no camera in this recording. Switch it on before you record next time.</p>
   const w = session.project.value.webcamBubble ?? { enabled: true }
   const set = (change: Partial<typeof w>, key: string | null = null): void => session.edit((p) => ({ ...p, webcamBubble: { enabled: true, ...p.webcamBubble, ...change } }), key)
   return (
-    <Group>
+    <>
+    {w.enabled && <Views session={session} />}
+    <Group title={w.enabled ? 'Camera' : undefined}>
       <Switch on={w.enabled} label="Show the camera" onChange={(enabled) => set({ enabled })} />
       {w.enabled && (
         <>
@@ -341,6 +369,7 @@ function Camera({ session }: P) {
         </>
       )}
     </Group>
+    </>
   )
 }
 

@@ -2,8 +2,10 @@ import { useSignal } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { moveRange, resizeRange, scrollForScale, snap } from '../shared/edit/drag'
 import { clock, tickStep } from '../shared/edit/timeAxis'
+import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
 import { freeSpan, MIN_ZOOM_SEC, type ZoomBlock } from '../shared/planner/projectEdits'
-import type { TimeRange } from '../shared/recording/types'
+import type { ViewStretch } from '../shared/planner/viewPlanner'
+import type { SceneView, TimeRange } from '../shared/recording/types'
 import type { EditorSession } from './editorSession'
 import { drag, Icon } from './ui'
 
@@ -132,6 +134,48 @@ function ZoomLane({ session, scale, timeAt }: { session: EditorSession; scale: S
     </div>
   )
 }
+
+export const VIEW_NAMES: Record<SceneView, string> = { face: 'Face', side: 'Both', screen: 'Screen' }
+
+function ViewPill({ session, view: v, scale }: { session: EditorSession; view: ViewStretch; scale: Scale }) {
+  const chosen = session.selectedView.value?.start === v.start
+  const middle = (v.start + v.end) / 2
+  const pull = (e: PointerEvent, edge: 'start' | 'end'): void => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    // from the project as it was, so that a neighbour comes back when the drag does
+    const before = session.project.value
+    const key = `view-${Date.now()}`
+    drag(e, (dx) => {
+      const t = snap(v[edge] + dx / scale.px, [session.time.value.moment], SNAP_PX / scale.px)
+      const next = resizeRange(v, edge, t - v[edge], { start: 0, end: session.duration }, MIN_VIEW_SEC)
+      session.edit(() => setView(setView(before, v, null), next, v.view), key)
+      session.selection.value = { kind: 'view', at: (next.start + next.end) / 2 }
+    }, (moved) => !moved && session.selectView(middle))
+  }
+  const wide = (v.end - v.start) * scale.px
+  return (
+    <button
+      type="button" class="view-pill" data-view={v.view} data-own={v.own} aria-pressed={chosen} style={box(scale, v)}
+      aria-label={`${VIEW_NAMES[v.view]} at ${clock(v.start)}${v.own ? '' : ', automatic'}`}
+      title={v.own ? 'Chosen by you. Pull an end to change its length, press Delete to leave it to Zoomies.' : 'Click to change it. Keys 1, 2 and 3 change the view from the playhead on.'}
+      onClick={() => session.selectView(middle)}
+    >
+      {v.own && <i class="grip start" onPointerDown={(e) => pull(e, 'start')} onClick={(e) => e.stopPropagation()} />}
+      {wide > 26 && <Icon name={v.view} size={14} />}
+      {wide > 74 && <span>{VIEW_NAMES[v.view]}</span>}
+      {v.own && <i class="grip end" onPointerDown={(e) => pull(e, 'end')} onClick={(e) => e.stopPropagation()} />}
+    </button>
+  )
+}
+
+/** Who fills the picture: the face, the screen, or both. Only with a camera. */
+const ViewLane = ({ session, scale }: { session: EditorSession; scale: Scale }) => (
+  <div class="tl-lane views" aria-label="Face and screen">
+    {session.views.value!.map((v, n) => <ViewPill key={n} session={session} view={v} scale={scale} />)}
+  </div>
+)
 
 function Cuts({ session, scale }: { session: EditorSession; scale: Scale }) {
   const trim = session.trim.value
@@ -288,11 +332,12 @@ export function Timeline({ session }: { session: EditorSession }) {
   return (
     <section class="timeline" aria-label="Timeline">
       <div class="tl-view" ref={view} onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}>
-        <div class="tl-content" style={{ width: `${total}px` }}>
+        <div class="tl-content" data-views={session.views.value !== null} style={{ width: `${total}px` }}>
           <div class="tl-scrub" onPointerDown={scrub}>
             <Ruler scale={scale} duration={duration} from={(scrollLeft - 100) / px} to={(scrollLeft + width) / px} />
           </div>
           <ZoomLane session={session} scale={scale} timeAt={timeAt} />
+          {session.views.value && <ViewLane session={session} scale={scale} />}
           <div class="tl-lane sound" aria-label="Sound" onPointerDown={mark}>
             <Waveform session={session} scale={scale} scrollLeft={scrollLeft} width={width} />
             <Cuts session={session} scale={scale} />

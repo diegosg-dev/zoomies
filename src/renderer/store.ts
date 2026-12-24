@@ -143,7 +143,7 @@ export async function startRecording(): Promise<void> {
   const { mic, systemAudio, webcam } = recorder.value
   try {
     await api.startRecording({
-      source: plain, mic, systemAudio, webcam, autoZoom: settings.value?.autoZoom !== false,
+      source: plain, mic, systemAudio, webcam, autoZoom: settings.value?.autoZoom !== false, autoViews: settings.value?.autoViews !== false,
       motion: settings.value?.motion ?? {},
       ...(micId.value ? { micId: micId.value } : {}),
       ...(webcamId.value ? { webcamId: webcamId.value } : {})

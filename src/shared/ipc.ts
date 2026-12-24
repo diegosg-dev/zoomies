@@ -1,7 +1,7 @@
 import type { CaptureSettings, CaptureSource } from './capture/capture'
 import type { CutRange } from './audio/silence'
 import type { RecordingMeta } from './recording/io'
-import type { MotionSettings, ProjectFile, RecordingManifest, ScreenSize, ZoomSpeed } from './recording/types'
+import type { MotionSettings, ProjectFile, RecordingManifest, SceneView, ScreenSize, ZoomSpeed } from './recording/types'
 import type { UiAction } from './recorder/uiState'
 import type { HeldZoom, LiveInput } from './planner/liveCamera'
 import type { StreamInput } from './stream/director'
@@ -74,6 +74,8 @@ export interface AppSettings {
   countdown: (typeof COUNTDOWNS)[number]
   /** zoom in where the user clicks */
   autoZoom: boolean
+  /** change between face and screen while the camera is on */
+  autoViews: boolean
   /** how the camera moves in new recordings */
   motion: MotionSettings
   /** show what is filmed on another screen while recording */
@@ -98,9 +100,11 @@ export interface HudState {
   finishing: boolean
   /** the user holds a zoom */
   zoomed: boolean
+  /** only with a webcam: the view that was chosen, null = Zoomies decides */
+  view?: SceneView | null
 }
 
-export type HudAction = 'stop' | 'pause' | 'restart' | 'discard' | 'zoom'
+export type HudAction = 'stop' | 'pause' | 'restart' | 'discard' | 'zoom' | SceneView
 
 /** What the live view on another screen shows. */
 /**
@@ -127,6 +131,9 @@ export interface LiveState {
 export const ZOOM_KEYS = { toggle: 'Ctrl+Alt+Z', closer: 'Ctrl+Alt+Up', wider: 'Ctrl+Alt+Down', stay: 'Ctrl+Alt+X' } as const
 export type ZoomKey = keyof typeof ZOOM_KEYS
 export const ZOOM_SHORTCUT = ZOOM_KEYS.toggle
+/** While recording with a webcam: one step towards the face, or towards the screen. */
+export const VIEW_KEYS = { face: 'Ctrl+Alt+Left', screen: 'Ctrl+Alt+Right' } as const
+export type ViewKey = keyof typeof VIEW_KEYS
 /** held: the mouse directs the zoom */
 export const AIM_KEYS = 'Ctrl+Alt'
 

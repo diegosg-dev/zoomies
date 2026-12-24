@@ -1,15 +1,16 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, truncateSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
 import { decodeAudioPcm } from '../audio/decode'
 import { effectiveCameraPath, effectiveZoomSegments, zoomBlocks } from '../planner/projectEdits'
+import { plannedViews } from '../planner/viewPlanner'
 import { cameraAt } from '../planner/zoomPlanner'
 import type { RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
-import { applyMarks, applyZooms, CAPTURE_FILES, dropHiddenActions, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo } from './finalize'
+import { applyMarks, applyViews, applyZooms, CAPTURE_FILES, dropHiddenActions, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo } from './finalize'
 
 const T0 = 1_800_000_000_000
 let dir = ''
@@ -210,4 +211,78 @@ describe('marks made while recording', () => {
     const events = [{ t: 1, type: 'click', x: 1, y: 1, button: 'left' }, { t: 2, type: 'move', x: 2, y: 2 }, { t: 4, type: 'click', x: 3, y: 3, button: 'left' }] as const
     expect(dropHiddenActions([...events], p).map((e) => e.t)).toEqual([2, 4])
   })
+})
+
+describe('views chosen while recording', () => {
+  it('become views chosen by hand, without those only passed on the way', () => {
+    const p = applyViews(sanitizeProject({}), {
+      autoViews: true,
+      views: [{ atMs: T0 - 500, view: 'face' }, { atMs: T0 + 4000, view: 'side' }, { atMs: T0 + 4300, view: 'screen' }, { atMs: T0 + 9000, view: null }, { atMs: T0 + 12000, view: 'side' }]
+    }, T0, 20)
+    expect(p.autoViews).toBe(true)
+    expect(p.views).toEqual([{ start: 0, end: 4, view: 'face' }, { start: 4.3, end: 9, view: 'screen' }, { start: 12, end: 20, view: 'side' }])
+    expect(applyViews(sanitizeProject({}), {}, T0, 20)).toEqual(sanitizeProject({}))
+  })
+
+  it('count only when there is a camera; when much of the screen changed is noted either way', async () => {
+    video(3) // a test picture that never stands still
+    await writeCaptureInfo(dir, {
+      version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, endAtMs: T0 + 5000, scaleFactor: 1, fps: 30, autoViews: true, views: [{ atMs: T0, view: 'face' }]
+    })
+    const meta = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(meta.project).not.toHaveProperty('views')
+    expect(meta.project).not.toHaveProperty('autoViews')
+    expect(meta.manifest.busy).toEqual([{ start: 0, end: 3 }])
+    expect(existsSync(join(dir, 'changes.tmp.txt'))).toBe(false)
+  }, 60000)
+
+  it('are kept with a camera, also after a crash', async () => {
+    video(4)
+    video(4, 'webcam.part.mkv')
+    await writeCaptureInfo(dir, {
+      version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, scaleFactor: 1, fps: 30, autoViews: true,
+      views: [{ atMs: T0 + 1000, view: 'side' }], webcam: { file: 'webcam.part.mkv', startedAtMs: T0 }
+    })
+    const { project } = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(project.autoViews).toBe(true)
+    expect(project.views).toEqual([{ start: 1, end: 4, view: 'side' }])
+  }, 60000)
+})
+
+describe('a camera that was lost on the way', () => {
+  const clip = (file: string, color: string, sec: number): void =>
+    ff('-f', 'lavfi', '-i', `color=${color}:s=320x180:r=30:d=${sec}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', join(dir, file))
+  const capture = (sec: number) => writeCaptureInfo(dir, {
+    version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, endAtMs: T0 + sec * 1000, scaleFactor: 1, fps: 30, autoViews: true,
+    webcam: { file: 'webcam.part.mkv', startedAtMs: T0 + 200 }
+  })
+  /** red and green of the camera at a moment of its file */
+  const colorAt = (t: number): number[] => {
+    const px = execFileSync(resolveFfmpegPath(), ['-loglevel', 'error', '-i', join(dir, 'webcam.mp4'), '-vf', `trim=end=${t},reverse`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { maxBuffer: 1e8 })
+    return [...px.subarray(0, 2)]
+  }
+
+  it('goes on at the right moment after it was started again', async () => {
+    video(8)
+    clip('webcam.part.mkv', 'red', 2)
+    writeFileSync(join(dir, `webcam.part.${T0 + 3000}.mkv`), '') // died at once
+    clip(`webcam.part.${T0 + 5200}.mkv`, 'lime', 3)
+    await capture(8)
+    const { manifest } = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(manifest.webcamOffsetSec).toBe(0.2)
+    expect(manifest).not.toHaveProperty('webcamEndSec')
+    expect(probeMediaInfo(resolveFfmpegPath(), join(dir, 'webcam.mp4')).durationSec).toBeCloseTo(8, 0)
+    expect(colorAt(4.8)[0]).toBeGreaterThan(200)
+    expect(colorAt(5.2)[1]).toBeGreaterThan(200)
+    expect(readdirSync(dir).filter((f) => f.includes('part') || f.includes('join'))).toEqual([])
+  }, 60000)
+
+  it('gives way to the screen when it never came back', async () => {
+    video(8)
+    clip('webcam.part.mkv', 'red', 2)
+    await capture(12)
+    const meta = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(meta.manifest.webcamEndSec).toBeCloseTo(2.2, 1)
+    expect(plannedViews({ ...meta, project: { ...meta.project, views: [{ start: 1, end: 9, view: 'face' }] } }, null).at(-1)).toMatchObject({ view: 'screen', end: 12 })
+  }, 60000)
 })

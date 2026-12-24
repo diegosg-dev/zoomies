@@ -6,13 +6,14 @@ import { COUNTDOWNS, type AppSettings } from '../shared/ipc'
 /** Accept only what has the right type; everything else keeps its value. */
 export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  const flag = (k: 'mic' | 'systemAudio' | 'webcam' | 'autoZoom' | 'liveView'): boolean => (typeof r[k] === 'boolean' ? r[k] : base[k])
+  const flag = (k: 'mic' | 'systemAudio' | 'webcam' | 'autoZoom' | 'autoViews' | 'liveView'): boolean => (typeof r[k] === 'boolean' ? r[k] : base[k])
   const id = (k: 'micId' | 'webcamId' | 'sourceId'): string | null =>
     r[k] === null || (typeof r[k] === 'string' && r[k].length < 1000) ? (r[k] as string | null) : base[k]
   return {
     countdown: COUNTDOWNS.find((c) => c === r.countdown) ?? base.countdown,
     exportsFolder: typeof r.exportsFolder === 'string' && isAbsolute(r.exportsFolder) ? r.exportsFolder : base.exportsFolder,
     autoZoom: flag('autoZoom'),
+    autoViews: flag('autoViews'),
     motion: r.motion === undefined ? base.motion : sanitizeMotion(r.motion),
     liveView: flag('liveView'),
     mic: flag('mic'),

@@ -901,3 +901,30 @@ for streaming is x264, QuickSync would take that off the processor.
 - **Not explained for certain:** in the app the still window drew 24 pictures per second. The same
   command alone gives exactly 1. Somebody was using the mouse, and the preview shows the pointer.
 - **Not checked:** the live view on a second screen, OBS itself.
+
+## Face and screen — 2026-12-24 (Diego: "start on the face and screen views") — version 0.11.0
+
+- **Three views:** the face alone, face and screen next to each other, the screen with the small camera. They
+  move into each other in 0.9 s (following the camera speed; "Instant" cuts). In upright videos the face is above
+  the screen. The screen is never stretched, and zooms go on working in the smaller place.
+- **By itself** (`planner/viewPlanner.ts`): the face, and the screen from 0.6 s before something happens there
+  until 5 s after. A pause under 7 s is not worth the face, so it stays calm. "Something" is a click, typing,
+  scrolling, pointing (over 5 % of the width), a zoom made by hand, or **much of the picture changing without the mouse**,
+  such as a video playing. That comes from the sizes of the encoded pictures (`recorder/busy.ts`), read while
+  the video is copied anyway: a caret needs 2-10 kB/s at 1080p, scrolling 60-170. The three largest pictures of each
+  second do not count, because the graphics chip corrects a detailed still picture in one large step.
+- **By hand:** Ctrl+Alt+Left/Right or three buttons in the recorder bar while recording; a lane in the timeline, keys
+  1/2/3 and the Camera panel afterwards. Choices are ordinary edits and survive a crash. Settings can switch
+  the automatic changes off for new recordings. Old recordings look as before.
+- **Camera at 1080p, 12 Mbit/s** (was 720p, 8), as the face can fill the video now.
+- **Found on the way: the camera file ended early in 2 of 8 test recordings** (after 2 and 26 s) while another
+  program kept the PC very busy, and nothing said so. It could not be made to happen again, so the cause is **not
+  known**. What the code did wrong is: a recorder that dies, or one failed write, silently cost everything
+  after it. Now it is watched and started again in a new file, and the pieces are joined at the right times. If the
+  camera never comes back, the video stays on the screen instead of showing a frozen face.
+- Checked: 406/406 tests (35 new), typecheck, build. In the real app with Chromium's made-up camera and a test
+  window of ours: recorded 42 s, changed views in the bar, saw the automatic ones in the editor, undid an edit, exported
+  1080p and looked at one frame per second. Made the camera recorder hang and end on purpose: 3.4 s and
+  under 1 s were missing, the rest fits. Every way between the views was looked at in 16:9, 9:16, 1:1 and 4:5.
+- Not checked: a real camera, a real five minutes, pressing the two new shortcuts on a keyboard (they registered
+  without a complaint), pulling the ends of a view in the timeline with the mouse.
