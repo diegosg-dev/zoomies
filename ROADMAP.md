@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-24)
 
-Work goes on in **this branch, `zoomies`** (0.10.2): the redesign under the new name,
+Work goes on in **this branch, `zoomies`** (0.10.3): the redesign under the new name,
 with a logo, an installer and the window for OBS. Two older lines stay as they were: `redesign-0.4` (0.8.1,
 where this branch comes from) and `main` (0.3.3), which still has one thing this
 branch needs, see 1.3.
@@ -28,8 +28,8 @@ branch needs, see 1.3.
 - [ ] **1.3 Low memory.** First measure this version with `main`'s `scripts/check-load.ts`, then
   bring over what helps: the graphics helper (`graphicsHelper.ts`, `graphicsProcess.ts`,
   `link.ts`), sound read in pieces, one file thread.
-  Begun on branch `zoomies-light` (2026-12-24): start screen 948 -> 539 MB, live 926 -> 718 MB, measured with
-  `npm run check:load`. First bring that branch in here; what is left is the graphics driver on the start screen.
+  Begun (0.10.3, 2026-12-24): start screen 948 -> 539 MB, live 926 -> 718 MB, measured with
+  `npm run check:load`. What is left is mostly the graphics driver, which the graphics helper would keep off the start screen.
   *Done when* the goals in the table at the end are met.
 - [ ] **1.4 Retire the old lines. Diego.** Rename the GitHub repository to `zoomies` and make
   this branch the main one, with tags on the old ones.
