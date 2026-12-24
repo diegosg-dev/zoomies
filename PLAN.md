@@ -9,7 +9,7 @@ Follow the working rules in `AGENTS.md`. Local only: commit to `main`, never add
 Write it from scratch. You may read open-source projects to learn how they solve a problem, but do not copy code, and never copy Screen Studio's name, artwork or text. Check the licence of every dependency and list it in `LICENSES.md`.
 
 ## Fixed choices
-- Electron, strict TypeScript, Vite, Vitest. Target Windows 10/11. No accounts, cloud, tracking or paid services. Recordings never leave the computer, unless the user connects an AI program to edit them (`ROADMAP.md`, 3b).
+- Electron, strict TypeScript, Vite, Vitest. Target Windows 10/11. No accounts, cloud, tracking or paid services. Recordings never leave the computer, unless the user gives them to another program (`ROADMAP.md`, 3c).
 - A recording is a folder: raw video without the cursor drawn in if possible, separate mic and system audio, optional webcam, and `events.json` with timestamped mouse moves, clicks, scrolls and window bounds on the same clock as the video.
 - **Privacy:** never record which keys were typed. At most record that typing happened and when.
 - The raw recording is never altered. All edits live in `project.json` and can be undone.
