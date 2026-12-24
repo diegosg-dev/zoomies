@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-24)
 
-Work goes on in **this branch, `zoomies`** (0.10.1): the redesign under the new name,
+Work goes on in **this branch, `zoomies`** (0.10.2): the redesign under the new name,
 with a logo, an installer and the window for OBS. Two older lines stay as they were: `redesign-0.4` (0.8.1,
 where this branch comes from) and `main` (0.3.3), which still has one thing this
 branch needs, see 1.3.
@@ -21,6 +21,10 @@ branch needs, see 1.3.
 - [ ] **1.2 The window for OBS**: built (0.10.0, 2026-12-24), with this version's own camera
   and look; `npm run check:stream` passes. *Done when* Diego has seen it in OBS
   (TRY-ON-WINDOWS.md, part 0). Until then, go on with 1.3.
+- [ ] **1.2b The start screen's picture of a window is slow** (found 2026-12-24): one picture every
+  few seconds instead of a live one. In the app, FFmpeg starts but gets no picture from the window for
+  10 s, so the single pictures take over. The same command outside the app has one within 1 s, at any
+  size; the whole screen works. *Done when* a chosen window shows 30 pictures per second or more.
 - [ ] **1.3 Low memory.** First measure this version with `main`'s `scripts/check-load.ts`, then
   bring over what helps: the graphics helper (`graphicsHelper.ts`, `graphicsProcess.ts`,
   `link.ts`), sound read in pieces, one file thread.

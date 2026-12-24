@@ -98,9 +98,10 @@ export function livePictureArgs(t: ScreenTarget): { width: number; height: numbe
     args: [
       '-hide_banner', '-nostats', '-loglevel', 'error', '-filter_complex',
       // the limit is twice what is wanted, for the same reason as in captureMethods; equal pictures
-      // are left out, or showing one on the filmed screen would cause the next, without end
+      // are left out, or showing one on the filmed screen would cause the next, without end.
+      // NV12 comes last: mpdecimate does not know it, and what follows it would be yuv420p
       `gfxcapture=${target}:capture_cursor=1:max_framerate=${t.fps * 2}:width=${width}:height=${height}:resize_mode=scale_aspect,` +
-        'hwdownload,format=bgra,scale=out_color_matrix=bt709:out_range=tv,format=nv12,mpdecimate=hi=0:lo=0:frac=0[v]',
+        'hwdownload,format=bgra,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,mpdecimate=hi=0:lo=0:frac=0,format=nv12[v]',
       '-map', '[v]', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-flush_packets', '1', 'pipe:1'
     ]
   }

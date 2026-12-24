@@ -838,3 +838,13 @@ pixels back is what costs.) From the screen to the live view it takes about 0.18
 - `check:stream` now refuses to run while another Zoomies is live. It had filmed Diego's own live
   window by mistake (deleted unseen).
 - Not tested: a real mouse wheel, drag and click with the keys held while live, and OBS itself.
+
+## Purple preview — 2026-12-24 (found by Diego) — version 0.10.2
+
+- The live picture (start screen, live view) had wrong colours. `mpdecimate` does not know NV12, so
+  FFmpeg quietly handed over yuv420p: as many bytes, right brightness, wrong colours. NV12 is
+  asked for last now. Recordings, exports and the window for OBS do not use this step.
+- `liveColors.test.ts` runs the app's own command on painted pictures: 4 of 5 fail with the old one.
+- Measured in the app, whole screen: average colour [63, 61, 60] in the preview and straight from
+  Windows; 0.10.1 had [71, 65, 72] for [64, 61, 60]. 362/362 tests pass.
+- Not looked at: the live view on a second screen (same command). Found on the way: roadmap 1.2b.
