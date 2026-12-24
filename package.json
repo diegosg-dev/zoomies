@@ -17,6 +17,7 @@
     "icon": "node scripts/make-icon.mjs",
     "check": "npm run typecheck && npm test && npm run build",
     "check:install": "node scripts/check-install.mjs",
+    "check:load": "npm run build && vite-node scripts/check-load.ts",
     "check:stream": "npm run build && vite-node scripts/check-stream.ts"
   },
   "build": {

@@ -848,3 +848,36 @@ pixels back is what costs.) From the screen to the live view it takes about 0.18
 - Measured in the app, whole screen: average colour [63, 61, 60] in the preview and straight from
   Windows; 0.10.1 had [71, 65, 72] for [64, 61, 60]. 362/362 tests pass.
 - Not looked at: the live view on a second screen (same command). Found on the way: roadmap 1.2b.
+
+## Half the memory, and awake while live — 2026-12-24 (Diego: "make it better and optimize for my pc and obs") — branch `zoomies-light`
+
+Made next to `zoomies`, because another session was at work there, and moved on top of 0.10.1 afterwards.
+
+- **The start screen's live picture took up to 1 GB.** Every picture became a new `VideoFrame`, and
+  the graphics driver kept hundreds of them. `pictureScreen.ts` sends all of them through the same
+  two textures. Compared with the old way: 0.5 to 1 of 255 levels apart on average, 10 at most.
+- **Fixed: the laptop could go to sleep during a recording or a stream.** `main` prevented that; this version did not.
+- While recording or live, Zoomies' processes go ahead of ordinary programs (`effort.ts`) and get
+  their old place back afterwards.
+- The hidden window for recording and export is closed while live. No spare process, no separate
+  one for the network, and Chromium may not stop drawing the window for OBS because it is covered.
+- New: `npm run check:load`, about a minute, does not touch the mouse.
+
+**Measured** on this laptop, on battery and busy with other work; window with moving text; average / peak
+
+| | 0.10.0 with the unfinished 0.10.1 | now |
+|---|---|---|
+| Start screen | 948 / 1128 MB | 539 / 565 MB |
+| Live for OBS | 926 / 1105 MB | 718 / 753 MB |
+
+60 pictures per second in both. Opening the window for OBS 16 times each: 0.4-0.7 s, before 0.5-8.9 s.
+
+**Checked:** 363/363 tests, typecheck; the window for OBS on a test window: 60 pictures per second,
+1 s late within 67-110 ms, closes with Zoomies.
+**Not checked:** the zoom in `check:stream` (something covered the test window), OBS itself, a real recording with
+this version, whether sleep is really prevented over a longer time, an installer.
+**Not explained:** twice, before the last changes were all in, the window for OBS was not ready within
+30 s while the PC was very busy. It did not happen in the 32 openings after that, old and new version together.
+
+**OBS on this PC** (only read, not changed): both sounds have Sync Offset 0 and need 1000 ms; the encoder
+for streaming is x264, QuickSync would take that off the processor.

@@ -28,6 +28,8 @@ branch needs, see 1.3.
 - [ ] **1.3 Low memory.** First measure this version with `main`'s `scripts/check-load.ts`, then
   bring over what helps: the graphics helper (`graphicsHelper.ts`, `graphicsProcess.ts`,
   `link.ts`), sound read in pieces, one file thread.
+  Begun on branch `zoomies-light` (2026-12-24): start screen 948 -> 539 MB, live 926 -> 718 MB, measured with
+  `npm run check:load`. First bring that branch in here; what is left is the graphics driver on the start screen.
   *Done when* the goals in the table at the end are met.
 - [ ] **1.4 Retire the old lines. Diego.** Rename the GitHub repository to `zoomies` and make
   this branch the main one, with tags on the old ones.

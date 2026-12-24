@@ -24,16 +24,21 @@ function LivePicture({ id }: { id: string }) {
     let stopped = false
     let timer = 0
     let shown = 0
+    /** a picture only now and then */
+    let single = false
     const view = new LivePictureView(main.current!, () => {
       setState('live')
       const c = main.current!
       // the glow is a blur; nobody sees whether it changes 60 times a second
-      if (shown++ % 12 === 0) glow.current!.getContext('2d')!.drawImage(c, 0, 0, glow.current!.width, glow.current!.height)
+      if (shown++ % (single ? 1 : 12) === 0) glow.current!.getContext('2d')!.drawImage(c, 0, 0, glow.current!.width, glow.current!.height)
     })
     const watch = (): void =>
       api.pictures.watch(id, (p) => {
         if (stopped) return
-        if (p === 'unavailable') void update()
+        if (p === 'unavailable') {
+          single = true
+          void update()
+        }
         else if (p === 'gone') {
           setState('gone')
           timer = window.setTimeout(watch, REFRESH_MS) // it may come back
@@ -47,15 +52,9 @@ function LivePicture({ id }: { id: string }) {
         if (!jpeg) setState('gone')
         else {
           const picture = await createImageBitmap(new Blob([jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }))
-          const c = main.current
-          const g = glow.current
-          if (stopped || !c || !g) return
-          c.width = picture.width
-          c.height = picture.height
-          c.getContext('2d')!.drawImage(picture, 0, 0)
-          g.getContext('2d')!.drawImage(picture, 0, 0, g.width, g.height)
+          if (stopped) return
+          view.still(picture)
           picture.close()
-          setState('live')
         }
       } catch (e) {
         console.error('live picture:', e)

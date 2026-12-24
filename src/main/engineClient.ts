@@ -126,6 +126,11 @@ export class EngineClient {
     void this.window().catch((e) => console.error('engine:', e))
   }
 
+  /** Close the window until it is needed again, unless it is at work. */
+  rest(): void {
+    if (this.calls.size === 0 && !this.trackDir && !this.video) this.win?.destroy()
+  }
+
   async startTracks(dir: string, req: TrackRequest): Promise<Partial<Record<TrackName, CapturedTrack>>> {
     if (req.mic === null && req.webcam === null && !req.systemAudio) return {}
     this.trackDir = dir

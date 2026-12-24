@@ -2,6 +2,7 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
 import { FlvParser, StreamClock, type FlvPacket } from '../../shared/stream/flv'
 import type { ScreenSize } from '../../shared/recording/types'
+import { firstInLine } from '../effort'
 
 /** Seconds on the one clock shared by pictures and mouse. */
 export const clockNow = (): number => Date.now() / 1000
@@ -86,6 +87,7 @@ const tryEncoder = (o: ScreenVideoOptions, enc: (typeof ENCODERS)[number]): Prom
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true
     })
+    firstInLine(proc.pid)
     const parser = new FlvParser()
     const clock = new StreamClock(GRAB_LATENCY_SEC)
     let started = false

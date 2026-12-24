@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, powerSaveBlocker, screen, shell } from 'electron'
 import { join, resolve, sep } from 'node:path'
 import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
@@ -12,6 +12,7 @@ import { capturable, createCaptureBackend, displayOf, placeOf, resolveTarget, so
 import { LivePictures } from './capture/livePictures'
 import { captureEncoder } from './capture/screenRecorder'
 import { windowsApi } from './capture/windowsApi'
+import { Effort } from './effort'
 import { EngineClient } from './engineClient'
 import { cutsOf, exportFormat, exportVideo } from './exporter'
 import { adoptBackground, IMAGE_TYPES, library, makePoster, savePoster, writeProject } from './library'
@@ -24,6 +25,11 @@ import { StreamWindow } from './stream/streamWindow'
 
 // the name Windows knows it by: one taskbar button, shared with the installed shortcut
 app.setAppUserModelId('app.zoomies.desktop')
+// The window for OBS sits behind all others and has to be drawn all the same. And no
+// spare process has to be kept ready for other sites: Zoomies never opens any.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,SpareRendererForSitePerProcess')
+// Zoomies' windows load nothing from the internet, so networking needs no process of its own.
+app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2')
 if (!app.commandLine.hasSwitch('user-data-dir')) {
   const old = dataFolderBeforeRename(app.getPath('appData'))
   if (old) app.setPath('userData', old)
@@ -129,12 +135,24 @@ const onZoomKey = (cb: ((key: ZoomKey) => void) | null): void => {
     if (cb && !globalShortcut.register(shortcut, () => cb(key as ZoomKey))) console.error(`${shortcut} is taken by another program`)
   }
 }
+const effort = new Effort({
+  stayAwake() {
+    const id = powerSaveBlocker.start('prevent-display-sleep') // a dark screen cannot be filmed
+    return () => powerSaveBlocker.stop(id)
+  },
+  processes: () => app.getAppMetrics().map((m) => m.pid)
+})
+const adjustEffort = (): void => effort.set(stream.status.phase === 'on' || recording.running)
 const stream = new StreamWindow({
   load: (w) => page(w, 'stream'),
   ffmpeg: resolveFfmpegPath,
   onZoomKey,
   aim: aiming,
   onStatus: (s) => {
+    adjustEffort()
+    // recording and export are not possible while live, and their hidden window takes memory
+    if (s.phase === 'on') engine.rest()
+    else if (s.phase === 'off' && win) engine.warmUp() // not while Zoomies is closing
     if (win && !win.isDestroyed()) win.webContents.send('stream:status', s)
   }
 })
@@ -161,7 +179,10 @@ const recording = new RecordingController({
     if (cb) globalShortcut.register('Escape', cb)
     else globalShortcut.unregister('Escape')
   },
-  report: (action) => win?.webContents.send('record:event', action),
+  report: (action) => {
+    adjustEffort()
+    win?.webContents.send('record:event', action)
+  },
   stepAside: () => {
     returnedAt = null
     win?.minimize()
@@ -368,7 +389,7 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('export:prepare', async (_e, dir: string, options: ExportOptions) => {
     // encoders would take computing power away from a recording
-    if (exporting || session.recording) return
+    if (exporting || session.recording || stream.active) return
     const { meta } = await recordingAt(dir)
     await engine.prepare({ ...exportFormat(meta, options), software: false })
   })

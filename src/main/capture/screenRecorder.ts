@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { CAPTURE_ENCODERS, captureMethods, FIRST_FRAME, screenRecordArgs, statedStartMs, type ScreenTarget } from '../../shared/capture/screenArgs'
+import { firstInLine } from '../effort'
 
 const execFileAsync = promisify(execFile)
 const FIRST_FRAME_TIMEOUT_MS = 8000
@@ -56,6 +57,7 @@ export async function startScreenRecording(
       windowsHide: true,
       stdio: ['pipe', 'ignore', 'pipe']
     })
+    firstInLine(proc.pid)
     proc.stdin.on('error', () => undefined) // it may be gone before we say stop
     try {
       const startedAtMs = await firstFrame(proc)
