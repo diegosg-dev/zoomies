@@ -1082,6 +1082,22 @@ top on a real graphics card; how well an AI program other than the author of the
 **Still open:** the list of topics with a key while recording (3b.4), live zooms on whole windows (3.3), whether an AI program may record (3c.1c, Diego).
 The website (branch `website`) still says that repeated sentences are not cut; that is out of date once this is released.
 
+## Topics while recording, live zooms on whole windows — 2026-12-25 (Diego: "yeah do what ever is needed next") — version 0.15.0
+
+Made on the server (Linux, no screen, no Windows). 0.14.0 was pushed to the private `origin` first, so that it can be built on the PC.
+
+- **Topics** (`recorder/topics.ts`, `main/topics.ts`, `renderer/topicsDialog.tsx`, `hud/main.tsx`): a plain text file, `topics.txt` in the app's data folder.
+  The current one stands above the recorder bar with its notes, links and what comes next. Ctrl+Alt+N and Ctrl+Alt+B are taken only while recording with topics.
+  Each becomes a chapter; one left within 3 seconds was only passed. AI programs read and write the list with the tool `topics`.
+- **Live zooms** (`planner/liveCamera.ts`, `stream/director.ts`): use the window under the click, as the finished video has since 0.14.0, and stand still while it is all
+  shown. A zoom gets wider for a larger window but not closer again until it ends, so that it does not go in and out. Zooms held by hand keep their closeness.
+- The names in the start screen's bar go away below 1320 pixels: with every button that Windows shows, the bar had become wider than the window.
+
+**Checked:** 589/589 tests, typecheck, build. In the real app here: writing the list, saving with Escape, the bar at five window widths with the buttons of Windows added by hand,
+the topic card with a made-up state (look, link, next, hiding the notes). One click on a made-up dialog gives the same zoom live and recorded.
+**Not checked:** anything on Windows: the two keys, the bar growing upwards, that the card stays out of the video, a real recording with topics, OBS, and the calls that ask
+where windows are. `check:agent`, `check:load`, `check:speed`, `check:stream` and `check:install` need Windows and were not run. No installer was built.
+
 ## The website is clearer — 2026-12-25 (Diego: "after betatesting it was unclear some parts … make it more coherent")
 
 - Branch `website`, two commits ahead of `origin/website`, **not pushed and not deployed**. Same style.

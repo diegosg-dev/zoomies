@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-25)
 
-Work goes on in **`main`** (0.14.0): Zoomies with the timeline editor, OBS live window,
+Work goes on in **`main`** (0.15.0): Zoomies with the timeline editor, OBS live window,
 face-and-screen views, speed improvements, and AI program tools. All older lines
 (`redesign-0.4`, `zoomies`, `zoomies-agent`, and the pre-redesign `main`) have been retired.
 
@@ -70,9 +70,11 @@ Diego's complaints so far: clunky, too fast, too much in and out, zooms at the w
   clicked, so text is not cut off, also in vertical video.
   *Done when* no zoomed picture in the 20 recordings cuts through the clicked control.
   **Built in 0.14.0**, tried with made-up recordings only: the Windows calls behind it have never run (TRY-ON-WINDOWS.md 3b).
-  Controls are only known in classic Windows programs, not in browsers. Live zooms do not do it yet (3.3).
+  Controls are only known in classic Windows programs, not in browsers.
 - [ ] **3.3 Live zooms match recorded ones.** Same calm camera in the OBS window.
   *Done when* the same clicks give the same zooms live and recorded, apart from the 1 s.
+  **Built in 0.15.0:** live zooms and the live view show the whole window or field too. One made-up dialog gives the same zoom
+  live and recorded; real clicks on Windows have not been compared (TRY-ON-WINDOWS.md 3d).
 - [ ] **3.4 Rate it by hand. Diego**, 10 minutes: watch three results and say what is annoying.
 
 ## 3b. Talk and show (Diego, 2026-12-24)
@@ -102,7 +104,8 @@ Do 2.3 (captions with real speech) before 3b.2.
   *Done when* 60 minutes keep picture, face and voice together and can be reviewed without waiting.
 - [ ] **3b.4 List of topics.** Links and notes to talk about, beside the recording and never in it. A key goes
   to the next one; each becomes a chapter. The list is a plain text file, so an AI program can write it.
-  **Chapters built in 0.14.0:** made in the editor (key C) or by an AI program, saved in the video, ready to paste. Open: the list and its key.
+  **Chapters built in 0.14.0:** made in the editor (key C) or by an AI program, saved in the video, ready to paste.
+  **List and key built in 0.15.0:** Ctrl+Alt+N and Ctrl+Alt+B, `topics.txt`, the tool `topics` for AI programs. To be tried on Windows (3d).
 - [x] **3b.5 Something on top.** Put a video, animation or picture at a moment; the voice goes on under it.
   *Done when* an animation made in code sits on the right word, in preview and export alike.
   **Done in 0.14.0** (2026-12-25), tried here with a picture, a video and two see-through animations. Their own sound is not used.

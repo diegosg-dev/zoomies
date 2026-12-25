@@ -4,8 +4,8 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-0.14.0 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
-Install it with `dist\Zoomies-Setup-0.14.0.exe`, or unpack `Zoomies-0.14.0-win.zip` and
+0.15.0 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
+Install it with `dist\Zoomies-Setup-0.15.0.exe`, or unpack `Zoomies-0.15.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -127,6 +127,15 @@ Tried in the real app on Linux with made-up recordings, not on Windows.
    pull its ends in the timeline, export. *Expected:* the export looks like the preview, and your voice goes on.
 3. **Chapters:** press **C** at three places, type titles, export, **Copy chapters**. *Expected:* VLC shows them in its time bar.
 4. **Look**, at the bottom: **Save this look**, then **Make usual**. *Expected:* the next recording opens with it.
+
+## 3d. New in 0.15.0 (5 minutes)
+
+1. **Topics:** press **Topics** in the bar of the start screen and write three, one with a note and a link under it. Record, and press
+   **Ctrl+Alt+N** twice while you talk, **Ctrl+Alt+B** once. *Expected:* the topic stands above the recorder bar and the bar stays where it is;
+   a click on the link opens it; neither the topic nor the bar is in the video; the editor shows one chapter for each topic.
+2. **Live zooms on whole windows:** go live, open a small dialog and click its corner. *Expected:* OBS shows all of the dialog and stands still
+   while you work in it, like the finished video in 3b.
+3. Do Ctrl+Alt+N and Ctrl+Alt+B do anything else in a program you use? Zoomies takes them only while recording with topics.
 
 ## 4. Other things to record
 

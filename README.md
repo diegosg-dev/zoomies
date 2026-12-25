@@ -16,25 +16,28 @@ want to change something, there is a timeline with every zoom and cut on it.
 pictures, videos or see-through animations on top of the video while your voice goes on. Mark chapters: they are saved in
 the video and ready to paste for YouTube. Save a look you like and use it for the next video, or for all new ones.
 
+**Topics:** write down what you want to talk about, with notes and links. While you record, the current topic stands above the
+recorder bar, which is never in the video; Ctrl+Alt+N goes to the next one and Ctrl+Alt+B back. Each becomes a chapter.
+
 **Streaming:** "Go live" opens a clean window called Zoomies Live, with the same zooms and
 look and your camera, 1 second behind. OBS shows it as a Window Capture and does the streaming. Press Record as well,
 and the stream can be edited afterwards. 
 Hold Ctrl+Alt and use the mouse (wheel, drag, click) to direct the zoom yourself, live or recording.
 
 **Edit with AI:** press the button in the editor, paste into Claude Code and say what you want. It reads what was said and
-clicked, looks at the finished picture, cuts, zooms, corrects captions, puts pictures on top, makes chapters, uses your saved styles, exports, and is told when something it tried is
+clicked, looks at the finished picture, cuts, zooms, corrects captions, puts pictures on top, makes chapters, uses your saved styles, writes your list of topics, exports, and is told when something it tried is
 wrong. Changes show up at once and can be undone. Settings, "Connect Claude Code" makes this work in every
 conversation without pasting; "Copy setup for others" is the same for any program that speaks MCP. AI programs
 cannot start a recording or delete one.
 
 ## Install it
 
-Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.14.0.exe`: it
+Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.15.0.exe`: it
 installs without questions or administrator rights and starts Zoomies. Windows may
 warn about an unknown publisher, because the app is not signed yet: "More info", then
 "Run anyway". To remove it, use Settings, Apps; your recordings stay.
 
-`Zoomies-0.14.0-win.zip` is the same app without installing.
+`Zoomies-0.15.0-win.zip` is the same app without installing.
 
 It contains FFmpeg (GPL-3.0) and other free software: [LICENSES.md](LICENSES.md) says
 where to get their source code.
