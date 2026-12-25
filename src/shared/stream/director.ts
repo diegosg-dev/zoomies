@@ -1,4 +1,5 @@
 import { LiveCamera, type HeldZoom } from '../planner/liveCamera'
+import { partsOf } from '../planner/frames'
 import type { ZoomSpeed, Rect, ScreenSize } from '../recording/types'
 import type { CursorState } from '../render/cursor'
 
@@ -8,6 +9,8 @@ export type StreamInput =
   | { t: number; type: 'down' | 'up'; x: number; y: number; button: string }
   /** the pointer went off the filmed picture */
   | { t: number; type: 'leave' }
+  /** the window the user works in, then the field in it where that is known */
+  | { t: number; type: 'window'; areas: Rect[] }
   /** typing or scrolling */
   | { t: number; type: 'active' }
   /** a zoom by hand, until the next one; null = none */
@@ -77,6 +80,7 @@ export class StreamDirector {
     if (e.type === 'hold') return this.camera.hold(e.zoom)
     if (e.type === 'active') return this.camera.input(e, e.t)
     if (e.type === 'leave') return
+    if (e.type === 'window') return this.camera.input({ type: 'window', areas: partsOf(e.areas, this.screen) }, e.t)
     const at = { x: e.x / this.screen.width, y: e.y / this.screen.height }
     if (e.type === 'up') this.pressed.delete(e.button)
     else {

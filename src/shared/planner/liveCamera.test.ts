@@ -16,6 +16,48 @@ describe('LiveCamera', () => {
     expect(run(c, 1.7, 7).at(-1)!.zoom).toBeCloseTo(1, 2)
   })
 
+  it('shows all of the window that was clicked, or the field in it, or else the place', () => {
+    const at = (areas: Array<{ x: number; y: number; w: number; h: number }>, x: number, y: number) => {
+      const c = new LiveCamera()
+      c.input({ type: 'window', areas }, 0)
+      c.input({ type: 'click', x, y }, 0)
+      return c.aim(0.1)
+    }
+    const shown = ({ cx, cy, zoom }: { cx: number; cy: number; zoom: number }, r: { x: number; y: number; w: number; h: number }): boolean =>
+      cx - 0.5 / zoom <= r.x && cx + 0.5 / zoom >= r.x + r.w && cy - 0.5 / zoom <= r.y && cy + 0.5 / zoom >= r.y + r.h
+    const dialog = { x: 0.3, y: 0.3, w: 0.4, h: 0.4 }
+    const corner = at([dialog], 0.31, 0.31)
+    expect(corner.zoom).toBeCloseTo(at([], 0.5, 0.5).zoom, 5)
+    expect(shown(corner, dialog)).toBe(true)
+    // larger than the usual zoom shows: a little wider
+    const wide = { x: 0.2, y: 0.2, w: 0.6, h: 0.5 }
+    const wider = at([wide], 0.75, 0.6)
+    expect(wider.zoom).toBeGreaterThan(1.5)
+    expect(wider.zoom).toBeLessThan(1.6)
+    expect(shown(wider, wide)).toBe(true)
+    // nearly the whole screen: the field that was clicked instead
+    const field = { x: 0.1, y: 0.8, w: 0.35, h: 0.05 }
+    expect(shown(at([{ x: 0, y: 0, w: 1, h: 0.96 }, field], 0.44, 0.82), field)).toBe(true)
+    // a window that the click is not in
+    expect(at([dialog], 0.8, 0.8)).toEqual(at([], 0.8, 0.8))
+  })
+
+  it('stands still in a dialog it shows, and gets wider once for a larger window', () => {
+    const c = new LiveCamera()
+    const dialog = { x: 0.3, y: 0.3, w: 0.46, h: 0.46 }
+    c.input({ type: 'window', areas: [dialog] }, 0)
+    c.input({ type: 'click', x: 0.5, y: 0.5 }, 0)
+    const before = c.aim(0.1)
+    c.input({ type: 'click', x: 0.75, y: 0.75 }, 1)
+    expect(c.aim(2)).toEqual(before)
+    c.input({ type: 'window', areas: [{ x: 0.3, y: 0.2, w: 0.6, h: 0.6 }] }, 3)
+    c.input({ type: 'click', x: 0.6, y: 0.5 }, 3)
+    expect(c.aim(3.1).zoom).toBeLessThan(before.zoom)
+    c.input({ type: 'window', areas: [dialog] }, 4)
+    c.input({ type: 'click', x: 0.6, y: 0.5 }, 4)
+    expect(c.aim(4.1).zoom).toBeLessThan(before.zoom) // not in and out all the time
+  })
+
   it('does nothing by itself when automatic zooms are off', () => {
     const c = new LiveCamera()
     c.auto = false

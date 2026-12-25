@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { AimAction, ZoomKey } from '../ipc'
+import { effectiveZoomSegments } from '../planner/projectEdits'
+import type { RecordingMeta } from '../recording/io'
+import { defaultProjectFile } from '../recording/types'
 import { ZoomSteering } from '../planner/steering'
 import { STREAM_DELAY_SEC, StreamDirector, type StreamInput, type StreamPicture } from './director'
 
@@ -50,6 +53,24 @@ const shows = (f: Frame, x: number, y: number): boolean =>
   x >= f.view.x && x <= f.view.x + f.view.w && y >= f.view.y && y <= f.view.y + f.view.h
 
 describe('StreamDirector', () => {
+  it('shows all of a dialog that was clicked at its edge, as the finished video does', () => {
+    const dialog = { x: 600, y: 300, w: 760, h: 440 }
+    const events: StreamInput[] = [{ t: 2, type: 'window', areas: [dialog] }, ...click(2, 1340, 720)]
+    const { view } = play(events, 4).at(-1)!
+    expect(view.x).toBeLessThanOrEqual(dialog.x)
+    expect(view.y).toBeLessThanOrEqual(dialog.y)
+    expect(view.x + view.w).toBeGreaterThanOrEqual(dialog.x + dialog.w)
+    expect(view.y + view.h).toBeGreaterThanOrEqual(dialog.y + dialog.h)
+    // the same in a recording
+    const recorded = effectiveZoomSegments({
+      manifest: { screen: { ...screen, scaleFactor: 1 }, durationSec: 10, files: {} }, project: defaultProjectFile(),
+      events: { version: 1, clock: 'seconds-since-record-start', events: [{ t: 2, type: 'window', id: 'w1', bounds: dialog }, { t: 2, type: 'click', x: 1340, y: 720, button: 'left' }] }
+    } as unknown as RecordingMeta)[0]!
+    expect(recorded.zoom).toBeCloseTo(screen.width / view.w, 1)
+    expect(recorded.x).toBeCloseTo(view.x + view.w / 2, -1)
+    expect(recorded.y).toBeCloseTo(view.y + view.h / 2, -1)
+  })
+
   it('shows the whole picture without clicks', () => {
     const f = play([{ t: 1, type: 'move', x: 5, y: 5 }], 4)
     expect(Math.max(...f.map((x) => x.zoom))).toBeCloseTo(1)

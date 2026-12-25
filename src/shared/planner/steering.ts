@@ -25,7 +25,7 @@ export class ZoomSteering {
 
   /** What the user does in the filmed area. */
   input(e: LiveInput): void {
-    if (e.type !== 'active') this.pointer = { x: e.x, y: e.y }
+    if (e.type === 'move' || e.type === 'click') this.pointer = { x: e.x, y: e.y }
     this.camera.input(e, this.now())
   }
 

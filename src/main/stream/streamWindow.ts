@@ -2,13 +2,14 @@ import { BrowserWindow, ipcMain, screen, type Display, type IpcMainEvent } from 
 import { join } from 'node:path'
 import type { CaptureSource } from '../../shared/capture/capture'
 import type { AimAction, LiveState, StreamLook, StreamMessage, StreamStatus, ViewKey, ZoomKey } from '../../shared/ipc'
+import { partsOf } from '../../shared/planner/frames'
 import type { HeldZoom, LiveInput } from '../../shared/planner/liveCamera'
 import { ZoomSteering } from '../../shared/planner/steering'
 import { nextView } from '../../shared/edit/views'
 import type { SceneView, ScreenSize } from '../../shared/recording/types'
 import type { StreamInput } from '../../shared/stream/director'
-import { displayOf, resolveTarget } from '../capture/backend'
-import { watchInput } from '../capture/inputRecorder'
+import { displayOf, resolveTarget, windowFinder } from '../capture/backend'
+import { followWindows, watchInput, type InputArea } from '../capture/inputRecorder'
 import { windowsApi } from '../capture/windowsApi'
 import { clockNow, startScreenVideo, type ScreenVideo } from './streamVideo'
 
@@ -205,7 +206,15 @@ export class StreamWindow {
       this.deps.aim.input(e)
     }
     const pressed = new Set<string>()
-    const stopInput = await watchInput(() => ({ area, video: size }), api.pointerOnUs, (e) => {
+    const where = (): InputArea => ({ area, video: size })
+    const windows = followWindows(await windowFinder(target.hwnd), where, (e) => {
+      if (e.type !== 'window') return
+      const areas = [e.bounds, ...(e.control ? [e.control] : [])]
+      steer({ type: 'window', areas: partsOf(areas, size) })
+      tell({ t: e.at / 1000, type: 'window', areas })
+    })
+    this.release.push(windows.stop)
+    const stopInput = await watchInput(where, api.pointerOnUs, (e) => {
       const t = e.at / 1000
       // which window has the keyboard does not matter: a click on another program is
       // heard before that program comes to the front, and would be lost
@@ -220,7 +229,7 @@ export class StreamWindow {
       if (e.type === 'move') tell({ t, type: 'move', x: e.x, y: e.y })
       else if (e.type === 'down' || e.type === 'up') tell({ t, type: e.type, x: e.x, y: e.y, button: e.button })
       else if (e.type === 'typing' || e.type === 'scroll') tell({ t, type: 'active' })
-    }, (at) => tell({ t: at / 1000, type: 'leave' }))
+    }, (at) => tell({ t: at / 1000, type: 'leave' }), windows.press)
     this.release.push(stopInput)
     here()
     if (target.hwnd) {

@@ -105,7 +105,7 @@ const backend = createCaptureBackend({
   busyWithApp: () => busyWithApp() || aim.active,
   onInput: (e) => {
     // reaching for Zoomies' own buttons is not part of what is filmed
-    if (e.type === 'active' || !busyWithApp()) recording.input(e)
+    if (e.type === 'active' || e.type === 'window' || !busyWithApp()) recording.input(e)
   },
   isOwnWindow: (name) => OWN_WINDOWS.includes(name),
   onEnded: () => void recording.stop()

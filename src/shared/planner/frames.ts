@@ -17,6 +17,10 @@ const FILLS = 0.94
 
 export const contains = (r: Rect, p: Point): boolean => p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h
 
+/** Places in pixels as parts (0..1) of the filmed picture. */
+export const partsOf = (areas: Rect[], { width, height }: ScreenSize): Rect[] =>
+  areas.map((a) => ({ x: a.x / width, y: a.y / height, w: a.w / width, h: a.h / height }))
+
 /** What is around a place at a moment, the largest first. */
 export type Surroundings = (t: number, p: Point) => Rect[]
 

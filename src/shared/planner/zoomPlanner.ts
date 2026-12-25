@@ -155,7 +155,7 @@ export interface ZoomSegment {
 }
 
 /** Below this a zoom no longer reads as one; follow the cursor instead of widening further. */
-const MIN_FIT_ZOOM = 1.5
+export const MIN_FIT_ZOOM = 1.5
 /** Clicks of one segment should fit inside this fraction of the view. */
 const FIT_FRACTION = 0.7
 

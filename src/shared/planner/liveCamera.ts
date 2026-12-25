@@ -1,8 +1,13 @@
-import type { ZoomSpeed } from '../recording/types'
-import { clampCenter, defaultPlannerOptions, PACE, recenter, type CameraState } from './zoomPlanner'
+import type { Rect, ZoomSpeed } from '../recording/types'
+import { contains, fitting, showAll, shows, zoomFor } from './frames'
+import { clampCenter, defaultPlannerOptions, MIN_FIT_ZOOM, PACE, recenter, type CameraState } from './zoomPlanner'
 
 /** What the user does in the filmed area; places as parts (0..1) of its width and height. */
-export type LiveInput = { type: 'move' | 'click'; x: number; y: number } | { type: 'active' }
+export type LiveInput =
+  | { type: 'move' | 'click'; x: number; y: number }
+  | { type: 'active' }
+  /** the window the user works in, then the field in it where that is known; until the next one */
+  | { type: 'window'; areas: Rect[] }
 
 /** A zoom the user holds while recording. */
 export interface HeldZoom {
@@ -15,6 +20,9 @@ export interface HeldZoom {
 }
 
 const WHOLE = { width: 1, height: 1 }
+/** frames.ts thinks in pixels: the filmed area as if it had this many in both directions */
+const GRID = 2000
+const GRID_SCREEN = { width: GRID, height: GRID }
 const { maxZoom, followFree } = defaultPlannerOptions(WHOLE, 0)
 export const NORMAL_ZOOM = maxZoom
 export const CLOSEST_ZOOM = 5
@@ -55,6 +63,10 @@ export class LiveCamera {
   auto = true
   speed: ZoomSpeed = 'normal'
   private held: HeldZoom | null = null
+  /** how close an automatic zoom is */
+  private level = maxZoom
+  /** window and field on the grid */
+  private areas: Rect[] = []
   private pointer = { x: 0.5, y: 0.5 }
   private target = { x: 0.5, y: 0.5 }
   /** since when the pointer is outside the free part */
@@ -80,9 +92,21 @@ export class LiveCamera {
       if (now < this.until) this.until = now + HOLD_SEC
       return
     }
+    if (e.type === 'window') {
+      this.areas = e.areas.map((a) => ({ x: a.x * GRID, y: a.y * GRID, w: a.w * GRID, h: a.h * GRID }))
+      return
+    }
     this.pointer = { x: e.x, y: e.y }
     if (e.type === 'click') {
-      if (!this.held && now > this.until) this.target = { ...this.pointer }
+      if (!this.held) {
+        // like the finished video: all of the window or field, if that is still a zoom
+        const level = Math.min(maxZoom, zoomFor(this.around(), GRID_SCREEN, MIN_FIT_ZOOM) ?? maxZoom)
+        const isNew = now > this.until
+        if (isNew || level < this.level - 0.01) {
+          this.target = this.framed(isNew ? this.pointer : this.target, level)
+          this.level = level
+        }
+      }
       this.until = now + HOLD_SEC
     }
     this.follow(now, e.type === 'click')
@@ -101,7 +125,7 @@ export class LiveCamera {
   /** Where the camera is going, and how close. */
   private goal(now: number): CameraState {
     if (!this.zoomed(now)) return { cx: 0.5, cy: 0.5, zoom: 1 }
-    return clampCenter(this.target.x, this.target.y, this.held?.zoom ?? maxZoom, WHOLE)
+    return clampCenter(this.target.x, this.target.y, this.held?.zoom ?? this.level, WHOLE)
   }
 
   /** The camera at this moment; call it for every picture. */
@@ -137,19 +161,36 @@ export class LiveCamera {
     return clampCenter(this.at.cx, this.at.cy, Math.exp(this.at.zoom), WHOLE)
   }
 
+  /** What the pointer is in, the largest first. */
+  private around(): Rect[] {
+    const p = { x: this.pointer.x * GRID, y: this.pointer.y * GRID }
+    return this.areas[0] && contains(this.areas[0], p) ? this.areas.filter((a) => contains(a, p)) : []
+  }
+
+  /** The middle of the picture, moved so that all of the window or field is in it, where that is possible. */
+  private framed(c: { x: number; y: number }, zoom: number): { x: number; y: number } {
+    const size = GRID / zoom
+    const area = fitting(this.around(), size, size)
+    if (!area) return { ...c }
+    const to = showAll({ x: c.x * GRID, y: c.y * GRID }, area, size, size)
+    return { x: to.x / GRID, y: to.y / GRID }
+  }
+
   private follow(now: number, clicked: boolean): void {
     if (!this.zoomed(now) || this.held?.still) return
     const c = this.goal(now)
     const size = 1 / c.zoom
     const off = Math.max(Math.abs(this.pointer.x - c.cx), Math.abs(this.pointer.y - c.cy)) / size
-    if (off <= followFree) {
+    const area = fitting(this.around(), size * GRID, size * GRID)
+    if (off <= followFree || (area && shows({ x: c.cx * GRID, y: c.cy * GRID }, area, size * GRID, size * GRID))) {
       this.away = null
       return
     }
     this.away ??= now
     if (!clicked && off < LEAVING && now - this.away < PASSING_SEC) return
     this.away = null
-    const next = clampCenter(recenter(c.cx, this.pointer.x, size), recenter(c.cy, this.pointer.y, size), c.zoom, WHOLE)
+    const to = this.framed({ x: recenter(c.cx, this.pointer.x, size), y: recenter(c.cy, this.pointer.y, size) }, c.zoom)
+    const next = clampCenter(to.x, to.y, c.zoom, WHOLE)
     this.target = { x: next.cx, y: next.cy }
   }
 }

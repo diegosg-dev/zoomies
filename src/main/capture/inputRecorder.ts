@@ -22,6 +22,29 @@ export interface WindowFinder {
   windowInFront(): WindowPlace | null
 }
 
+/** Notes the window under every press, and what opened because of it. `press` belongs into `watchInput`. */
+export function followWindows(windows: WindowFinder, where: () => InputArea, onEvent: (e: CapturedEvent) => void): { press(at: number, x: number, y: number): void; stop(): void } {
+  const log = new WindowLog()
+  let later: NodeJS.Timeout[] = []
+  const see = (at: number, find: () => WindowPlace | null): void => {
+    try {
+      const e = log.see(at, find(), where())
+      if (e) onEvent(e)
+    } catch {
+      // a window that closes at this moment; the zoom goes to the click instead
+    }
+  }
+  const stop = (): void => later.forEach(clearTimeout)
+  return {
+    press(at, x, y) {
+      see(at, () => windows.windowAt(x, y))
+      stop()
+      later = OPENED_AFTER_MS.map((ms) => setTimeout(() => see(Date.now(), () => windows.windowInFront()), ms))
+    },
+    stop
+  }
+}
+
 /** The recording and the window for OBS can listen at the same time; the hook runs while anybody does. */
 let listeners = 0
 
@@ -134,34 +157,16 @@ export async function startInputRecording(
     if (lines.length > 0) writing = writing.then(() => appendFile(logPath, lines + '\n', 'utf8')).catch(() => undefined)
     return writing
   }
-  const log = new WindowLog()
-  let later: NodeJS.Timeout[] = []
-  const see = (at: number, find: () => WindowPlace | null): void => {
-    try {
-      const e = log.see(at, find(), where())
-      if (e) pending.push(e)
-    } catch {
-      // a window that closes at this moment; the zoom goes to the click instead
-    }
+  const note = (e: CapturedEvent): void => {
+    pending.push(e)
+    onEvent(e)
   }
-  const stop = await watchInput(
-    where, ignore,
-    (e) => {
-      pending.push(e)
-      onEvent(e)
-    },
-    undefined,
-    (at, x, y) => {
-      if (!windows) return
-      see(at, () => windows.windowAt(x, y))
-      later.forEach(clearTimeout)
-      later = OPENED_AFTER_MS.map((ms) => setTimeout(() => see(Date.now(), () => windows.windowInFront()), ms))
-    }
-  )
+  const follow = windows && followWindows(windows, where, note)
+  const stop = await watchInput(where, ignore, note, undefined, follow?.press)
   const timer = setInterval(() => void flush(), FLUSH_MS)
   return async () => {
     clearInterval(timer)
-    later.forEach(clearTimeout)
+    follow?.stop()
     stop()
     await flush()
   }
