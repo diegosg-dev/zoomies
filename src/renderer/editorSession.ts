@@ -285,6 +285,8 @@ export class EditorSession {
       const made = await api.transcribeCaptions(this.dir)
       this.modelBytes.value = 0
       this.edit((p) => ({ ...p, captions: made.captions! }))
+      const repeats = made.captions!.repeats?.length ?? 0
+      if (repeats > 0 && this.project.value.cutRepeats !== false) toast('info', `Also cut out: ${repeats === 1 ? 'one sentence' : `${repeats} sentences`} you began and said again.`)
     } catch (e) {
       failed('')(e)
     } finally {

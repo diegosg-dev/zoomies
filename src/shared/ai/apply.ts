@@ -1,5 +1,5 @@
 import type { CutRange } from '../audio/silence'
-import { activeSilences, addCut, effectiveTimeline, mergeRanges, MIN_VIDEO_SEC, trimOf } from '../edit/cuts'
+import { activeCuts, addCut, automaticCuts, effectiveTimeline, mergeRanges, MIN_VIDEO_SEC, trimOf } from '../edit/cuts'
 import { MIN_VIEW_SEC, setView } from '../edit/views'
 import { editZoom, MIN_ZOOM_SEC, removeZoom, zoomBlocks, zoomGapSec } from '../planner/projectEdits'
 import type { RecordingMeta } from '../recording/io'
@@ -34,7 +34,7 @@ export interface EditRequest {
     camera?: boolean; camera_size?: number; camera_corner?: 'tl' | 'tr' | 'bl' | 'br'; camera_shape?: 'rounded' | 'circle'; camera_mirror?: boolean
   }
   behavior?: {
-    cut_silences?: boolean; auto_zoom?: boolean; auto_views?: boolean; zoom_strength?: number
+    cut_silences?: boolean; cut_repeats?: boolean; auto_zoom?: boolean; auto_views?: boolean; zoom_strength?: number
     zoom_early?: number; zoom_stay?: number
     speed?: ZoomSpeed; motion_blur?: number; voice?: number; computer_sound?: number
   }
@@ -156,7 +156,7 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
     const { mic, system } = { mic: b.voice, system: b.computer_sound }
     project = {
       ...project,
-      ...given({ cutSilences: b.cut_silences, autoZoom: b.auto_zoom, autoViews: b.auto_views, zoomStrength: b.zoom_strength }),
+      ...given({ cutSilences: b.cut_silences, cutRepeats: b.cut_repeats, autoZoom: b.auto_zoom, autoViews: b.auto_views, zoomStrength: b.zoom_strength }),
       motion: { ...project.motion, ...given({ speed: b.speed, blur: b.motion_blur, leadSec: b.zoom_early, staySec: b.zoom_stay }) },
       audio: { ...project.audio, ...given({ mic, system }) }
     }
@@ -167,10 +167,10 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
   // ---------- cuts ----------
   each(ask.restore, 'restore', (r, _one, where) => {
     const trimmed = trimOf(project, durationSec)
-    const back = silences.filter((c) => overlaps(c, r))
+    const back = automaticCuts(silences, project).filter((c) => overlaps(c, r))
     const byHand = (project.cuts ?? []).some((c) => overlaps(c, r))
-    const bySilence = project.cutSilences !== false && back.some((c) => !(project.keep ?? []).some((k) => overlaps(c, k)))
-    if (!byHand && !bySilence) {
+    const byItself = back.some((c) => !(project.keep ?? []).some((k) => overlaps(c, k)))
+    if (!byHand && !byItself) {
       problems.push(`${where}: nothing is cut from ${span(r)}${r.start < trimmed.start || r.end > trimmed.end ? '; it is outside of trim, so change that' : ''}`)
       return
     }
@@ -196,7 +196,7 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
   if (ask.cut || ask.trim) {
     // Zoomies ignores cuts that leave nothing of the video
     const whole = [project.trim ?? { start: 0, end: durationSec }]
-    const left = [...(project.cuts ?? []), ...activeSilences(silences, project)].reduce(without, whole).reduce((n, k) => n + k.end - k.start, 0)
+    const left = [...(project.cuts ?? []), ...activeCuts(silences, project)].reduce(without, whole).reduce((n, k) => n + k.end - k.start, 0)
     if (left < MIN_VIDEO_SEC) problems.push('cut and trim: hardly anything would be left of the video')
   }
 
@@ -320,7 +320,7 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
 
   if (problems.length > 0) throw new EditRefused(problems)
   const clean = sanitizeProject(project)
-  if (ask.cut || ask.restore || ask.trim || ask.behavior?.cut_silences !== undefined) warnings.push(...badCuts(meta, clean, silences, ask.cut ?? []))
+  if (ask.cut || ask.restore || ask.trim || ask.behavior?.cut_silences !== undefined || ask.behavior?.cut_repeats !== undefined) warnings.push(...badCuts(meta, clean, silences, ask.cut ?? []))
   if (JSON.stringify(clean) === JSON.stringify(sanitizeProject(meta.project))) {
     throw new EditRefused([done.length > 0 ? 'the video is already like that' : 'say what to change: cut, restore, trim, add_zooms, change_zooms, remove_zooms, views, captions, look or behavior'])
   }

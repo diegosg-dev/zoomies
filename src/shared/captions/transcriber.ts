@@ -2,7 +2,11 @@ import { execFile, spawn } from 'node:child_process'
 import { readFile, rm } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { promisify } from 'node:util'
+import { measureLoudness } from '../audio/decode'
+import { pausesIn } from '../audio/silence'
 import type { CaptionWord } from '../recording/types'
+import { settleWords } from './settle'
+import { longPauses, writeSpeechOnly } from './speechOnly'
 
 const execFileAsync = promisify(execFile)
 
@@ -152,9 +156,22 @@ export interface WhisperCppOptions {
   language?: string
 }
 
+/**
+ * The speech program writes what people meant to say, and leaves out false starts. It goes on in the style of
+ * what it believes came before, so a text full of them makes it write them down too. Zoomies has to know
+ * about them: they are what it cuts. In another language than the recording it would begin to translate.
+ */
+export const SLIPS: Record<string, string> = {
+  en: 'So the- so the, um, I went I went to the uh, to the store and I, I mean, we click on the, we click on the button.',
+  de: 'Also die- also die, ähm, ich bin ich bin in den äh, in den Laden gegangen und ich, ich meine, wir klicken auf den, wir klicken auf den Knopf.',
+  es: 'Entonces el- entonces el, eh, yo fui yo fui a la eh, a la tienda y yo, o sea, hacemos clic en el, hacemos clic en el botón.',
+  fr: 'Alors le- alors le, euh, je suis allé je suis allé au euh, au magasin et je, je veux dire, on clique sur le, on clique sur le bouton.'
+}
+
 /** One entry per word with its time, in JSON; checked against the source of whisper.cpp v1.9.1. */
 export const whisperArgs = (model: string, audio: string, outBase: string, language = 'auto'): string[] => [
-  '-m', model, '-f', audio, '-l', language, '-ml', '1', '-sow', '-sns', '-oj', '-of', outBase, '-np', '-pp'
+  '-m', model, '-f', audio, '-l', language, '-ml', '1', '-sow', '-sns', '-oj', '-of', outBase, '-np', '-pp',
+  ...(SLIPS[language] ? ['--prompt', SLIPS[language], '--carry-initial-prompt'] : [])
 ]
 
 /** Windows: the program could not start because a system library is missing */
@@ -163,7 +180,8 @@ const DLL_NOT_FOUND = 0xc0000135
 const NO_RUNTIME =
   'captions need the free "Visual C++ Redistributable" from Microsoft. Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe and try again.'
 
-function runWhisper(cli: string, args: string[], cwd: string, onProgress?: (f: number) => void, signal?: AbortSignal): Promise<void> {
+/** Resolves with the end of what it printed besides the result. */
+function runWhisper(cli: string, args: string[], cwd: string, onProgress?: (f: number) => void, signal?: AbortSignal): Promise<string> {
   return new Promise((res, rej) => {
     const proc = spawn(cli, args, { cwd, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], ...(signal ? { signal } : {}) })
     let tail = ''
@@ -174,7 +192,7 @@ function runWhisper(cli: string, args: string[], cwd: string, onProgress?: (f: n
     })
     proc.once('error', rej)
     proc.once('close', (code) => {
-      if (code === 0) res()
+      if (code === 0) res(tail)
       else if (code === DLL_NOT_FOUND) rej(new Error(NO_RUNTIME))
       else rej(new Error(`the speech program stopped (${code}): ${tail.trim().split('\n').slice(-2).join(' ')}`))
     })
@@ -190,22 +208,31 @@ export function createWhisperCppTranscriber(opts: WhisperCppOptions): Transcribe
       // (a user called Łukasz), so it runs inside the recording folder and gets
       // relative names, which are always plain.
       const base = '.zoomies-transcript'
+      const whole = join(req.workDir, `${base}.whole.wav`)
       const wav = join(req.workDir, `${base}.wav`)
       const json = join(req.workDir, `${base}.json`)
       try {
         await execFileAsync(
           opts.ffmpeg,
-          ['-y', '-hide_banner', '-loglevel', 'error', '-i', req.audioPath, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav],
+          ['-y', '-hide_banner', '-loglevel', 'error', '-i', req.audioPath, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', whole],
           { windowsHide: true, ...(req.signal ? { signal: req.signal } : {}) }
         )
-        const args = whisperArgs(relative(req.workDir, opts.modelPath), `${base}.wav`, base, opts.language)
-        await runWhisper(opts.cliPath, [...(opts.cliArgs ?? []), ...args], req.workDir, req.onProgress, req.signal)
-        const words = parseWhisperJson(JSON.parse(await readFile(json, 'utf8')) as unknown, req.durationSec)
+        const pauses = pausesIn(await measureLoudness(opts.ffmpeg, whole, 16000), req.durationSec)
+        const back = await writeSpeechOnly(whole, wav, longPauses(pauses, req.durationSec))
+        if (back.durationNew < 0.2) throw new Error('no speech was found in this recording')
+        const model = relative(req.workDir, opts.modelPath)
+        const run = (args: string[], onProgress?: (f: number) => void): Promise<string> =>
+          runWhisper(opts.cliPath, [...(opts.cliArgs ?? []), ...args], req.workDir, onProgress, req.signal)
+        const language = opts.language ?? /detected language: (\w+)/.exec(await run(['-m', model, '-f', `${base}.wav`, '-l', 'auto', '-dl']))?.[1]
+        await run(whisperArgs(model, `${base}.wav`, base, language), req.onProgress)
+        const words = parseWhisperJson(JSON.parse(await readFile(json, 'utf8')) as unknown, back.durationNew)
+          // a word that ends where a pause was taken out ends before it
+          .map((w) => ({ ...w, startSec: back.toOld(w.startSec + 1e-4) - 1e-4, endSec: back.toOld(w.endSec) }))
         if (words.length === 0) throw new Error('no speech was found in this recording')
-        return words
+        return settleWords(words, pauses)
       } finally {
         // temp transcript files must not linger in the recording folder
-        await Promise.all([wav, json].map((f) => rm(f, { force: true }).catch(() => undefined)))
+        await Promise.all([whole, wav, json].map((f) => rm(f, { force: true }).catch(() => undefined)))
       }
     }
   }

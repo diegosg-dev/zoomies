@@ -98,6 +98,10 @@ export function detectSilences(
   return silencesIn(meter, durationSec, opts)
 }
 
+/** Where nobody speaks, exactly: nothing is added at the ends, unlike for cuts. */
+export const pausesIn = (meter: LoudnessMeter, durationSec: number): CutRange[] =>
+  silencesIn(meter, durationSec, { ...defaultSilenceOptions(), minSilenceSec: 0.2, mergeGapSec: 0.05, padStartSec: 0, padEndSec: 0, edgeGuardSec: 0, maxCutFraction: 1 })
+
 function silencesIn(meter: LoudnessMeter, durationSec: number, opts: SilenceOptions): CutRange[] {
   const frameDbs = meter.levels
   if (frameDbs.length === 0) return []

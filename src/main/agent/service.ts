@@ -92,6 +92,7 @@ const isStep = (v: unknown): v is UndoStep => {
   return typeof s === 'object' && s !== null && typeof s.before === 'object' && s.before !== null && Array.isArray(s.added) && typeof s.after === 'string'
 }
 
+const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
 const text = (t: string): AgentContent => ({ type: 'text', text: t })
 const sec = (v: number): number => Math.round(v * 100) / 100
 /** one line for every entry: easy to read and much shorter than indented JSON */
@@ -309,10 +310,11 @@ export class AgentService {
       let before = meta.project
       const after = await this.host.change(dir, (now) => {
         before = now
-        return { ...now, captions: { ...now.captions, ...made.captions! } }
+        return { ...now, captions: { ...made.captions!, ...(now.captions?.size ? { size: now.captions.size } : {}) } }
       }, `${who} made captions`)
       await this.remember(dir, before, after)
-      return `Captions are ready: ${made.captions!.segments.length} sentences. get_recording has them now.`
+      const repeats = made.captions!.repeats?.length ?? 0
+      return `Captions are ready: ${made.captions!.segments.length} sentences. get_recording has them now.${repeats > 0 && after.cutRepeats !== false ? ` ${count(repeats, 'attempt')} at a sentence that was said again ${repeats === 1 ? 'is' : 'are'} cut out now; restore brings them back.` : ''}`
     })
   }
 

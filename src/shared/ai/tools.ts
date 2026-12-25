@@ -53,7 +53,7 @@ const place = {
 /** Every field of `edit` apart from the recording; ai/apply.ts carries them out. */
 export const EDIT_FIELDS: Record<string, Schema> = {
   cut: list(range, 'Parts to leave out. Cut between words: about 0.1 s before the first word that stays, 0.15 s after the last.'),
-  restore: list(range, 'Parts to bring back that were cut, by hand or because of silence. A silence comes back whole.'),
+  restore: list(range, 'Parts to bring back that were cut, by hand, because of silence or because it was said again. Those come back whole.'),
   trim: object(span, ['start', 'end'], 'Where the video begins and ends.'),
   add_zooms: list(object({ ...span, ...place, ...zoomKind }, ['start', 'end', 'x', 'y', 'scale']), 'New zooms. They may not overlap others.'),
   change_zooms: list(
@@ -89,6 +89,7 @@ export const EDIT_FIELDS: Record<string, Schema> = {
   }, [], 'How the video looks.'),
   behavior: object({
     cut_silences: flag('leave pauses in the talking out'),
+    cut_repeats: flag('leave out what was said again right after; known once there are captions'),
     auto_zoom: flag('zoom to clicks by itself'),
     auto_views: flag('change between face and screen by itself'),
     zoom_strength: number(0, 2, 'for all automatic zooms, 1 = normal'),

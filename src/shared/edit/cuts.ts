@@ -26,13 +26,19 @@ export function trimOf(project: ProjectFile, durationSec: number): TimeRange {
   return end - start >= MIN_VIDEO_SEC ? { start, end } : { start: 0, end: durationSec }
 }
 
+/** What Zoomies cuts by itself: pauses, and what was said again. `keep` is not looked at yet. */
+export const automaticCuts = (silences: CutRange[], project: ProjectFile): CutRange[] => [
+  ...(project.cutSilences === false ? [] : silences),
+  ...(project.cutRepeats === false ? [] : (project.captions?.repeats ?? []))
+]
+
 /** The automatic cuts the user did not take back. */
-export const activeSilences = (silences: CutRange[], project: ProjectFile): CutRange[] =>
-  project.cutSilences === false ? [] : silences.filter((c) => !(project.keep ?? []).some((k) => overlaps(c, k)))
+export const activeCuts = (silences: CutRange[], project: ProjectFile): CutRange[] =>
+  automaticCuts(silences, project).filter((c) => !(project.keep ?? []).some((k) => overlaps(c, k)))
 
 /**
  * Everything that is left out of the video, in original time: the ends that
- * were trimmed, ranges removed by hand, and silences. Preview, timeline and
+ * were trimmed, ranges removed by hand, silences, and what was said again. Preview, timeline and
  * export all use this one answer.
  */
 export function effectiveCuts(silences: CutRange[], project: ProjectFile, durationSec: number): CutRange[] {
@@ -41,7 +47,7 @@ export function effectiveCuts(silences: CutRange[], project: ProjectFile, durati
     { start: 0, end: trim.start },
     { start: trim.end, end: durationSec }
   ].filter((r) => r.end > r.start)
-  const all = mergeRanges([...ends, ...(project.cuts ?? []), ...activeSilences(silences, project)])
+  const all = mergeRanges([...ends, ...(project.cuts ?? []), ...activeCuts(silences, project)])
     .map((r) => ({ start: Math.max(0, r.start), end: Math.min(durationSec, r.end) }))
     .filter((r) => r.end > r.start)
   const left = durationSec - all.reduce((a, c) => a + c.end - c.start, 0)
@@ -76,6 +82,6 @@ export function restoreRange(project: ProjectFile, silences: CutRange[], range: 
   return {
     ...project,
     cuts: (project.cuts ?? []).filter((c) => !inside(c)),
-    keep: mergeRanges([...(project.keep ?? []), ...activeSilences(silences, project).filter(inside)])
+    keep: mergeRanges([...(project.keep ?? []), ...activeCuts(silences, project).filter(inside)])
   }
 }

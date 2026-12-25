@@ -80,7 +80,7 @@ export function sanitizeCaptions(v: unknown): CaptionsSettings | undefined {
     .map(sanitizeCaptionSegment)
     .filter((s): s is CaptionSegment => s !== null)
     .sort((a, b) => a.startSec - b.startSec)
-  return { enabled: c.enabled !== false, segments, ...option('size', c.size, 0.6, 1.8) }
+  return { enabled: c.enabled !== false, segments, ...filled('repeats', ranges(c.repeats)), ...option('size', c.size, 0.6, 1.8) }
 }
 
 const DAY = 24 * 3600
@@ -175,6 +175,7 @@ export function sanitizeProject(input: unknown): ProjectFile {
       ...(image ? { image } : {})
     },
     cutSilences: p.cutSilences === false ? false : true,
+    ...(p.cutRepeats === false ? { cutRepeats: false } : {}),
     ...(aspect && aspect !== '16:9' ? { aspect } : {}),
     ...(p.autoZoom === false ? { autoZoom: false } : {}),
     ...(strength !== 1 ? { zoomStrength: strength } : {}),

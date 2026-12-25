@@ -20,7 +20,8 @@
     "check:load": "npm run build && vite-node scripts/check-load.ts",
     "check:speed": "npm run build && vite-node scripts/check-speed.ts",
     "check:stream": "npm run build && vite-node scripts/check-stream.ts",
-    "check:agent": "npm run build && vite-node scripts/check-agent.ts"
+    "check:agent": "npm run build && vite-node scripts/check-agent.ts",
+    "check:speech": "vite-node scripts/check-speech.ts"
   },
   "build": {
     "appId": "app.zoomies.desktop",

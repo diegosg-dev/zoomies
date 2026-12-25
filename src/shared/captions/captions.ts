@@ -1,4 +1,5 @@
-import type { CaptionSegment, CaptionsSettings, CaptionWord, ProjectFile } from '../recording/types'
+import type { CaptionSegment, CaptionsSettings, CaptionWord, ProjectFile, TimeRange } from '../recording/types'
+import { findRepeats } from './repeats'
 
 /**
  * Captions are pure decisions, like the zoom planner: words in, caption
@@ -46,7 +47,9 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 export function groupWordsIntoSegments(
   words: CaptionWord[],
   durationSec: number,
-  opts: GroupingOptions = defaultGroupingOptions()
+  opts: GroupingOptions = defaultGroupingOptions(),
+  /** attempts that are cut out: no caption reaches across their ends, or it would show words that are gone */
+  repeats: TimeRange[] = []
 ): CaptionSegment[] {
   const sorted = [...words]
     .filter((w) => typeof w.text === 'string' && w.text.trim().length > 0)
@@ -62,6 +65,7 @@ export function groupWordsIntoSegments(
   let current: CaptionWord[] = []
   /** the next group goes on with the same sentence, only the room ran out */
   let continues = false
+  const attempt = (w: CaptionWord): number => repeats.findIndex((r) => w.startSec >= r.start - 1e-6 && w.startSec < r.end - 1e-6)
   const flush = (full = false): void => {
     if (current.length > 0) groups.push({ words: current, continues })
     continues = full
@@ -94,7 +98,7 @@ export function groupWordsIntoSegments(
       const gap = w.startSec - prev.endSec > opts.gapSec
       // a new sentence starts a new caption, unless the last one was a single word ("OK.")
       const sentence = current.length > 1 && /[.?!…]["'”»)]*$/.test(prev.text)
-      if (sentence || gap) flush()
+      if (sentence || gap || attempt(prev) !== attempt(w)) flush()
       else if (wouldExceedWords || wouldExceedChars || wouldExceedTime) flush(true)
     }
     current.push(w)
@@ -110,6 +114,9 @@ export function groupWordsIntoSegments(
   segments.forEach((seg, i) => {
     const next = segments[i + 1]
     if (next) seg.endSec = Math.max(seg.startSec, Math.min(seg.endSec, next.startSec))
+    // cuts are moved to whole pictures, so stay clear of the end
+    const gone = repeats.find((r) => seg.startSec < r.end && seg.endSec > r.end - 0.04 && seg.words![0]!.startSec < r.end)
+    if (gone) seg.endSec = Math.max(seg.startSec, gone.end - 0.04)
   })
   return segments
 }
@@ -246,12 +253,15 @@ export function captionsToSrt(segments: CaptionSegment[], toNew?: (tOld: number)
  * previous caption segments. Pure: returns a new project object.
  */
 export function applyTranscription(project: ProjectFile, words: CaptionWord[], durationSec: number): ProjectFile {
+  const repeats = findRepeats(words)
+  const { repeats: _, ...captions } = project.captions ?? {}
   return {
     ...project,
     captions: {
-      ...project.captions,
+      ...captions,
       enabled: true,
-      segments: groupWordsIntoSegments(words, durationSec)
+      segments: groupWordsIntoSegments(words, durationSec, defaultGroupingOptions(), repeats),
+      ...(repeats.length > 0 ? { repeats } : {})
     }
   }
 }

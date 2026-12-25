@@ -433,7 +433,7 @@ app.whenReady().then(() => {
     const made = await captionsFor(r.dir, r.meta, report)
     // edits made in the meantime win over the project the captions started from
     const now = (await readRecordingMeta(r.dir)).project
-    const project = { ...now, captions: { ...now.captions, ...made.captions! } }
+    const project = { ...now, captions: { ...made.captions!, ...(now.captions?.size ? { size: now.captions.size } : {}) } }
     await projectFile.save(r.dir, project)
     return project
   })

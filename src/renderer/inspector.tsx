@@ -467,6 +467,13 @@ function Captions({ session }: P) {
         <Switch on={captions.enabled} label="Show captions" hint="Also saved as a subtitle file" onChange={(enabled) => set({ enabled })} />
         <Slider label="Size" value={captions.size ?? 1} min={0.6} max={1.8} step={0.05} normal={1} onChange={(size) => set({ size }, 'captions')} />
       </Group>
+      <Group title="Said twice">
+        <Switch
+          on={session.project.value.cutRepeats !== false} label="Cut out repeated sentences"
+          hint={captions.repeats?.length ? `${captions.repeats.length} found; the last one stays` : 'None found in this recording'}
+          onChange={(on) => session.edit((p) => ({ ...p, cutRepeats: on }))}
+        />
+      </Group>
       <Group title="Text">
         <div class="caption-list">
           {captions.segments.map((s) => <CaptionRow key={s.id} session={session} segment={s} active={s.id === active} />)}

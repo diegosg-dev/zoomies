@@ -83,8 +83,9 @@ Leave a part out:
 
 ${json(EXAMPLES.cut)}
 
-Silences are cut by themselves (\`"cutSilences": false\` switches that off for all). To keep one that is in
-\`${AI_FILES.overview}\` with \`"by": "silence"\`, name a range that touches it:
+Silences are cut by themselves (\`"cutSilences": false\` switches that off for all). What was said again right after is cut too, once
+there are captions (\`"cutRepeats": false\`). To keep one that is in \`${AI_FILES.overview}\` with \`"by": "silence"\` or
+\`"repeat"\`, name a range that touches it:
 
 ${json(EXAMPLES.keep)}
 

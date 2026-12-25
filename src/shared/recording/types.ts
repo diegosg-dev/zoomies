@@ -179,6 +179,8 @@ export interface CaptionSegment {
 export interface CaptionsSettings {
   enabled: boolean
   segments: CaptionSegment[]
+  /** attempts at a sentence that was then said again (captions/repeats.ts); found while listening */
+  repeats?: TimeRange[]
   /** 1 = normal */
   size?: number
 }
@@ -195,6 +197,8 @@ export interface ProjectFile {
   autoZoom?: boolean
   /** automatic silence cutting at export (default true) */
   cutSilences?: boolean
+  /** leave out what was said again right after (default true); only known once there are captions */
+  cutRepeats?: boolean
   /**
    * Global multiplier on the automatic zoom level (default 1). Applies only
    * to zooms without an explicit per-zoom scale override.

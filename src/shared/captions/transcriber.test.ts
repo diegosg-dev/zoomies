@@ -141,20 +141,29 @@ describe('createWhisperCppTranscriber', () => {
 const arg = (n) => process.argv[process.argv.indexOf(n) + 1]
 const wav = readFileSync(arg('-f'))
 if (wav.readUInt32LE(24) !== 16000 || wav.readUInt16LE(22) !== 1) process.exit(3)
-if (readFileSync(arg('-m'), 'utf8') !== 'model' || arg('-l') !== 'auto' || arg('-ml') !== '1') process.exit(4)
+if (readFileSync(arg('-m'), 'utf8') !== 'model') process.exit(4)
+if (process.argv.includes('-dl')) {
+  console.error('whisper_full_with_state: auto-detected language: es (p = 0.98)')
+  process.exit(0)
+}
+if (arg('-l') !== 'es' || arg('-ml') !== '1' || !arg('--prompt').startsWith('Entonces')) process.exit(5)
+const seconds = (wav.length - 44) / 32000
+if (seconds < 2.9 || seconds > 3.1) process.exit(6) // 9 s, of which 6 are only silence
 console.error('whisper_print_progress_callback: progress =  50%')
-writeFileSync(arg('-of') + '.json', JSON.stringify({ transcription: [{ text: ' hola', offsets: { from: 100, to: 400 } }] }))
+writeFileSync(arg('-of') + '.json', JSON.stringify({ transcription: [{ text: ' hola', offsets: { from: 0, to: 1000 } }, { text: ' adiós', offsets: { from: 1000, to: 2900 } }] }))
 `)
       const rec = join(dir, 'grabación')
       await mkdir(rec)
       await writeFile(join(dir, 'model.bin'), 'model')
       const ffmpeg = resolveFfmpegPath()
-      execFileSync(ffmpeg, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=d=1:r=48000', '-ac', '2', join(rec, 'mic.wav')])
+      execFileSync(ffmpeg, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'aevalsrc=if(between(t\\,4\\,4.5)+between(t\\,7.5\\,8)\\,0.3*sin(2000*t)\\,0):d=9:s=48000', '-ac', '2', join(rec, 'mic.wav')])
       const seen: number[] = []
       const words = await createWhisperCppTranscriber({ ffmpeg, cliPath: process.execPath, cliArgs: [cli], modelPath: join(dir, 'model.bin') }).transcribe({
-        audioPath: join(rec, 'mic.wav'), durationSec: 1, workDir: rec, onProgress: (f) => seen.push(f)
+        audioPath: join(rec, 'mic.wav'), durationSec: 9, workDir: rec, onProgress: (f) => seen.push(f)
       })
-      expect(words).toEqual([{ text: 'hola', startSec: 0.1, endSec: 0.4 }])
+      expect(words.map((w) => w.text)).toEqual(['hola', 'adiós'])
+      const times = words.flatMap((w) => [w.startSec, w.endSec])
+      ;[4, 4.5, 7.5, 8].forEach((t, i) => expect(Math.abs(times[i]! - t), `${times}`).toBeLessThan(0.05))
       expect(seen).toEqual([0.5])
       expect(await readdir(rec)).toEqual(['mic.wav'])
     } finally {

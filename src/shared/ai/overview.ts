@@ -18,7 +18,7 @@ export interface Overview {
   finishedSec: number
   /** what is said; null = nobody has listened to it yet */
   speech: { sentences: Array<TimeRange & { text: string }>; words: Array<[start: number, end: number, word: string]> } | null
-  cuts: Array<TimeRange & { by: 'silence' | 'project.json' }>
+  cuts: Array<TimeRange & { by: 'silence' | 'repeat' | 'project.json' }>
   /** each one as it would stand in project.json */
   zooms: Array<ZoomEdit & { by: 'Zoomies' | 'project.json' }>
   /** null without a camera */
@@ -49,7 +49,8 @@ export function overviewOf(meta: RecordingMeta, silences: CutRange[]): Overview 
   const { durationSec } = manifest
   const timeline = effectiveTimeline(silences, project, durationSec)
   const own = new Set(project.zooms.map((z) => z.id))
-  const without = { ...project, cutSilences: false }
+  const without = { ...project, cutSilences: false, cutRepeats: false }
+  const repeats = effectiveCuts([], { ...project, cuts: [], cutSilences: false }, durationSec)
   const byHand = effectiveCuts(silences, without, durationSec)
   const segments = project.captions?.segments
   const camera = manifest.files.webcam !== null && project.webcamBubble?.enabled !== false
@@ -67,7 +68,8 @@ export function overviewOf(meta: RecordingMeta, silences: CutRange[]): Overview 
       : null,
     cuts: effectiveCuts(silences, project, durationSec).map((c) => {
       const middle = (c.start + c.end) / 2
-      return { ...span(c), by: byHand.some((h) => h.start <= middle && middle <= h.end) ? 'project.json' : 'silence' }
+      const within = (all: TimeRange[]): boolean => all.some((h) => h.start <= middle && middle <= h.end)
+      return { ...span(c), by: within(byHand) ? 'project.json' : within(repeats) ? 'repeat' : 'silence' }
     }),
     zooms: zoomBlocks(meta).map((z) => ({
       id: z.id, startSec: sec(z.startSec), endSec: sec(z.endSec), center: { x: Math.round(z.center.x), y: Math.round(z.center.y) }, scale: sec(z.scale),
