@@ -1,4 +1,4 @@
-import { ASPECTS, BACKDROPS, CORNERS, VIEWS, ZOOM_SPEEDS } from '../recording/types'
+import { ASPECTS, BACKDROPS, CORNERS, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from '../recording/types'
 import { WALLPAPERS } from '../render/wallpapers'
 import type { Schema } from './schema'
 
@@ -15,11 +15,16 @@ export interface Tool {
   annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }
 }
 
-export const TOOL_NAMES = ['list_recordings', 'open_recording', 'get_recording', 'look', 'edit', 'undo', 'make_captions', 'export', 'check_job'] as const
+export const TOOL_NAMES = ['list_recordings', 'open_recording', 'get_recording', 'look', 'edit', 'undo', 'make_captions', 'export', 'check_job', 'cancel_job'] as const
 export type ToolName = (typeof TOOL_NAMES)[number]
 
 /** more pictures at once would fill the memory of the program that asked */
 export const MOST_PICTURES = 8
+/** each is one picture with several moments on it */
+export const MOST_SHEETS = 4
+/** seconds of the finished video around a moment; a cut lies between the two in the middle */
+export const SHEET_OFFSETS = [-1, -0.7, -0.4, -0.1, 0.1, 0.4, 0.7, 1]
+export const SHEET_COLUMNS = 4
 /** closer than this, text of an ordinary recording is only a blur */
 export const MOST_ZOOM = 5
 
@@ -75,16 +80,20 @@ export const EDIT_FIELDS: Record<string, Schema> = {
     corners: number(0, 128, 'roundness in pixels, normally 20'),
     pointer_size: number(0.5, 2.5, '1 = normal'),
     pointer: flag('show the pointer'),
+    highlight_clicks: flag('a ring around the pointer at every click'),
     camera: flag('show the camera'),
     camera_size: number(0.5, 2, '1 = normal'),
     camera_corner: choice(CORNERS, 'top/bottom, left/right'),
-    camera_shape: choice(['rounded', 'circle'], 'shape of the small camera')
+    camera_shape: choice(['rounded', 'circle'], 'shape of the small camera'),
+    camera_mirror: flag('mirrored, as people know themselves')
   }, [], 'How the video looks.'),
   behavior: object({
     cut_silences: flag('leave pauses in the talking out'),
     auto_zoom: flag('zoom to clicks by itself'),
     auto_views: flag('change between face and screen by itself'),
     zoom_strength: number(0, 2, 'for all automatic zooms, 1 = normal'),
+    zoom_early: number(0, 1.5, 'automatic zooms: seconds they are there before the click, normally 0'),
+    zoom_stay: number(0.5, 6, `automatic zooms: seconds they stay after the last click, normally ${NORMAL_STAY_SEC}`),
     speed: choice(ZOOM_SPEEDS, 'how fast the camera moves'),
     motion_blur: number(0, 2, '1 = normal'),
     voice: number(0, 2, 'loudness of the microphone, 1 = as recorded'),
@@ -104,11 +113,11 @@ export const TOOLS: readonly Tool[] = [
   {
     name: 'open_recording', title: 'Open a recording', annotations: writes,
     description: 'Show a recording in the editor of Zoomies, so that the user can watch your changes.',
-    inputSchema: object({ recording: { type: 'string', description: 'Name from list_recordings.' } }, ['recording'])
+    inputSchema: object({ recording: { type: 'string', description: 'Name from list_recordings.' }, at: sec('also go to this moment, to show the user something') }, ['recording'])
   },
   {
     name: 'get_recording', title: 'Read a recording', annotations: reads,
-    description: 'What is in a recording and what the video looks like now: what is said, cuts, zooms, views, clicks and typing. Start here. All times are seconds of the recording, also after cuts.',
+    description: 'What is in a recording and what the video looks like now: what is said, cuts, zooms, views, clicks and typing, and what the user has selected. Start here. All times are seconds of the recording, also after cuts.',
     inputSchema: object({
       recording, from: sec('only what happens after this moment'), to: sec('only what happens before this moment'),
       words: flag('also the time of every single word, needed for exact cuts; best together with from and to')
@@ -120,6 +129,10 @@ export const TOOLS: readonly Tool[] = [
     inputSchema: object({
       recording,
       at: { type: 'array', items: sec('seconds of the recording'), minItems: 1, maxItems: MOST_PICTURES, description: `Moments in seconds of the recording, at most ${MOST_PICTURES}. Leave out for 6 spread over the video.` },
+      across: {
+        type: 'array', items: sec('seconds of the recording'), minItems: 1, maxItems: MOST_SHEETS,
+        description: `How the video moves at a cut or at the beginning or end of a zoom: one sheet of ${SHEET_OFFSETS.length} small pictures for each moment, from 1 s before to 1 s after in the finished video. At most ${MOST_SHEETS}.`
+      },
       raw: flag('the recorded screen without any edits, for finding the x and y of a zoom')
     })
   },
@@ -149,6 +162,11 @@ export const TOOLS: readonly Tool[] = [
     name: 'check_job', title: 'Check a job', annotations: reads,
     description: 'How far the running or last captions or export are. Waits up to 45 seconds for them to finish.',
     inputSchema: object({})
+  },
+  {
+    name: 'cancel_job', title: 'Stop a job', annotations: writes,
+    description: 'Stop the captions or the export that you started. Nothing half finished is left behind.',
+    inputSchema: object({})
   }
 ]
 
@@ -159,6 +177,8 @@ export const INSTRUCTIONS = `Zoomies is a screen recorder that finishes videos b
 
 Work like this: get_recording, then look at the moments that matter, then edit, then look again at what you changed. Tell the user briefly what you did; they see it in Zoomies and can undo it.
 - Every time is in seconds of the recording. A cut never moves the times of anything else.
+- "This", "here" or "the selected part" is what get_recording has under user: where the playhead is and what is selected in Zoomies.
+- After cutting, use look with across at the cuts: that is where a video looks broken.
 - x and y are pixels of the recorded screen. Use look with raw to find them.
 - If there is no speech yet and the wish depends on what is said, use make_captions first.
 - Prefer few, longer zooms: many short ones make viewers dizzy.

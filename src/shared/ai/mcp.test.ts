@@ -50,7 +50,7 @@ describe('the commands', () => {
   })
   it('say what is wrong', () => {
     const look = toolOf('look')!
-    expect(() => argsFrom(look, ['--size', '3'], none)).toThrow('There is no --size. look takes: --recording --at --raw')
+    expect(() => argsFrom(look, ['--size', '3'], none)).toThrow('There is no --size. look takes: --recording --at --across --raw')
     expect(() => argsFrom(look, ['--at', 'x'], none)).toThrow('is not a list like 3,5.2')
     expect(() => argsFrom(look, ['--at'], none)).toThrow('--at needs a value')
     expect(() => argsFrom(look, ['12'], none)).toThrow('"12" is not an option')

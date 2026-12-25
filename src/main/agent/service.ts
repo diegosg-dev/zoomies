@@ -1,14 +1,19 @@
+import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
 import { applyEdit, type EditRequest } from '../../shared/ai/apply'
 import { overviewOf, type Overview } from '../../shared/ai/overview'
 import { problemsOf } from '../../shared/ai/schema'
-import { toolOf, type ToolName } from '../../shared/ai/tools'
+import { settingsOf } from '../../shared/ai/settings'
+import { SHEET_COLUMNS, SHEET_OFFSETS, toolOf, type ToolName } from '../../shared/ai/tools'
 import type { AgentContent, AgentRequest } from '../../shared/ai/wire'
 import type { CutRange } from '../../shared/audio/silence'
 import type { StillsRequest } from '../../shared/engineApi'
 import { effectiveTimeline } from '../../shared/edit/cuts'
-import type { CaptionProgress, ExportOptions, ExportResult, LibraryItem, RecordingMedia } from '../../shared/ipc'
+import type { CaptionProgress, EditorFocus, ExportOptions, ExportResult, LibraryItem, RecordingMedia } from '../../shared/ipc'
+import { effectiveCameraPath } from '../../shared/planner/projectEdits'
+import { cameraAt } from '../../shared/planner/zoomPlanner'
 import type { RecordingMeta } from '../../shared/recording/io'
+import { sanitizeProject } from '../../shared/recording/project'
 import type { ProjectFile, ScreenSize, TimeRange } from '../../shared/recording/types'
 import { outputSize, videoSizes } from '../../shared/render/scenePlan'
 
@@ -17,9 +22,11 @@ export interface AgentHost {
   recordings(): Promise<LibraryItem[]>
   /** the folder of the recording in the editor */
   openDir(): string | null
+  /** what the user has in front of them there */
+  focus(): EditorFocus | null
   /** read a recording; throws when there is none of that name */
   read(name: string): Promise<{ dir: string; meta: RecordingMeta }>
-  show(dir: string): Promise<void>
+  show(dir: string, at?: number): Promise<void>
   silences(dir: string, meta: RecordingMeta): Promise<CutRange[]>
   /** read, change and write the edits without anyone coming in between; returns what was saved */
   change(dir: string, act: (now: ProjectFile) => ProjectFile, note: string): Promise<ProjectFile>
@@ -28,9 +35,23 @@ export interface AgentHost {
   /** why nothing that needs the computer's power can run now; null = it can */
   busy(): string | null
   captionsDownloadBytes(): number
-  captions(dir: string, meta: RecordingMeta, onProgress: (p: CaptionProgress) => void): Promise<ProjectFile>
+  captions(dir: string, meta: RecordingMeta, onProgress: (p: CaptionProgress) => void, signal: AbortSignal): Promise<ProjectFile>
+  cancelExport(): Promise<void>
+  /** what `saveUndoSteps` kept, or whatever else is in that file */
+  undoSteps(dir: string): Promise<unknown>
+  saveUndoSteps(dir: string, steps: UndoStep[]): Promise<void>
   export(dir: string, options: ExportOptions, onProgress: (part: number) => void): Promise<ExportResult>
   tell(message: string, file?: string): void
+}
+
+/** How to take back one edit of an AI program. Kept in the recording's folder, so that it still works tomorrow. */
+export interface UndoStep {
+  /** the parts of project.json that were changed, as they were before */
+  before: Partial<ProjectFile>
+  /** the parts that were not there before */
+  added: Array<keyof ProjectFile>
+  /** fingerprint of the project after the edit: only then can it be taken back */
+  after: string
 }
 
 interface Job {
@@ -41,6 +62,8 @@ interface Job {
   running: boolean
   result: string | null
   error: string | null
+  stopped: boolean
+  cancel(): Promise<void>
 }
 
 /** long enough for most, and shorter than programs wait for an answer */
@@ -48,8 +71,26 @@ const PATIENCE_MS = 45_000
 /** longer side of the pictures; more is made smaller by the AI programs anyway */
 const PICTURE_PX = 1400
 const MOST_UNDO = 50
+/** letters; captions of an hour would otherwise add up */
+const MOST_UNDO_TEXT = 4e6
+/** longer side of the small pictures on a sheet */
+const SHEET_PX = 392
 /** letters in one answer; Claude Code refuses more than about 25,000 tokens */
 const MOST_TEXT = 50_000
+
+const markOf = (p: ProjectFile): string => createHash('sha1').update(JSON.stringify(sanitizeProject(p))).digest('hex')
+const undoStep = (before: ProjectFile, after: ProjectFile): UndoStep => {
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])] as Array<keyof ProjectFile>
+  const changed = keys.filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
+  return {
+    before: Object.fromEntries(changed.filter((k) => before[k] !== undefined).map((k) => [k, before[k]])) as Partial<ProjectFile>,
+    added: changed.filter((k) => before[k] === undefined), after: markOf(after)
+  }
+}
+const isStep = (v: unknown): v is UndoStep => {
+  const s = v as Partial<UndoStep> | null
+  return typeof s === 'object' && s !== null && typeof s.before === 'object' && s.before !== null && Array.isArray(s.added) && typeof s.after === 'string'
+}
 
 const text = (t: string): AgentContent => ({ type: 'text', text: t })
 const sec = (v: number): number => Math.round(v * 100) / 100
@@ -60,7 +101,6 @@ const rows = (o: Record<string, unknown>): string =>
 
 /** Does what an AI program asks for. The user stays in charge: every change shows in the editor and can be undone. */
 export class AgentService {
-  private readonly done = new Map<string, Array<{ before: ProjectFile; after: ProjectFile }>>()
   private job: Job | null = null
 
   constructor(private readonly host: AgentHost, private readonly patienceMs = PATIENCE_MS) {}
@@ -74,14 +114,15 @@ export class AgentService {
     const { recording: name, ...rest } = args as { recording?: string } & Record<string, unknown>
     const work: Record<ToolName, () => Promise<AgentContent[]>> = {
       list_recordings: () => this.list(),
-      open_recording: () => this.show(name!),
+      open_recording: () => this.show(name!, rest.at as number | undefined),
       get_recording: () => this.get(name, rest),
       look: () => this.look(name, rest),
       edit: () => this.edit(name, rest as EditRequest, who),
       undo: () => this.undo(name, who),
       make_captions: () => this.captions(name, rest.download === true, who),
       export: () => this.export(name, rest, who),
-      check_job: () => this.check()
+      check_job: () => this.check(),
+      cancel_job: () => this.cancel()
     }
     return work[known.name]()
   }
@@ -102,10 +143,12 @@ export class AgentService {
     return [text(all.length > 0 ? rows({ recordings: all }) : 'There are no recordings yet. The user makes one with the record button in Zoomies.')]
   }
 
-  private async show(name: string): Promise<AgentContent[]> {
-    const { dir } = await this.host.read(name)
-    if (this.host.openDir() !== dir) await this.host.show(dir)
-    return [text(`${name} is open in Zoomies.`)]
+  private async show(name: string, at?: number): Promise<AgentContent[]> {
+    const { dir, meta } = await this.host.read(name)
+    const { durationSec } = meta.manifest
+    if (at !== undefined && at > durationSec) throw new Error(`The recording ends at ${sec(durationSec)} s.`)
+    if (this.host.openDir() !== dir || at !== undefined) await this.host.show(dir, at)
+    return [text(`${name} is open in Zoomies${at === undefined ? '' : ` at ${sec(at)} s`}.`)]
   }
 
   private async get(name: string | undefined, { from = 0, to = Infinity, words = false }: { from?: number; to?: number; words?: boolean }): Promise<AgentContent[]> {
@@ -124,12 +167,14 @@ export class AgentService {
   private describe(dir: string, meta: RecordingMeta, o: Overview, from: number, to: number, words: boolean, note?: string): string {
     const within = <T extends TimeRange>(all: T[]): T[] => all.filter((r) => r.end >= from && r.start <= to)
     const { files } = meta.manifest
-    const { background, aspect, motion, cursor, audio, webcamBubble, autoZoom, autoViews, cutSilences, zoomStrength, captions } = meta.project
+    const { captions } = meta.project
+    const focus = this.host.openDir() === dir ? this.host.focus() : null
     return rows({
       note, recording: basename(dir), title: o.title ?? undefined, open_in_zoomies: this.host.openDir() === dir,
+      user: focus ? { playhead: sec(focus.at), ...(focus.playing ? { playing: true } : {}), selected: focus.selected ? { ...focus.selected, start: sec(focus.selected.start), end: sec(focus.selected.end) } : 'nothing' } : undefined,
       screen: o.screen, recording_seconds: o.recordingSec, finished_video_seconds: o.finishedSec,
       has: { voice: files.micAudio !== null, computer_sound: files.systemAudio !== null, camera: files.webcam !== null },
-      settings: { aspect: aspect ?? '16:9', background, motion, pointer: cursor, sound: audio, camera: webcamBubble, auto_zoom: autoZoom !== false, auto_views: autoViews === true, cut_silences: cutSilences !== false, zoom_strength: zoomStrength, captions: captions ? { show: captions.enabled, size: captions.size } : undefined },
+      ...settingsOf(meta.project, files.webcam !== null),
       speech: captions
         ? within(captions.segments.map((s) => ({ id: s.id, start: sec(s.startSec), end: sec(s.endSec), text: s.text })))
         : files.micAudio || files.systemAudio ? 'not known yet: use make_captions' : 'the recording has no sound',
@@ -145,33 +190,54 @@ export class AgentService {
     })
   }
 
-  private async look(name: string | undefined, { at, raw = false }: { at?: number[]; raw?: boolean }): Promise<AgentContent[]> {
+  private async look(name: string | undefined, { at, across, raw = false }: { at?: number[]; across?: number[]; raw?: boolean }): Promise<AgentContent[]> {
     this.free()
     const { dir, meta } = await this.at(name)
     const { manifest: { durationSec, screen }, project } = meta
     const timeline = effectiveTimeline(await this.host.silences(dir, meta), project, durationSec)
-    const late = at?.filter((t) => t > durationSec)
-    if (late?.length) throw new Error(`The recording ends at ${sec(durationSec)} s; there is nothing at ${late.join(', ')}.`)
+    const late = [...(at ?? []), ...(across ?? [])].filter((t) => t > durationSec)
+    if (late.length > 0) throw new Error(`The recording ends at ${sec(durationSec)} s; there is nothing at ${late.join(', ')}.`)
+    if (raw && across) throw new Error('across shows the finished video; use at with raw.')
     const length = timeline?.durationNew ?? durationSec
-    const moments = [...new Set(at ?? Array.from({ length: 6 }, (_, i) => {
+    const moments = [...new Set(at ?? (across ? [] : Array.from({ length: 6 }, (_, i) => {
       const t = ((i + 0.5) / 6) * length
       return sec(timeline?.toOld(t) ?? t)
-    }))].sort((a, b) => a - b)
+    })))].sort((a, b) => a - b)
     const out = pictureSize(screen, raw ? '16:9' : project.aspect)
-    const request = { meta, media: this.host.media(dir, meta), cuts: timeline?.cuts ?? [], out, aspect: project.aspect ?? '16:9', at: moments, raw }
-    const pictures = await this.host.stills({ ...request, software: false }).catch((e) => {
-      console.error('pictures failed, trying again in software:', e)
-      return this.host.stills({ ...request, software: true })
-    })
+    const draw = (of: Pick<StillsRequest, 'at' | 'out' | 'raw' | 'columns'>): Promise<Uint8Array[]> => {
+      const request = { meta, media: this.host.media(dir, meta), cuts: timeline?.cuts ?? [], aspect: project.aspect ?? '16:9', ...of }
+      return this.host.stills({ ...request, software: false }).catch((e) => {
+        console.error('pictures failed, trying again in software:', e)
+        return this.host.stills({ ...request, software: true })
+      })
+    }
+    const image = (jpeg: Uint8Array): AgentContent => ({ type: 'image', data: Buffer.from(jpeg).toString('base64'), mimeType: 'image/jpeg' })
+    const sheets: AgentContent[] = []
+    if (across) {
+      const camera = effectiveCameraPath(meta, timeline)
+      const small = pictureSize(screen, project.aspect, SHEET_PX)
+      for (const t of [...new Set(across)].sort((a, b) => a - b)) {
+        const middle = timeline?.toNew(t) ?? t
+        const cut = timeline?.cuts.find((c) => t >= c.start - 0.05 && t <= c.end + 0.05)
+        const shown = SHEET_OFFSETS.map((o) => middle + o).filter((n) => n >= 0 && n < length - 0.02)
+        const [jpeg] = await draw({ at: shown.map((n) => timeline?.toOld(n) ?? n), out: small, raw: false, columns: SHEET_COLUMNS })
+        sheets.push(text([
+          `Across ${sec(t)} s${cut ? `, the cut from ${sec(cut.start)} to ${sec(cut.end)} s` : ''}, ${sec(middle)} s into the finished video. In rows from the left:`,
+          ...shown.map((n, i) => `${i + 1}: ${sec(n)} s, from ${sec(timeline?.toOld(n) ?? n)} s of the recording, zoom ${sec(cameraAt(camera, n).zoom)}`)
+        ].join('\n')), image(jpeg!))
+      }
+      if (moments.length === 0) return sheets
+    }
+    const pictures = await draw({ at: moments, out, raw })
     const factor = screen.width / out.width
-    return pictures.flatMap((jpeg, i): AgentContent[] => {
+    return [...pictures.flatMap((jpeg, i): AgentContent[] => {
       const t = moments[i]!
       const gone = timeline?.cuts.some((c) => t > c.start && t < c.end)
       const about = raw
         ? `the recorded screen; ${factor === 1 ? 'its pixels are x and y' : `multiply places in this picture by ${factor.toFixed(3)} for x and y`}`
         : gone ? 'this moment is cut out and not in the video' : `${sec(timeline?.toNew(t) ?? t)} s into the finished video`
-      return [text(`At ${t} s: ${about}`), { type: 'image', data: Buffer.from(jpeg).toString('base64'), mimeType: 'image/jpeg' }]
-    })
+      return [text(`At ${t} s: ${about}`), image(jpeg)]
+    }), ...sheets]
   }
 
   private async edit(name: string | undefined, ask: EditRequest, who: string): Promise<AgentContent[]> {
@@ -186,7 +252,7 @@ export class AgentService {
       ;({ summary, warnings } = made)
       return made.project
     }, `${who}: ${describe(ask)}`)
-    this.remember(dir, before, project)
+    await this.remember(dir, before, project)
     const now = overviewOf({ ...meta, project }, silences)
     return [text([
       `Done: ${summary}. The finished video is now ${now.finishedSec} s long.`,
@@ -197,22 +263,29 @@ export class AgentService {
     ].join('\n'))]
   }
 
-  private remember(dir: string, before: ProjectFile, after: ProjectFile): void {
-    const steps = this.done.get(dir) ?? []
-    steps.push({ before, after })
-    this.done.set(dir, steps.slice(-MOST_UNDO))
+  private async steps(dir: string): Promise<UndoStep[]> {
+    const kept = await this.host.undoSteps(dir).catch(() => [])
+    return Array.isArray(kept) ? kept.filter(isStep) : []
+  }
+
+  private async remember(dir: string, before: ProjectFile, after: ProjectFile): Promise<void> {
+    const steps = [...(await this.steps(dir)), undoStep(before, after)].slice(-MOST_UNDO)
+    while (steps.length > 1 && JSON.stringify(steps).length > MOST_UNDO_TEXT) steps.shift()
+    // the user can undo it in any case
+    await this.host.saveUndoSteps(dir, steps).catch((e) => console.error('undo of AI programs:', e))
   }
 
   private async undo(name: string | undefined, who: string): Promise<AgentContent[]> {
     const { dir } = await this.at(name)
-    const steps = this.done.get(dir) ?? []
-    const last = steps.at(-1)
+    const steps = await this.steps(dir)
+    const last = steps.pop()
     if (!last) throw new Error('There is no edit of yours to take back.')
     await this.host.change(dir, (now) => {
-      if (JSON.stringify(now) !== JSON.stringify(last.after)) throw new Error('Nothing was undone: the recording was changed after your last edit, and that would be lost. Read it again and use edit.')
-      return last.before
+      if (markOf(now) !== last.after) throw new Error('Nothing was undone: the recording was changed after your last edit, and that would be lost. Read it again and use edit.')
+      const kept = Object.fromEntries(Object.entries(now).filter(([k]) => !(last.added as string[]).includes(k))) as unknown as ProjectFile
+      return sanitizeProject({ ...kept, ...last.before })
     }, `${who} took back its last change`)
-    steps.pop()
+    await this.host.saveUndoSteps(dir, steps)
     return [text(`Your last edit is taken back.${steps.length > 0 ? ` ${steps.length} earlier ones can be undone too.` : ''}`)]
   }
 
@@ -229,14 +302,16 @@ export class AgentService {
     if (!meta.manifest.files.micAudio && !meta.manifest.files.systemAudio) throw new Error('This recording has no sound.')
     const bytes = this.host.captionsDownloadBytes()
     if (bytes > 0 && !download) throw new Error(`Captions need a speech model first, a one-time download of ${Math.round(bytes / 1e6)} MB. Ask the user, then call this again with download: true.`)
-    return this.start('captions', dir, async (say) => {
-      const made = await this.host.captions(dir, meta, (p) => say(`${p.step === 'download' ? 'downloading the speech model' : 'listening'}, ${Math.floor(p.fraction * 100)}%`))
+    const giveUp = new AbortController()
+    return this.start('captions', dir, async () => giveUp.abort(), async (say) => {
+      const made = await this.host.captions(dir, meta, (p) => say(`${p.step === 'download' ? 'downloading the speech model' : 'listening'}, ${Math.floor(p.fraction * 100)}%`), giveUp.signal)
+      giveUp.signal.throwIfAborted()
       let before = meta.project
       const after = await this.host.change(dir, (now) => {
         before = now
         return { ...now, captions: { ...now.captions, ...made.captions! } }
       }, `${who} made captions`)
-      this.remember(dir, before, after)
+      await this.remember(dir, before, after)
       return `Captions are ready: ${made.captions!.segments.length} sentences. get_recording has them now.`
     })
   }
@@ -247,7 +322,7 @@ export class AgentService {
     const sizes = videoSizes(meta.manifest.screen, meta.project.aspect).map((s) => s.short)
     if (!sizes.includes(size)) throw new Error(`size: this recording can be ${sizes.join(', ')}.`)
     if (fps !== 30 && fps !== 60) throw new Error('fps: 30 or 60.')
-    return this.start('export', dir, async (say) => {
+    return this.start('export', dir, () => this.host.cancelExport(), async (say) => {
       this.host.tell(`${who} is exporting the video.`)
       const r = await this.host.export(dir, { size, fps }, (part) => say(`${Math.floor(part * 100)}%`))
       this.host.tell('The video is ready.', r.outPath)
@@ -255,12 +330,25 @@ export class AgentService {
     })
   }
 
-  private start(what: Job['what'], dir: string, work: (say: (state: string) => void) => Promise<string>): Promise<AgentContent[]> {
+  private start(what: Job['what'], dir: string, cancel: Job['cancel'], work: (say: (state: string) => void) => Promise<string>): Promise<AgentContent[]> {
     if (this.job?.running) throw new Error(`Zoomies is still busy with the ${this.job.what} of ${this.job.of} (${this.job.state}). Use check_job.`)
-    const job: Job = { what, of: basename(dir), state: 'starting', running: true, result: null, error: null, end: Promise.resolve() }
+    const job: Job = { what, of: basename(dir), state: 'starting', running: true, result: null, error: null, stopped: false, cancel, end: Promise.resolve() }
     job.end = work((s) => (job.state = s)).then((r) => { job.result = r }, (e: unknown) => { job.error = e instanceof Error ? e.message : String(e) })
       .finally(() => { job.running = false })
     this.job = job
+    return this.check()
+  }
+
+  private async cancel(): Promise<AgentContent[]> {
+    const { job } = this
+    if (!job?.running) return [text('Nothing is running.')]
+    job.stopped = true
+    // an export that is still getting ready does not listen yet
+    for (let i = 0; i < 40 && job.running; i++) {
+      await job.cancel().catch(() => undefined)
+      await Promise.race([job.end, new Promise((r) => setTimeout(r, 250))])
+    }
+    if (job.running) return [text(`The ${job.what} of ${job.of} will stop in a moment. Use check_job to be sure.`)]
     return this.check()
   }
 
@@ -271,15 +359,16 @@ export class AgentService {
     await Promise.race([job.end, new Promise((r) => (timer = setTimeout(r, this.patienceMs)))])
     clearTimeout(timer)
     if (job.running) return [text(`Still working on the ${job.what} of ${job.of}: ${job.state}. Call check_job again.`)]
+    if (job.error && job.stopped) return [text(`Stopped: the ${job.what} of ${job.of}.`)]
     if (job.error) throw new Error(`The ${job.what} of ${job.of} did not work: ${job.error}`)
     return [text(job.result!)]
   }
 }
 
 /** Shape of the video, small enough to be looked at. */
-function pictureSize(screen: ScreenSize, aspect: ProjectFile['aspect']): ScreenSize {
+function pictureSize(screen: ScreenSize, aspect: ProjectFile['aspect'], longer = PICTURE_PX): ScreenSize {
   const full = outputSize(screen, aspect)
-  return outputSize(screen, aspect, Math.min(1, PICTURE_PX / Math.max(full.width, full.height)))
+  return outputSize(screen, aspect, Math.min(1, longer / Math.max(full.width, full.height)))
 }
 
 /** For the user, in a few words. */

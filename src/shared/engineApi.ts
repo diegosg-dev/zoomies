@@ -44,6 +44,8 @@ export interface StillsRequest extends Omit<RenderRequest, 'fps'> {
   /** moments of the recording, in order */
   at: number[]
   raw: boolean
+  /** all of them numbered on one picture, this many next to each other; `out` is then the size of each */
+  columns?: number
 }
 
 export interface EngineMethods {
@@ -54,7 +56,7 @@ export interface EngineMethods {
   prepare(format: EncoderFormat): Promise<void>
   render(req: RenderRequest): Promise<{ frames: number }>
   cancelRender(): Promise<void>
-  /** one JPEG for each moment */
+  /** one JPEG for each moment, or a single one with all of them */
   stills(req: StillsRequest): Promise<Uint8Array[]>
 }
 

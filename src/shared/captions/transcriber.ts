@@ -14,6 +14,8 @@ export interface TranscribeRequest {
   workDir: string
   /** 0..1 */
   onProgress?: (fraction: number) => void
+  /** give up; the promise is then rejected */
+  signal?: AbortSignal
 }
 
 export interface Transcriber {
@@ -161,9 +163,9 @@ const DLL_NOT_FOUND = 0xc0000135
 const NO_RUNTIME =
   'captions need the free "Visual C++ Redistributable" from Microsoft. Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe and try again.'
 
-function runWhisper(cli: string, args: string[], cwd: string, onProgress?: (f: number) => void): Promise<void> {
+function runWhisper(cli: string, args: string[], cwd: string, onProgress?: (f: number) => void, signal?: AbortSignal): Promise<void> {
   return new Promise((res, rej) => {
-    const proc = spawn(cli, args, { cwd, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
+    const proc = spawn(cli, args, { cwd, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], ...(signal ? { signal } : {}) })
     let tail = ''
     proc.stderr.on('data', (d: Buffer) => {
       tail = (tail + d.toString()).slice(-2000)
@@ -194,10 +196,10 @@ export function createWhisperCppTranscriber(opts: WhisperCppOptions): Transcribe
         await execFileAsync(
           opts.ffmpeg,
           ['-y', '-hide_banner', '-loglevel', 'error', '-i', req.audioPath, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav],
-          { windowsHide: true }
+          { windowsHide: true, ...(req.signal ? { signal: req.signal } : {}) }
         )
         const args = whisperArgs(relative(req.workDir, opts.modelPath), `${base}.wav`, base, opts.language)
-        await runWhisper(opts.cliPath, [...(opts.cliArgs ?? []), ...args], req.workDir, req.onProgress)
+        await runWhisper(opts.cliPath, [...(opts.cliArgs ?? []), ...args], req.workDir, req.onProgress, req.signal)
         const words = parseWhisperJson(JSON.parse(await readFile(json, 'utf8')) as unknown, req.durationSec)
         if (words.length === 0) throw new Error('no speech was found in this recording')
         return words

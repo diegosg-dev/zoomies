@@ -39,6 +39,7 @@ const api: ZoomiesApi = {
   previewPlaying: (on) => ipcRenderer.send('preview:playing', on),
   onProjectChanged: on('project:changed'),
   askAi: call('project:ask-ai'),
+  editorFocus: (focus) => ipcRenderer.send('editor:focus', focus),
   onShowRecording: on('agent:show'),
   onAgentNote: on('agent:note'),
   connectClaude: call('agent:connect-claude'),

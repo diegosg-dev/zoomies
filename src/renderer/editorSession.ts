@@ -2,7 +2,7 @@ import { computed, signal } from '@preact/signals'
 import { addCut, effectiveCuts, effectiveTimeline, restoreRange, trimOf } from '../shared/edit/cuts'
 import { record, redo, startHistory, undo } from '../shared/edit/history'
 import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
-import type { CaptionProgress, RecordingLoad } from '../shared/ipc'
+import type { CaptionProgress, EditorFocus, RecordingLoad } from '../shared/ipc'
 import { editZoom, freeSpan, MIN_ZOOM_SEC, removeZoom, zoomBlocks, type ZoomBlock } from '../shared/planner/projectEdits'
 import { recordedViews, type ViewStretch } from '../shared/planner/viewPlanner'
 import type { RecordingMeta } from '../shared/recording/io'
@@ -86,6 +86,22 @@ export class EditorSession {
       const s = this.selection.value
       return s?.kind === 'view' ? this.viewAt(s.at) : null
     })
+  }
+
+  /** what the user has in front of them, for an AI program */
+  focus(): EditorFocus {
+    const s = this.selection.value
+    const zoom = this.selectedZoom.value
+    const view = this.selectedView.value
+    return {
+      dir: this.dir, at: this.time.value.moment, playing: this.playing.value,
+      selected:
+        s?.kind === 'range' ? { kind: 'part', ...s.range }
+        : s?.kind === 'cut' ? { kind: 'cut', ...s.range }
+        : zoom ? { kind: 'zoom', id: zoom.id, start: zoom.startSec, end: zoom.endSec }
+        : view ? { kind: 'view', start: view.start, end: view.end, view: view.view }
+        : null
+    }
   }
 
   // ---------- editing ----------

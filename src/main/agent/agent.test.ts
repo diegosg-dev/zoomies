@@ -6,14 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../media', () => ({ mediaUrlFor: (p: string) => p }))
 import { App } from '../../cli/app'
 import { AGENT_FILE, type AgentContent } from '../../shared/ai/wire'
-import type { ToolName } from '../../shared/ai/tools'
+import { problemsOf } from '../../shared/ai/schema'
+import { toolOf, type ToolName } from '../../shared/ai/tools'
 import type { StillsRequest } from '../../shared/engineApi'
-import type { ExportResult, LibraryItem } from '../../shared/ipc'
+import type { EditorFocus, ExportResult, LibraryItem } from '../../shared/ipc'
 import type { RecordingMeta } from '../../shared/recording/io'
 import { sanitizeProject } from '../../shared/recording/project'
 import { defaultProjectFile, type ProjectFile } from '../../shared/recording/types'
 import { AgentPipe } from './pipe'
-import { AgentService, type AgentHost } from './service'
+import { AgentService, type AgentHost, type UndoStep } from './service'
 import { claudeArgs, commandFile, findClaude, mcpConfig } from './setup'
 
 const DIR = join('recordings', 'rec-1')
@@ -23,6 +24,10 @@ let told: string[]
 let asked: StillsRequest[]
 let host: AgentHost
 let finish: (r: ExportResult) => void
+let focus: EditorFocus | null
+let cancelExport: () => void
+/** the file in the recording's folder */
+let steps: string
 const meta = (): RecordingMeta => ({
   manifest: {
     version: 1, app: 'zoomies', createdAt: '2026-12-24T10:00:00Z', durationSec: 60, screen: { width: 2880, height: 1800, scaleFactor: 1.5 },
@@ -40,9 +45,16 @@ beforeEach(() => {
   notes = []
   told = []
   asked = []
+  focus = null
+  steps = '[]'
+  cancelExport = () => undefined
   host = {
     recordings: async () => [{ dir: DIR, manifest: meta().manifest, title: 'Mine', poster: null, videoSec: null } as unknown as LibraryItem],
     openDir: () => DIR,
+    focus: () => focus,
+    cancelExport: async () => cancelExport(),
+    undoSteps: async () => JSON.parse(steps) as unknown,
+    saveUndoSteps: async (_dir, s) => void (steps = JSON.stringify(s)),
     read: async (name) => {
       if (name !== 'rec-1') throw new Error(`no ${name}`)
       return { dir: DIR, meta: meta() }
@@ -63,9 +75,10 @@ beforeEach(() => {
     busy: () => null,
     captionsDownloadBytes: () => 0,
     captions: async (_d, m) => sanitizeProject({ ...m.project, captions: { enabled: true, segments: [{ id: 'cap-0', startSec: 1, endSec: 2, text: 'Hi', words: null }] } }),
-    export: (_d, _o, onProgress) => new Promise((ok) => {
+    export: (_d, _o, onProgress) => new Promise((ok, no) => {
       onProgress(0.4)
       finish = ok
+      cancelExport = () => no(new Error('Export cancelled'))
     }),
     tell: (m) => told.push(m)
   }
@@ -123,6 +136,78 @@ describe('AgentService', () => {
     project = { ...project, title: 'by the user' }
     await expect(call('undo')).rejects.toThrow('changed after your last edit')
     expect(project.title).toBe('by the user')
+  })
+
+  it('can still undo after a restart, and only puts back what it changed', async () => {
+    project = { ...project, title: 'Mine', cuts: [{ start: 1, end: 2 }] }
+    const before = project
+    await call('edit', { cut: [{ start: 30, end: 40 }], behavior: { zoom_stay: 4 } })
+    expect(Object.keys((JSON.parse(steps) as UndoStep[])[0]!.before)).toEqual(['cuts'])
+    service = new AgentService(host, 50)
+    await call('undo')
+    expect(project).toEqual(before)
+    await expect(call('undo')).rejects.toThrow('no edit of yours')
+    steps = '{"not": "a list"}'
+    await expect(call('undo')).rejects.toThrow('no edit of yours')
+  })
+
+  it('knows what the user is looking at', async () => {
+    const user = async () => (JSON.parse(await said(call('get_recording'))) as { user?: unknown }).user
+    expect(await user()).toBeUndefined()
+    focus = { dir: DIR, at: 12.3456, playing: false, selected: null }
+    expect(await user()).toEqual({ playhead: 12.35, selected: 'nothing' })
+    focus = { ...focus, playing: true, selected: { kind: 'zoom', id: 'auto-0', start: 18.123, end: 24 } }
+    expect(await user()).toEqual({ playhead: 12.35, playing: true, selected: { kind: 'zoom', id: 'auto-0', start: 18.12, end: 24 } })
+  })
+
+  it('takes the user to a moment', async () => {
+    const went: unknown[] = []
+    host.show = async (...a) => void went.push(a)
+    await call('open_recording', { recording: 'rec-1' }) // is open already
+    expect(await said(call('open_recording', { recording: 'rec-1', at: 20 }))).toBe('rec-1 is open in Zoomies at 20 s.')
+    expect(went).toEqual([[DIR, 20]])
+    await expect(call('open_recording', { recording: 'rec-1', at: 99 })).rejects.toThrow('ends at 60 s')
+  })
+
+  it('shows how a cut and a zoom move, on one sheet each', async () => {
+    host.stills = async (req) => {
+      asked.push(req)
+      return req.columns ? [new Uint8Array([1])] : req.at.map(() => new Uint8Array([2]))
+    }
+    const made = await call('look', { across: [6, 20] })
+    expect(made.map((c) => c.type)).toEqual(['text', 'image', 'text', 'image'])
+    expect(asked).toHaveLength(2)
+    // the cut from 5 to 8 s lies between the fourth and the fifth picture
+    expect(asked[0]!.at.map((t) => Math.round(t * 100) / 100)).toEqual([4, 4.3, 4.6, 4.9, 8.1, 8.4, 8.7, 9])
+    expect(asked[0]).toMatchObject({ columns: 4, out: { width: 392 } })
+    const [about, , zoom] = made as Array<{ text: string }>
+    expect(about!.text).toContain('the cut from 5 to 8 s, 5 s into the finished video')
+    expect(about!.text).toContain('5: 5.1 s, from 8.1 s of the recording, zoom 1')
+    expect(zoom!.text).toMatch(/zoom 1\.\d/)
+    // at the very beginning there is nothing before
+    await call('look', { across: [0] })
+    expect(asked.at(-1)!.at).toHaveLength(4)
+    expect((await call('look', { at: [30], across: [6] })).filter((c) => c.type === 'image')).toHaveLength(2)
+    await expect(call('look', { across: [6], raw: true })).rejects.toThrow('use at with raw')
+    await expect(call('look', { across: [61] })).rejects.toThrow('ends at 60 s')
+  })
+
+  it('gives the settings in the words that edit takes', async () => {
+    const { look, behavior } = JSON.parse(await said(call('get_recording'))) as { look: Record<string, unknown>; behavior: Record<string, unknown> }
+    expect(problemsOf(toolOf('edit')!.inputSchema, { look, behavior })).toEqual([])
+    expect(look).toMatchObject({ aspect: '16:9', wallpaper: 'ember', padding: 48, highlight_clicks: true })
+    expect(behavior).toMatchObject({ cut_silences: true, zoom_stay: 2.5, speed: 'normal' })
+  })
+
+  it('stops an export or captions, and says so', async () => {
+    expect(await said(call('cancel_job'))).toBe('Nothing is running.')
+    await call('export')
+    expect(await said(call('cancel_job'))).toBe('Stopped: the export of rec-1.')
+    expect(await said(call('check_job'))).toBe('Stopped: the export of rec-1.')
+    host.captions = (_d, _m, _p, signal) => new Promise((_ok, no) => signal.addEventListener('abort', () => no(new Error('aborted'))))
+    await call('make_captions')
+    expect(await said(call('cancel_job'))).toBe('Stopped: the captions of rec-1.')
+    expect(project.captions).toBeUndefined()
   })
 
   it('refuses what is not in the list before anything happens', async () => {

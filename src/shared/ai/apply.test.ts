@@ -101,6 +101,29 @@ describe('applyEdit', () => {
     expect(other.warnings).toHaveLength(1)
   })
 
+  it('says what a viewer would notice about a cut', () => {
+    const of = meta()
+    of.manifest.shown = [{ start: 28, end: 36 }]
+    const move = (t: number, x: number): RecordedEvent => ({ t, type: 'move', x, y: 500 })
+    of.events = { ...of.events, events: [...of.events.events, move(27, 100), move(34, 1700), move(39, 1700), move(41, 1710)] }
+    const through = edit({ cut: [{ start: 31, end: 35 }] }, of).warnings
+    expect(through).toEqual([
+      'cut[0]: something is being shown from 28 s to 36 s, and this cut breaks into it',
+      'cut[0]: the pointer jumps 1600 pixels there',
+      'look with across shows how it goes on at a cut'
+    ])
+    expect(edit({ cut: [{ start: 38, end: 42 }] }, of).warnings).toEqual([]) // between things
+    expect(edit({ cut: [{ start: 31, end: 35 }], look: { pointer: false } }, of).warnings).toHaveLength(2) // no pointer, no jump
+    expect(edit({ trim: { start: 31, end: 60 } }, of).warnings).toEqual([]) // nothing before it to compare with
+  })
+
+  it('says when a cut leaves next to nothing of a zoom, but not when the zoom goes with it', () => {
+    const [zoom] = zoomBlocks(meta())
+    const most = edit({ cut: [{ start: zoom!.startSec + 0.4, end: zoom!.endSec + 1 }] }).warnings
+    expect(most.join()).toContain('zoom auto-0 is only 0.42 s long')
+    expect(edit({ cut: [{ start: zoom!.startSec - 1, end: zoom!.endSec + 1 }] }).warnings.join()).not.toContain('auto-0')
+  })
+
   it('chooses views and leaves them to Zoomies again, only with a camera', () => {
     const { project } = edit({ views: [{ start: 0, end: 10, view: 'face' }, { start: 4, end: 6, view: 'auto' }] })
     expect(project.views).toEqual([{ start: 0, end: 4, view: 'face' }, { start: 6, end: 10, view: 'face' }])
@@ -109,13 +132,13 @@ describe('applyEdit', () => {
 
   it('sets look and behavior, and shows a chosen wallpaper or color', () => {
     const { project } = edit({
-      look: { title: 'New', aspect: '9:16', wallpaper: 'lagoon', padding: 10, corners: 4, pointer: false, pointer_size: 1.5, camera_corner: 'tl', camera_shape: 'circle', camera_size: 1.4 },
-      behavior: { cut_silences: false, auto_views: true, zoom_strength: 0.8, speed: 'calm', motion_blur: 0, voice: 1.5, computer_sound: 0 }
+      look: { title: 'New', aspect: '9:16', wallpaper: 'lagoon', padding: 10, corners: 4, pointer: false, pointer_size: 1.5, highlight_clicks: false, camera_corner: 'tl', camera_shape: 'circle', camera_size: 1.4, camera_mirror: true },
+      behavior: { cut_silences: false, auto_views: true, zoom_strength: 0.8, speed: 'calm', zoom_early: 0.5, zoom_stay: 4, motion_blur: 0, voice: 1.5, computer_sound: 0 }
     }, meta({ background: { ...defaultProjectFile().background, backdrop: 'solid' } }))
     expect(project).toMatchObject({
-      title: 'New', aspect: '9:16', background: { backdrop: 'wallpaper', wallpaper: 'lagoon', paddingPx: 10, cornerRadiusPx: 4 }, cursor: { hidden: true, size: 1.5 },
-      webcamBubble: { enabled: true, corner: 'tl', shape: 'circle', size: 1.4 }, cutSilences: false, autoViews: true, zoomStrength: 0.8,
-      motion: { speed: 'calm', blur: 0 }, audio: { mic: 1.5, system: 0 }
+      title: 'New', aspect: '9:16', background: { backdrop: 'wallpaper', wallpaper: 'lagoon', paddingPx: 10, cornerRadiusPx: 4 }, cursor: { hidden: true, size: 1.5, clicks: false },
+      webcamBubble: { enabled: true, corner: 'tl', shape: 'circle', size: 1.4, mirror: true }, cutSilences: false, autoViews: true, zoomStrength: 0.8,
+      motion: { speed: 'calm', blur: 0, leadSec: 0.5, staySec: 4 }, audio: { mic: 1.5, system: 0 }
     })
     expect(edit({ look: { color: '#112233' } }).project.background).toMatchObject({ backdrop: 'gradient', color: '#112233' })
     expect(sanitizeProject(project)).toEqual(project)

@@ -1,15 +1,16 @@
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerSaveBlocker, screen, shell } from 'electron'
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
-import { VIEW_KEYS, ZOOM_KEYS, type CaptionProgress, type ExportOptions, type ExportResult, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
+import { VIEW_KEYS, ZOOM_KEYS, type CaptionProgress, type EditorFocus, type ExportOptions, type ExportResult, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
 import type { LiveInput } from '../shared/planner/liveCamera'
 import { VIEWS, type ProjectFile, type SceneView } from '../shared/recording/types'
 import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
 import { readRecordingMeta, RECORDING_FILES, type RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
-import { requestFor } from '../shared/ai/guide'
+import { AI_FILES, requestFor } from '../shared/ai/guide'
 import { overviewOf } from '../shared/ai/overview'
 import { AgentPipe } from './agent/pipe'
 import { AgentService } from './agent/service'
@@ -22,7 +23,7 @@ import { windowsApi } from './capture/windowsApi'
 import { Effort } from './effort'
 import { EngineClient, type RenderProgress } from './engineClient'
 import { cutsOf, exportFormat, exportVideo } from './exporter'
-import { adoptBackground, IMAGE_TYPES, library, makePoster, savePoster } from './library'
+import { adoptBackground, IMAGE_TYPES, library, makePoster, replaceFile, savePoster } from './library'
 import { ProjectFileWatch, rescueProject } from './projectFile'
 import { mediaFolderUrl, mediaUrlFor, registerMediaScheme, serveMedia } from './media'
 import { Aim, Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
@@ -384,6 +385,10 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle('recording:close', () => projectFile.close())
+  let focus: EditorFocus | null = null
+  ipcMain.on('editor:focus', (e, now: EditorFocus) => {
+    if (e.sender === win?.webContents) focus = now
+  })
   ipcMain.on('preview:playing', (e, on: unknown) => {
     if (e.sender !== win?.webContents) return
     playing = on === true
@@ -411,11 +416,11 @@ app.whenReady().then(() => {
   })
   let listening = false
   /** one at a time: they share files in the recording's folder */
-  const captionsFor = async (...[dir, meta, report]: [string, RecordingMeta, (p: CaptionProgress) => void]): Promise<ProjectFile> => {
+  const captionsFor = async (dir: string, meta: RecordingMeta, report: (p: CaptionProgress) => void, signal?: AbortSignal): Promise<ProjectFile> => {
     if (listening) throw new Error('Captions are already being made.')
     listening = true
     try {
-      return await makeCaptions(resolveFfmpegPath(), dir, meta, report)
+      return await makeCaptions(resolveFfmpegPath(), dir, meta, report, signal)
     } finally {
       listening = false
     }
@@ -515,11 +520,12 @@ app.whenReady().then(() => {
   const agent = new AgentService({
     recordings: () => library(recordingsRoot),
     openDir: () => projectFile.openDir,
+    focus: () => (focus && focus.dir === projectFile.openDir ? focus : null),
     read: named,
-    async show(dir) {
+    async show(dir, at) {
       const why = notWhileFilming()
       if (why) throw new Error(why)
-      send('agent:show', dir)
+      send('agent:show', { dir, at })
       for (let i = 0; i < 100 && projectFile.openDir !== dir; i++) await new Promise((r) => setTimeout(r, 100))
       if (projectFile.openDir !== dir) throw new Error('Zoomies could not open it.')
     },
@@ -530,6 +536,9 @@ app.whenReady().then(() => {
     busy: notWhileFilming,
     captionsDownloadBytes,
     captions: captionsFor,
+    cancelExport: () => engine.cancelRender(),
+    undoSteps: async (dir) => JSON.parse(await readFile(join(dir, AI_FILES.undo), 'utf8').catch(() => '[]')) as unknown,
+    saveUndoSteps: (dir, steps) => replaceFile(join(dir, AI_FILES.undo), JSON.stringify(steps) + '\n'),
     export: (dir, options, onProgress) => makeVideo(dir, options, (done, total) => onProgress(total > 0 ? done / total : 0)),
     tell: (message, file) => send('agent:note', { message, file })
   })

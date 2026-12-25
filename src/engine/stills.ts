@@ -7,6 +7,12 @@ import { drawScene, type SceneKit } from '../shared/render/scene'
 import { planScene, sceneAt } from '../shared/render/scenePlan'
 import { follow, openSource, type Source } from './render'
 
+/** black between the pictures of a sheet */
+const GAP = 4
+
+const jpeg = async (canvas: OffscreenCanvas): Promise<Uint8Array> =>
+  new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })).arrayBuffer())
+
 /** Single pictures of a video, drawn by the same code as the export. */
 export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
   await loadCaptionFont()
@@ -30,19 +36,33 @@ export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
     const canvas = new OffscreenCanvas(out.width, out.height)
     const ctx = canvas.getContext('2d', { alpha: false })
     if (!ctx) throw new Error('canvas is not available')
+    const rows = req.columns ? Math.ceil(req.at.length / req.columns) : 0
+    const sheet = req.columns ? new OffscreenCanvas(req.columns * (out.width + GAP) - GAP, rows * (out.height + GAP) - GAP) : null
+    const onSheet = sheet?.getContext('2d', { alpha: false })
     // a little later, so that rounding cannot select the picture before
     const screenFrames = follow(screen, req.at.map((t) => t + 0.004))
     const webcamFrames = webcam ? follow(webcam, req.at.map((t) => Math.max(0, t + 0.004 - (manifest.webcamOffsetSec ?? 0))), true) : null
     const made: Uint8Array[] = []
     try {
-      for (const t of req.at) {
+      for (const [i, t] of req.at.entries()) {
         await Promise.all([screenFrames.next(), webcamFrames?.next()])
         if (!screenFrames.ready()) throw new Error('the recorded video has no picture there')
         if (raw) screenFrames.picture.draw(ctx, 0, 0, screen.width, screen.height, 0, 0, out.width, out.height)
         else drawScene(ctx, kit, sceneAt(plan, t, screenFrames.picture, webcamFrames?.ready() ? webcamFrames.picture : null, picture))
-        const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })
-        made.push(new Uint8Array(await blob.arrayBuffer()))
+        if (onSheet) {
+          const x = (i % req.columns!) * (out.width + GAP)
+          const y = Math.floor(i / req.columns!) * (out.height + GAP)
+          onSheet.drawImage(canvas, x, y)
+          onSheet.fillStyle = '#000'
+          onSheet.fillRect(x, y, 26, 26)
+          onSheet.fillStyle = '#fff'
+          onSheet.font = 'bold 18px sans-serif'
+          onSheet.textAlign = 'center'
+          onSheet.textBaseline = 'middle'
+          onSheet.fillText(String(i + 1), x + 13, y + 14)
+        } else made.push(await jpeg(canvas))
       }
+      if (sheet) made.push(await jpeg(sheet))
     } finally {
       await Promise.all([screenFrames.close(), webcamFrames?.close()])
     }

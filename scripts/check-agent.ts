@@ -9,6 +9,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { TOOL_NAMES } from '../src/shared/ai/tools'
 import { lines } from '../src/shared/ai/wire'
 import { probeMediaInfo, resolveFfmpegPath } from '../src/shared/ffmpeg'
 import { generateTestRecording } from '../src/shared/generator/generate'
@@ -72,7 +73,7 @@ const main = async (): Promise<void> => {
     return { ...r, text: r.content.map((c: any) => c.text ?? '').join('\n') }
   }
   await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '0' } })
-  must((await ask('tools/list', {})).tools.length === 9, 'MCP offers the tools')
+  must((await ask('tools/list', {})).tools.length === TOOL_NAMES.length, 'MCP offers the tools')
   let made = await tool('make_captions', { download: true }) // made-up recordings bring their words along: nothing is downloaded
   while (made.text.startsWith('Still')) made = await tool('check_job')
   must(made.text.startsWith('Captions are ready'), made.text)

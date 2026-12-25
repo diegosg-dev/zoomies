@@ -29,12 +29,13 @@ export const SPEECH_MODEL: SpeechModel = {
  * request carries nothing about the user or the recording. The file gets its
  * final name only after its checksum was right, so a broken download is never used.
  */
-export async function downloadModel(model: SpeechModel, to: string, onProgress: (fraction: number) => void): Promise<void> {
+export async function downloadModel(model: SpeechModel, to: string, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<void> {
   if (existsSync(to)) return
   await mkdir(dirname(to), { recursive: true })
   const part = `${to}.part`
   try {
-    const res = await fetch(model.url).catch(() => {
+    const res = await fetch(model.url, signal ? { signal } : {}).catch(() => {
+      signal?.throwIfAborted()
       throw new Error('the speech model could not be downloaded. Check the internet connection and try again.')
     })
     if (!res.ok || !res.body) throw new Error(`the speech model could not be downloaded (HTTP ${res.status}).`)
@@ -48,7 +49,7 @@ export async function downloadModel(model: SpeechModel, to: string, onProgress: 
         done(null, chunk)
       }
     })
-    await pipeline(Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]), watch, createWriteStream(part))
+    await pipeline(Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]), watch, createWriteStream(part), signal ? { signal } : {})
     if (hash.digest('hex') !== model.sha256) throw new Error('the speech model arrived damaged. Please try again.')
     await rename(part, to)
   } finally {

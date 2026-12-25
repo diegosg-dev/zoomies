@@ -1,7 +1,7 @@
 import type { CaptureSettings, CaptureSource } from './capture/capture'
 import type { CutRange } from './audio/silence'
 import type { RecordingMeta } from './recording/io'
-import type { MotionSettings, ProjectFile, RecordingManifest, SceneView, ScreenSize, ZoomSpeed } from './recording/types'
+import type { MotionSettings, ProjectFile, RecordingManifest, SceneView, ScreenSize, TimeRange, ZoomSpeed } from './recording/types'
 import type { UiAction } from './recorder/uiState'
 import type { HeldZoom, LiveInput } from './planner/liveCamera'
 import type { StreamInput } from './stream/director'
@@ -87,6 +87,15 @@ export interface AppSettings {
   micId: string | null
   webcamId: string | null
   sourceId: string | null
+}
+
+/** What the user has in front of them in the editor, so that an AI program knows what "this" is. Seconds of the recording. */
+export interface EditorFocus {
+  dir: string
+  /** the playhead */
+  at: number
+  playing: boolean
+  selected: (TimeRange & { kind: 'zoom'; id: string }) | (TimeRange & { kind: 'part' | 'cut' }) | (TimeRange & { kind: 'view'; view: SceneView }) | null
 }
 
 /** What the floating recorder bar shows. */
@@ -226,8 +235,10 @@ export interface ZoomiesApi {
   previewPlaying(on: boolean): void
   /** another program changed the edits of the open recording; null = it left something unreadable */
   onProjectChanged(cb: (c: { dir: string; project: ProjectFile | null; note?: string }) => void): void
-  /** an AI program wants the user to see this recording */
-  onShowRecording(cb: (dir: string) => void): void
+  /** where the playhead is and what is chosen */
+  editorFocus(focus: EditorFocus): void
+  /** an AI program wants the user to see this recording, or this moment of it */
+  onShowRecording(cb: (show: { dir: string; at?: number }) => void): void
   /** something an AI program does that is not an edit; `file`: the video it made */
   onAgentNote(cb: (n: { message: string; file?: string }) => void): void
   /** put a guide into the recording's folder, and a request for an AI program into the clipboard */

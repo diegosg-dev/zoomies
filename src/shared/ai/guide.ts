@@ -1,5 +1,5 @@
 /** Files in the folder of a recording for a program that helps with editing. */
-export const AI_FILES = { guide: 'FOR-AI.md', overview: 'overview.json', before: 'project.before-ai.json' } as const
+export const AI_FILES = { guide: 'FOR-AI.md', overview: 'overview.json', before: 'project.before-ai.json', undo: 'ai-undo.json' } as const
 
 const json = (v: unknown): string => '```json\n' + JSON.stringify(v, null, 2) + '\n```'
 

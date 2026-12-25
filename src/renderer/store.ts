@@ -1,4 +1,4 @@
-import { computed, signal } from '@preact/signals'
+import { computed, effect, signal, untracked } from '@preact/signals'
 import type { CaptureSource } from '../shared/capture/capture'
 import type { AppSettings, ExportOptions, ExportResult, LibraryItem, RecordingInfo, StreamStatus, ZoomiesApi } from '../shared/ipc'
 import { initialUiState, reduceUi, type UiAction } from '../shared/recorder/uiState'
@@ -93,11 +93,34 @@ export async function closeEditor(): Promise<void> {
   await refreshLibrary()
 }
 
-/** Go to a recording, whatever is open now. */
-async function showRecording(dir: string): Promise<void> {
-  if (editor.value?.dir === dir) return
-  await closeEditor()
-  await openEditor(dir)
+/** Go to a recording, whatever is open now, and to a moment of it. */
+async function showRecording({ dir, at }: { dir: string; at?: number }): Promise<void> {
+  if (editor.value?.dir !== dir) {
+    await closeEditor()
+    await openEditor(dir)
+  }
+  if (at === undefined || editor.value?.dir !== dir) return
+  const { player } = editor.value
+  const stop = player.subscribe((p) => {
+    if (!p) return // still opening
+    p.pause()
+    p.seekMoment(at)
+    queueMicrotask(() => stop())
+  })
+}
+
+/** while playing the playhead changes with every picture; this often is enough */
+const FOCUS_MS = 200
+function reportFocus(): void {
+  let timer: number | null = null
+  effect(() => {
+    editor.value?.focus() // reads everything that matters, so this runs again when it changes
+    timer ??= window.setTimeout(() => {
+      timer = null
+      const now = editor.peek()
+      if (now) api.editorFocus(untracked(() => now.focus()))
+    }, FOCUS_MS)
+  })
 }
 
 // ---------- recording ----------
@@ -248,7 +271,8 @@ export async function boot(): Promise<void> {
     if (!project) toast('error', 'Another program left changes that Zoomies cannot read. Your video is as it was.')
     else if (session.takeOver(project)) toast('info', `${note ?? 'Changed by another program'}.`, { label: 'Undo', run: () => session.undo() })
   })
-  api.onShowRecording((dir) => void showRecording(dir))
+  api.onShowRecording((show) => void showRecording(show))
+  reportFocus()
   api.onAgentNote(({ message, file }) => toast('info', message, file ? { label: 'Show in folder', run: () => void api.revealInFolder(file) } : undefined))
   void api.streamStatus().then((s) => (stream.value = s))
   api.onExportProgress((p) => {

@@ -26,13 +26,14 @@ async function pickTranscriber(
   ffmpeg: string,
   dir: string,
   meta: RecordingMeta,
-  onProgress: (p: CaptionProgress) => void
+  onProgress: (p: CaptionProgress) => void,
+  signal?: AbortSignal
 ): Promise<Transcriber> {
   // generated test recordings bring their words along; real ones never have this file
   const script = meta.manifest.files.speechScript
   if (script && existsSync(join(dir, script))) return createSpeechScriptTranscriber(join(dir, script))
   if (!existsSync(programPath())) return createUnavailableTranscriber(WHISPER_NOT_CONFIGURED_MESSAGE)
-  await downloadModel(SPEECH_MODEL, modelPath(), (fraction) => onProgress({ step: 'download', fraction }))
+  await downloadModel(SPEECH_MODEL, modelPath(), (fraction) => onProgress({ step: 'download', fraction }), signal)
   const language = process.env.ZOOMIES_WHISPER_LANG
   return createWhisperCppTranscriber({ ffmpeg, cliPath: programPath(), modelPath: modelPath(), ...(language ? { language } : {}) })
 }
@@ -42,17 +43,18 @@ export async function makeCaptions(
   ffmpeg: string,
   dir: string,
   meta: RecordingMeta,
-  onProgress: (p: CaptionProgress) => void
+  onProgress: (p: CaptionProgress) => void,
+  signal?: AbortSignal
 ): Promise<ProjectFile> {
   const { files, durationSec } = meta.manifest
   const audio = files.micAudio ?? files.systemAudio
   if (!audio) throw new Error('this recording has no sound')
   const audioPath = join(dir, audio)
   if (!existsSync(audioPath)) throw new Error('the sound file is missing from the recording folder')
-  const transcriber = await pickTranscriber(ffmpeg, dir, meta, onProgress)
+  const transcriber = await pickTranscriber(ffmpeg, dir, meta, onProgress, signal)
   onProgress({ step: 'listen', fraction: 0 })
   const words = await transcriber.transcribe({
-    audioPath, durationSec, workDir: dir, onProgress: (fraction) => onProgress({ step: 'listen', fraction })
+    audioPath, durationSec, workDir: dir, onProgress: (fraction) => onProgress({ step: 'listen', fraction }), ...(signal ? { signal } : {})
   })
   return sanitizeProject(applyTranscription(meta.project, words, durationSec))
 }
