@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain, screen, type Display, type IpcMainEvent } from 'electron'
+import { cpus, totalmem } from 'node:os'
 import { join } from 'node:path'
 import type { CaptureSource } from '../../shared/capture/capture'
 import type { AimAction, LiveState, StreamLook, StreamMessage, StreamStatus, ViewKey, ZoomKey } from '../../shared/ipc'
@@ -14,10 +15,13 @@ import { clockNow, startScreenVideo, type ScreenVideo } from './streamVideo'
 
 /** OBS finds the window by this title, so it must never change. */
 export const STREAM_WINDOW = 'Zoomies Live'
-/** Wider sources are shrunk to this; a stream is at most 1080p anyway. */
-const MAX_WIDTH = 2560
+const LOW_SPEC_RAM_GB = totalmem() / (1024 ** 3)
+const LOW_SPEC_CORES = cpus().length
+/** Wider sources are shrunk to this; lower-spec PCs cap at 1080p to save decoder/GPU RAM. */
+const MAX_WIDTH = LOW_SPEC_RAM_GB <= 8.5 || LOW_SPEC_CORES <= 4 ? 1920 : 2560
 const FPS = 60
 const READY_TIMEOUT_MS = 10000
+const CLOSE_TIMEOUT_MS = 150
 
 interface Deps {
   load(win: BrowserWindow): Promise<void>
@@ -34,8 +38,9 @@ interface Deps {
   onStatus(s: StreamStatus): void
 }
 
-/** Full HD if the display can hold it, otherwise 720p. */
+/** Full HD if the display and PC can hold it, otherwise 720p. */
 const pictureSize = (d: Display): ScreenSize => {
+  if (LOW_SPEC_RAM_GB <= 4.5 || LOW_SPEC_CORES <= 2) return { width: 1280, height: 720 }
   const px = screen.dipToScreenRect(null, d.bounds)
   return px.width >= 1920 && px.height >= 1080 ? { width: 1920, height: 1080 } : { width: 1280, height: 720 }
 }
@@ -269,7 +274,28 @@ export class StreamWindow {
     this.source = null
     this.release = []
     for (const r of release) r()
-    if (win && !win.isDestroyed()) win.destroy()
+    if (win && !win.isDestroyed()) {
+      // Ask the stream renderer to close its VideoDecoder, VideoFrames and WebGL context
+      // before destroying the window so GPU memory is released back to the OS immediately.
+      await new Promise<void>((done) => {
+        const timer = setTimeout(finish, CLOSE_TIMEOUT_MS)
+        const onClosed = (e: IpcMainEvent): void => {
+          if (!win.isDestroyed() && e.sender === win.webContents) finish()
+        }
+        function finish(): void {
+          clearTimeout(timer)
+          ipcMain.off('stream:closed', onClosed)
+          done()
+        }
+        ipcMain.on('stream:closed', onClosed)
+        try {
+          win.webContents.send('stream:message', { type: 'close', now: clockNow() })
+        } catch {
+          finish()
+        }
+      })
+      if (!win.isDestroyed()) win.destroy()
+    }
     if (this.active || error) this.set({ phase: 'off', ...(error ? { error } : {}) })
     await video?.stop()
   }

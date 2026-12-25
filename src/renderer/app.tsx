@@ -3,7 +3,7 @@ import { Editor } from './editor'
 import { ExportDialog } from './exportDialog'
 import { Library } from './library'
 import { SettingsDialog } from './settingsDialog'
-import { closeEditor, editor, exporting, exportOpen, recorder, stream } from './store'
+import { closeEditor, editor, exporting, exportOpen, installReadyUpdate, recorder, stream, updateStatus } from './store'
 import { RecordingNow, StreamingNow, Studio } from './studio'
 import { Icon, IconButton, Mark, Toasts } from './ui'
 
@@ -44,6 +44,17 @@ function ExportChip() {
   )
 }
 
+/** An update that is downloaded and waiting for a restart. */
+function UpdateChip() {
+  const u = updateStatus.value
+  if (u.phase !== 'ready') return null
+  return (
+    <button type="button" class="update-chip" onClick={() => void installReadyUpdate()}>
+      Update to {u.version}
+    </button>
+  )
+}
+
 export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const session = editor.value
@@ -61,6 +72,7 @@ export function App() {
             <Title />
             <span class="grow" />
             <ExportChip />
+            <UpdateChip />
             <IconButton icon="undo" label="Undo (Ctrl+Z)" disabled={!session.canUndo.value} onClick={() => session.undo()} />
             <IconButton icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!session.canRedo.value} onClick={() => session.redo()} />
             <button type="button" class="button" title="Copies a request for Claude Code or another AI program. Its changes appear here, and you can undo them." onClick={() => void session.askAi()}>
@@ -76,6 +88,7 @@ export function App() {
             <span class="wordmark"><Mark /> Zoomies</span>
             <span class="grow" />
             <ExportChip />
+            <UpdateChip />
             <IconButton icon="gear" label="Settings" onClick={() => setSettingsOpen(true)} />
           </>
         )}

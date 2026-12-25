@@ -31,8 +31,8 @@ export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
     const ctx = canvas.getContext('2d', { alpha: false })
     if (!ctx) throw new Error('canvas is not available')
     // a little later, so that rounding cannot select the picture before
-    const screenFrames = follow(screen, req.at.map((t) => t + 0.004))
-    const webcamFrames = webcam ? follow(webcam, req.at.map((t) => Math.max(0, t + 0.004 - (manifest.webcamOffsetSec ?? 0))), true) : null
+    const screenFrames = follow(screen, req.at.map((t) => t + 0.004), false, 's')
+    const webcamFrames = webcam ? follow(webcam, req.at.map((t) => Math.max(0, t + 0.004 - (manifest.webcamOffsetSec ?? 0))), !kit.optics, 'w') : null
     const made: Uint8Array[] = []
     try {
       for (const t of req.at) {

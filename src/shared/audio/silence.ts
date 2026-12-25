@@ -59,14 +59,22 @@ export class LoudnessMeter {
       samples.set(this.rest)
       samples.set(piece, this.rest.length)
     }
+    const { frameLen, hop } = this
+    const invScale = 1 / (32768 * 32768 * frameLen)
     let start = 0
-    for (; start + this.frameLen <= samples.length; start += this.hop) {
-      let sum = 0
-      for (let i = start; i < start + this.frameLen; i++) {
-        const s = samples[i]! / 32768
-        sum += s * s
+    if (samples.length >= frameLen) {
+      // Prefix sum of squared samples avoids squaring overlapping hops 3x
+      const prefix = new Float64Array(samples.length + 1)
+      let acc = 0
+      for (let i = 0; i < samples.length; i++) {
+        const s = samples[i]!
+        acc += s * s
+        prefix[i + 1] = acc
       }
-      this.levels.push(dbOf(Math.sqrt(sum / this.frameLen)))
+      for (; start + frameLen <= samples.length; start += hop) {
+        const sum = prefix[start + frameLen]! - prefix[start]!
+        this.levels.push(dbOf(Math.sqrt(sum * invScale)))
+      }
     }
     this.rest = samples.slice(start)
   }
@@ -165,23 +173,43 @@ export function makeTimelineMap(cuts: CutRange[], durationSec: number): Timeline
   }
   if (cursor < durationSec) kept.push({ start: cursor, end: durationSec })
 
+  const kCount = kept.length
+  const kStarts = new Float64Array(kCount)
+  const kEnds = new Float64Array(kCount)
+  const kAcc = new Float64Array(kCount + 1)
+  for (let i = 0; i < kCount; i++) {
+    const k = kept[i]!
+    kStarts[i] = k.start
+    kEnds[i] = k.end
+    kAcc[i + 1] = kAcc[i]! + (k.end - k.start)
+  }
+
   const toOld = (tNew: number): number => {
-    let acc = 0
-    for (const k of kept) {
-      const len = k.end - k.start
-      if (tNew <= acc + len) return k.start + Math.max(0, tNew - acc)
-      acc += len
+    if (kCount === 0) return durationSec
+    if (tNew <= 0) return kStarts[0]!
+    if (tNew >= kAcc[kCount]!) return durationSec
+    let lo = 0
+    let hi = kCount - 1
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (tNew <= kAcc[mid + 1]!) hi = mid
+      else lo = mid + 1
     }
-    return durationSec
+    return kStarts[lo]! + Math.max(0, tNew - kAcc[lo]!)
   }
   const toNew = (tOld: number): number => {
-    let acc = 0
-    for (const k of kept) {
-      if (tOld < k.start) return acc // inside a cut: where the two sides meet
-      if (tOld <= k.end) return acc + (tOld - k.start)
-      acc += k.end - k.start
+    if (kCount === 0) return durationNew
+    if (tOld < kStarts[0]!) return 0
+    if (tOld > kEnds[kCount - 1]!) return durationNew
+    let lo = 0
+    let hi = kCount - 1
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (tOld <= kEnds[mid]!) hi = mid
+      else lo = mid + 1
     }
-    return durationNew
+    if (tOld < kStarts[lo]!) return kAcc[lo]! // inside a cut: where the two sides meet
+    return kAcc[lo]! + (tOld - kStarts[lo]!)
   }
   return { cuts: sorted, kept, durationNew, timeSaved, toOld, toNew }
 }
@@ -221,17 +249,37 @@ export type Activity = number | CutRange
  * stretch in which something is being demonstrated is not a pause.
  */
 export function protectActivity(cuts: CutRange[], activity: Activity[], padSec = ACTIVITY_PAD_SEC): CutRange[] {
-  let out = cuts
-  for (const t of activity) {
-    out = out.flatMap((c) => {
-      const a = (typeof t === 'number' ? t : t.start) - padSec
-      const b = (typeof t === 'number' ? t : t.end) + padSec
-      if (b <= c.start || a >= c.end) return [c]
-      return [
-        { start: c.start, end: a },
-        { start: b, end: c.end }
-      ].filter((r) => r.end - r.start >= MIN_CUT_SEC)
-    })
+  if (cuts.length === 0 || activity.length === 0) return cuts
+  // Merge padded activity windows once so splitting cuts is O(A log A + C) instead of O(A * C)
+  const raw = activity
+    .map((t) => ({ start: (typeof t === 'number' ? t : t.start) - padSec, end: (typeof t === 'number' ? t : t.end) + padSec }))
+    .sort((a, b) => a.start - b.start)
+  const guards: CutRange[] = []
+  for (const r of raw) {
+    const last = guards[guards.length - 1]
+    if (last && r.start <= last.end) {
+      if (r.end > last.end) last.end = r.end
+    } else {
+      guards.push(r)
+    }
+  }
+  const out: CutRange[] = []
+  let gi = 0
+  let prevStart = -Infinity
+  for (const cut of cuts) {
+    if (cut.start < prevStart) gi = 0
+    prevStart = cut.start
+    while (gi < guards.length && guards[gi]!.end <= cut.start) gi++
+    let cur = cut.start
+    let k = gi
+    while (k < guards.length && guards[k]!.start < cut.end) {
+      const g = guards[k]!
+      if (g.start > cur && g.start - cur >= MIN_CUT_SEC) out.push({ start: cur, end: g.start })
+      if (g.end > cur) cur = g.end
+      if (cur >= cut.end) break
+      k++
+    }
+    if (cur < cut.end && cut.end - cur >= MIN_CUT_SEC) out.push({ start: cur, end: cut.end })
   }
   return out
 }

@@ -224,15 +224,22 @@ const LOOK_EVERY_MS = 40
 const HELD_LOOKS = 3
 /** the page has to hear that the button was let go before the window disappears */
 const RELEASED_LOOKS = 2
+/** release the aiming renderer & fullscreen transparent GPU surface after this much idle time */
+const AIM_IDLE_MS = 20_000
 
 /**
  * While Ctrl and Alt are held, a see-through window lies over what is filmed.
  * It takes the wheel, clicks and dragging, so that they zoom the recording and
- * do nothing to the program below.
+ * do nothing to the program below. The window is created lazily on first use
+ * and destroyed after idle time so it costs zero renderer/GPU memory otherwise.
  */
 export class Aim {
   private win: BrowserWindow | null = null
+  private opening: Promise<BrowserWindow | null> | null = null
   private timer: NodeJS.Timeout | null = null
+  private idle: NodeJS.Timeout | null = null
+  private state: LiveState | null = null
+  private sessionId = 0
   /** the mouse belongs to the window right now */
   active = false
 
@@ -245,14 +252,40 @@ export class Aim {
     })
   }
 
+  private ensureWindow(bounds: Electron.Rectangle, sid: number): Promise<BrowserWindow | null> {
+    if (this.win && !this.win.isDestroyed()) return Promise.resolve(this.win)
+    if (this.opening) return this.opening
+    const promise = (async () => {
+      const win = overlayWindow('Zoomies aiming', bounds)
+      this.win = win
+      await this.load(win, 'aim')
+      if (sid !== this.sessionId || win.isDestroyed()) {
+        if (!win.isDestroyed()) win.destroy()
+        if (this.win === win) this.win = null
+        return null
+      }
+      if (this.state) this.send('live:state', this.state)
+      return win
+    })()
+    this.opening = promise
+    void promise.finally(() => {
+      if (this.opening === promise) this.opening = null
+    })
+    return promise
+  }
+
+  private dropWindow(): void {
+    if (this.idle) clearTimeout(this.idle)
+    this.idle = null
+    if (this.win && !this.win.isDestroyed()) this.win.destroy()
+    this.win = null
+  }
+
   /** `area`: where the filmed picture is on the desktop right now; null = nowhere */
   async open(area: () => Electron.Rectangle | null, keys: AimKeys, state: LiveState): Promise<void> {
     this.close()
-    const win = overlayWindow('Zoomies aiming', area() ?? { x: 0, y: 0, width: 100, height: 100 })
-    this.win = win
-    await this.load(win, 'aim')
-    if (win.isDestroyed()) return
-    this.update(state)
+    const sid = ++this.sessionId
+    this.state = state
     let held = 0
     let released = 0
     this.timer = setInterval(() => {
@@ -262,24 +295,37 @@ export class Aim {
         held = down && !keys.mouseDown() ? held + 1 : 0
         const at = held >= HELD_LOOKS ? area() : null
         if (!at) return
+        if (this.idle) {
+          clearTimeout(this.idle)
+          this.idle = null
+        }
         this.active = true
         released = 0
-        win.setBounds(at)
-        this.send('aim:shown', true)
-        win.showInactive()
-        win.moveTop()
+        void this.ensureWindow(at, sid).then((win) => {
+          if (!win || !this.active || sid !== this.sessionId || win.isDestroyed()) return
+          win.setBounds(at)
+          this.send('aim:shown', true)
+          win.showInactive()
+          win.moveTop()
+        })
       } else {
         released = down || keys.mouseDown() ? 0 : released + 1
         if (released < RELEASED_LOOKS) return
         this.active = false
         held = 0
         this.send('aim:shown', false)
-        win.hide()
+        if (this.win && !this.win.isDestroyed()) this.win.hide()
+        if (this.idle) clearTimeout(this.idle)
+        this.idle = setTimeout(() => {
+          if (!this.active && sid === this.sessionId) this.dropWindow()
+        }, AIM_IDLE_MS)
+        this.idle.unref()
       }
     }, LOOK_EVERY_MS)
   }
 
   update(state: LiveState): void {
+    this.state = state
     this.send('live:state', state)
   }
 
@@ -288,11 +334,13 @@ export class Aim {
   }
 
   close(): void {
+    this.sessionId++
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     this.active = false
-    if (this.win && !this.win.isDestroyed()) this.win.destroy()
-    this.win = null
+    this.state = null
+    this.opening = null
+    this.dropWindow()
   }
 
   private send(channel: string, value: unknown): void {

@@ -54,10 +54,15 @@ const ENCODERS: { name: string; args: string[] }[] = [
  * For passing video. Takes 60 MB less than Quick Sync for about 1% more of the
  * processor, makes files four times the size, and leaves the hardware to OBS.
  */
-const LIGHT: (typeof ENCODERS)[number] = {
+const lightEncoder = (pixels: number): (typeof ENCODERS)[number] => ({
   name: 'libx264 (light)',
-  args: ['-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '18', '-threads', '2']
-}
+  // Single encoder thread is plenty for <=720p ultrafast and halves libx264 frame-buffer RAM
+  args: [
+    '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '18',
+    '-threads', pixels <= 1280 * 720 ? '1' : '2',
+    '-x264-params', 'rc-lookahead=0:sync-lookahead=0:ref=1:bframes=0'
+  ]
+})
 /** Above this many pixels the processor would have to work too hard. */
 const LIGHT_MAX_PIXELS = 1920 * 1200
 
@@ -149,12 +154,14 @@ let workingEncoder: string | null = null
 export async function startScreenVideo(o: ScreenVideoOptions, only?: string): Promise<ScreenVideo> {
   const wanted = only ?? workingEncoder
   const usual = wanted ? ENCODERS.filter((e) => e.name === wanted) : ENCODERS
-  const list = !only && o.passing && o.size.width * o.size.height <= LIGHT_MAX_PIXELS ? [LIGHT, ...usual] : usual
+  const pixels = o.size.width * o.size.height
+  const light = !only && o.passing && pixels <= LIGHT_MAX_PIXELS ? lightEncoder(pixels) : null
+  const list = light ? [light, ...usual] : usual
   let last: unknown = null
   for (const enc of list) {
     try {
       const v = await tryEncoder(o, enc)
-      if (!only && enc !== LIGHT) workingEncoder = enc.name
+      if (!only && enc !== light) workingEncoder = enc.name
       return v
     } catch (e) {
       last = e

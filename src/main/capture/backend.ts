@@ -1,5 +1,6 @@
 import { desktopCapturer, screen, type DesktopCapturerSource, type Display } from 'electron'
 import { rm } from 'node:fs/promises'
+import { cpus, totalmem } from 'node:os'
 import { join } from 'node:path'
 import type { CaptureBackend, CaptureSettings, CaptureSource, Recorder } from '../../shared/capture/capture'
 import type { LiveInput } from '../../shared/planner/liveCamera'
@@ -12,7 +13,7 @@ import { startInputRecording } from './inputRecorder'
 import { startScreenRecording, type ScreenRecording } from './screenRecorder'
 import { windowsApi } from './windowsApi'
 
-const CAPTURE_FPS = 60
+const CAPTURE_FPS = totalmem() <= 4.5 * 1024 ** 3 || cpus().length <= 2 ? 30 : 60
 const isWindows = process.platform === 'win32'
 
 /** A display's place on the desktop in physical pixels, which is what capture and input use. */
@@ -68,21 +69,26 @@ export function createCaptureBackend(deps: BackendDeps): CaptureBackend {
     async listSources(pictures = true) {
       if (!pictures && isWindows) return names()
       const displays = screen.getAllDisplays()
-      const found = await desktopCapturer.getSources({
-        types: isWindows ? ['screen', 'window'] : ['screen'],
-        thumbnailSize: { width: 400, height: 250 },
-        fetchWindowIcons: isWindows
-      })
+      const [found, winApi] = await Promise.all([
+        desktopCapturer.getSources({
+          types: isWindows ? ['screen', 'window'] : ['screen'],
+          thumbnailSize: { width: 320, height: 200 },
+          fetchWindowIcons: isWindows
+        }),
+        isWindows ? windowsApi() : Promise.resolve(null)
+      ])
       const out: CaptureSource[] = []
+      const thumbOf = (s: DesktopCapturerSource): string | undefined =>
+        s.thumbnail.isEmpty() ? undefined : `data:image/jpeg;base64,${s.thumbnail.toJPEG(75).toString('base64')}`
       for (const [i, s] of found.entries()) {
-        const thumbnail = s.thumbnail.isEmpty() ? undefined : `data:image/jpeg;base64,${s.thumbnail.toJPEG(82).toString('base64')}`
         if (s.id.startsWith('screen:')) {
           const d = displays.find((x) => String(x.id) === s.display_id) ?? displays[i] ?? displays[0]!
-          out.push({ ...displaySource(d, displays), thumbnail })
+          out.push({ ...displaySource(d, displays), thumbnail: thumbOf(s) })
         } else if (!deps.isOwnWindow(s.name)) {
-          const area = (await windowsApi()).windowArea(hwndOf(s.id))
+          const area = winApi!.windowArea(hwndOf(s.id))
+          if (!area) continue
           const icon = s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.resize({ width: 32 }).toDataURL() : undefined
-          if (area) out.push({ id: s.id, kind: 'window', name: s.name, rect: area, thumbnail, icon })
+          out.push({ id: s.id, kind: 'window', name: s.name, rect: area, thumbnail: thumbOf(s), icon })
         }
       }
       return out

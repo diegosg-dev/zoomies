@@ -46,7 +46,7 @@ export function serveMedia(check: (path: string) => string): void {
         return new Response(null, { status: 416, headers: { ...cors, 'Content-Range': `bytes */${size}` } })
       }
       const { start, end } = range ?? { start: 0, end: size - 1 }
-      const file = createReadStream(path, { start, end, highWaterMark: 1024 * 1024 })
+      const file = createReadStream(path, { start, end, highWaterMark: 256 * 1024 })
       return new Response(Readable.toWeb(file) as ReadableStream, {
         status: range ? 206 : 200,
         headers: {

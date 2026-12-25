@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { cpus, totalmem } from 'node:os'
 import type { WebContents } from 'electron'
 import { livePictureArgs, type ScreenTarget } from '../../shared/capture/screenArgs'
 import type { LivePicture } from '../../shared/ipc'
@@ -18,6 +19,8 @@ interface Deps {
   to: WebContents
   /** ahead of other programs, as during a recording */
   first?: boolean
+  /** lighter resolution & frame rate for the idle start-screen preview */
+  preview?: boolean
 }
 
 /**
@@ -66,7 +69,9 @@ export class LivePictures {
     } catch {
       return this.finish('gone')
     }
-    const how = livePictureArgs(target)
+    const lowSpec = totalmem() <= 8.5 * 1024 ** 3 || cpus().length <= 4
+    const previewLimits = lowSpec ? { maxPixels: 768 * 432, maxFps: 20 } : { maxPixels: 854 * 480, maxFps: 24 }
+    const how = livePictureArgs(target, this.deps.preview ? previewLimits : undefined)
     if (!how) return this.finish('unavailable')
     if (this.stopped) return
     const { width, height, args } = how

@@ -22,6 +22,12 @@ describe('livePictureArgs', () => {
     expect(livePictureArgs({ ...monitor, hwnd: '42' })!.args.join(' ')).toContain('hwnd=42')
     expect(livePictureArgs({ platform: 'linux', fps: 30, area: monitor.area, display: ':1' })).toBeNull()
   })
+
+  it('supports lighter preview limits for the start screen', () => {
+    const light = livePictureArgs(monitor, { maxPixels: 960 * 540, maxFps: 30 })!
+    expect(light).toMatchObject({ width: 960, height: 540 })
+    expect(light.args.join(' ')).toContain('max_framerate=30')
+  })
 })
 
 describe('captureMethods', () => {

@@ -17,6 +17,8 @@ type Result<M extends keyof EngineMethods> = Awaited<ReturnType<EngineMethods[M]
 
 /** Longer than encoders are kept for an export (engine/encoders.ts). */
 const IDLE_MS = 100_000
+/** Short rest once an export, recording or still job has already released its encoders. */
+const SHORT_IDLE_MS = 15_000
 
 /** Runs the hidden engine window and writes what it produces to disk. */
 export class EngineClient {
@@ -136,9 +138,9 @@ export class EngineClient {
   }
 
   /** Close the window once nothing has been asked of it for a while; whoever needs it next opens it again. */
-  private restLater(): void {
+  private restLater(ms = this.idleMs): void {
     if (this.idle) clearTimeout(this.idle)
-    this.idle = setTimeout(() => this.rest(), this.idleMs)
+    this.idle = setTimeout(() => this.rest(), Math.min(ms, this.idleMs))
     this.idle.unref()
   }
 
@@ -162,7 +164,7 @@ export class EngineClient {
       await this.call('stopTracks')
     } finally {
       this.trackDir = null
-      this.restLater()
+      this.restLater(SHORT_IDLE_MS)
     }
   }
 
@@ -176,6 +178,7 @@ export class EngineClient {
       this.onProgress = null
       await this.video.close()
       this.video = null
+      this.restLater(SHORT_IDLE_MS)
     }
   }
 

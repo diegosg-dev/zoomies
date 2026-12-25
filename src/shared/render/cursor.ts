@@ -24,6 +24,7 @@ export interface CursorOptions {
 export const defaultCursorOptions = (): CursorOptions => ({ sigmaSec: 0.045, stillGapSec: 0.1 })
 
 const HZ = 120
+const EMPTY_CLICKS: CursorClick[] = []
 
 interface CursorTrack {
   t0: number
@@ -69,23 +70,55 @@ function buildTrack(events: RecordedEvent[], opts: CursorOptions): CursorTrack |
     rawY[k] = b ? a.y + (b.y - a.y) * u : a.y
   }
 
-  const kernel = Array.from({ length: 2 * radius + 1 }, (_, j) =>
-    Math.exp(-(((j - radius) / HZ) ** 2) / (2 * opts.sigmaSec * opts.sigmaSec))
-  )
-  const sum = kernel.reduce((s, v) => s + v, 0)
+  const kernel = new Float64Array(radius + 1)
+  let sum = 0
+  for (let j = 0; j <= radius; j++) {
+    const w = Math.exp(-((j / HZ) ** 2) / (2 * opts.sigmaSec * opts.sigmaSec))
+    kernel[j] = w
+    sum += j === 0 ? w : 2 * w
+  }
+  const invSum = 1 / sum
+  for (let j = 0; j <= radius; j++) kernel[j] = kernel[j]! * invSum
+
   const xs = new Float32Array(n)
   const ys = new Float32Array(n)
+  // Most of a recording the pointer stands still: skip convolution over constant runs
+  let same = 0
+  for (let k = 1; k <= radius && k < n && rawX[k] === rawX[0] && rawY[k] === rawY[0]; k++) same++
+  let ahead = Math.min(radius, n - 1)
+  let run = same === ahead ? Infinity : 0
+  const k0 = kernel[0]!
+  const innerEnd = n - radius
   for (let k = 0; k < n; k++) {
-    let x = 0
-    let y = 0
-    for (let j = -radius; j <= radius; j++) {
-      const q = Math.max(0, Math.min(n - 1, k + j))
-      const w = kernel[j + radius]!
-      x += rawX[q]! * w
-      y += rawY[q]! * w
+    const reach = k + radius < n ? k + radius : n - 1
+    while (ahead < reach) {
+      ahead++
+      run = rawX[ahead] === rawX[ahead - 1] && rawY[ahead] === rawY[ahead - 1] ? run + 1 : 0
     }
-    xs[k] = x / sum
-    ys[k] = y / sum
+    if (run >= ahead - (k > radius ? k - radius : 0)) {
+      xs[k] = rawX[k]!
+      ys[k] = rawY[k]!
+      continue
+    }
+    let x = rawX[k]! * k0
+    let y = rawY[k]! * k0
+    if (k >= radius && k < innerEnd) {
+      for (let j = 1; j <= radius; j++) {
+        const w = kernel[j]!
+        x += (rawX[k - j]! + rawX[k + j]!) * w
+        y += (rawY[k - j]! + rawY[k + j]!) * w
+      }
+    } else {
+      for (let j = 1; j <= radius; j++) {
+        const w = kernel[j]!
+        const l = k - j < 0 ? 0 : k - j
+        const r = k + j >= n ? n - 1 : k + j
+        x += (rawX[l]! + rawX[r]!) * w
+        y += (rawY[l]! + rawY[r]!) * w
+      }
+    }
+    xs[k] = x
+    ys[k] = y
   }
   return { t0: first.t, xs, ys, clicks }
 }
@@ -104,19 +137,58 @@ function trackFor(events: RecordedEvent[], opts: CursorOptions): CursorTrack | n
   return track
 }
 
-/** Smoothed cursor position at time t, plus every click up to t. Events must be sorted by t. */
-export function cursorStateAt(events: RecordedEvent[], t: number, opts: CursorOptions): CursorState {
+function upperBoundClicks(clicks: CursorClick[], t: number): number {
+  let lo = 0
+  let hi = clicks.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (clicks[mid]!.t <= t) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+function lowerBoundClicks(clicks: CursorClick[], t: number, hi: number): number {
+  let lo = 0
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (clicks[mid]!.t < t) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+/** Smoothed cursor position at time t without allocating a clicks array. */
+export function cursorPosAt(events: RecordedEvent[], t: number, opts: CursorOptions): { x: number; y: number; visible: boolean } {
   const track = trackFor(events, opts)
-  if (!track || t < track.t0) return { x: 0, y: 0, visible: false, clicks: [] }
+  if (!track || t < track.t0) return { x: 0, y: 0, visible: false }
   const n = track.xs.length
   const pos = Math.min(n - 1, (t - track.t0) * HZ)
   const i = Math.floor(pos)
-  const j = Math.min(n - 1, i + 1)
+  const j = i + 1 < n ? i + 1 : i
   const u = pos - i
   return {
     x: track.xs[i]! + (track.xs[j]! - track.xs[i]!) * u,
     y: track.ys[i]! + (track.ys[j]! - track.ys[i]!) * u,
+    visible: true
+  }
+}
+
+/** Smoothed cursor position at time t, plus clicks up to t (optionally only within `recentSec`). Events must be sorted by t. */
+export function cursorStateAt(events: RecordedEvent[], t: number, opts: CursorOptions, recentSec?: number): CursorState {
+  const track = trackFor(events, opts)
+  if (!track || t < track.t0) return { x: 0, y: 0, visible: false, clicks: EMPTY_CLICKS }
+  const n = track.xs.length
+  const pos = Math.min(n - 1, (t - track.t0) * HZ)
+  const i = Math.floor(pos)
+  const j = i + 1 < n ? i + 1 : i
+  const u = pos - i
+  const hi = upperBoundClicks(track.clicks, t)
+  const lo = recentSec !== undefined ? lowerBoundClicks(track.clicks, t - recentSec, hi) : 0
+  return {
+    x: track.xs[i]! + (track.xs[j]! - track.xs[i]!) * u,
+    y: track.ys[i]! + (track.ys[j]! - track.ys[i]!) * u,
     visible: true,
-    clicks: track.clicks.filter((c) => c.t <= t)
+    clicks: lo >= hi ? EMPTY_CLICKS : track.clicks.slice(lo, hi)
   }
 }

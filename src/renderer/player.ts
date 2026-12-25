@@ -8,6 +8,7 @@ import { loadCaptionFont } from '../shared/render/captionFont'
 import { drawScene, type Picture, type SceneFrame } from '../shared/render/scene'
 import { SmoothClock } from '../shared/render/smoothClock'
 import { appOutputSize, planScene, sceneAt, type ScenePlan } from '../shared/render/scenePlan'
+import { looksSame } from '../shared/render/unchanged'
 import { CutVideo } from './cutVideo'
 import { openSound, type SoundFile } from './soundFile'
 
@@ -58,6 +59,15 @@ const PEAKS_PER_SEC = 60
 const SOUND_PIECE_SEC = 4
 const SOUND_AHEAD_SEC = 12
 
+/** Adapt preview resolution on weaker/low-RAM/no-GPU PCs while keeping snapshots sharp (>=960px wide). */
+function previewPixelCap(hasGpu: boolean): number {
+  const cores = navigator.hardwareConcurrency || 4
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+  if (!hasGpu || (mem !== undefined && mem <= 4) || cores <= 2) return 1280 * 720
+  if (cores <= 4) return 1366 * 768
+  return MAX_PREVIEW_PIXELS
+}
+
 function openVideo(url: string, what: string): Promise<HTMLVideoElement> {
   const v = document.createElement('video')
   v.muted = true
@@ -71,13 +81,24 @@ function openVideo(url: string, what: string): Promise<HTMLVideoElement> {
   })
 }
 
-const pictureOf = (video: CutVideo<HTMLVideoElement>): Picture => {
+interface FrameTracker {
+  id: number
+  tracked: boolean
+  bump(): void
+}
+
+const pictureOf = (video: CutVideo<HTMLVideoElement>, prefix: string, tracker: FrameTracker): Picture => {
   const { videoWidth: width, videoHeight: height } = video.current
   return {
     width,
     height,
     draw: (ctx, ...rect) => ctx.drawImage(video.current, ...rect),
-    texture: () => ({ width, height, key: null, send: (take) => take(video.current) })
+    texture: () => ({
+      width,
+      height,
+      key: tracker.tracked ? `${prefix}:${tracker.id}` : null,
+      send: (take) => take(video.current)
+    })
   }
 }
 
@@ -94,14 +115,38 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   const webcamOffset = meta.manifest.webcamOffsetSec ?? 0
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw new Error('canvas is not available')
-  const kit = browserKit()
+  // Single video slot per track (preview only shows 1 frame at a time); cache bare bg for smooth sliders
+  const kit = browserKit(false, { poolSlots: 1, cacheBare: true })
+  const pixelCap = previewPixelCap(kit.optics !== null)
+  const lowSpec = (navigator.hardwareConcurrency || 4) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4
 
   await loadCaptionFont()
+  let destroyed = false
+  const makeTracker = (): FrameTracker => ({
+    id: 1,
+    tracked: typeof HTMLVideoElement !== 'undefined' && 'requestVideoFrameCallback' in HTMLVideoElement.prototype,
+    bump() {
+      this.id++
+    }
+  })
+  const screenTracker = makeTracker()
+  const webcamTracker = makeTracker()
+
   /** a video that can be played with cuts; a seek delivers its picture a moment later */
-  const cutVideo = async (url: string, what: string): Promise<CutVideo<HTMLVideoElement>> => {
+  const cutVideo = async (url: string, what: string, tracker: FrameTracker): Promise<CutVideo<HTMLVideoElement>> => {
     const open = async (): Promise<HTMLVideoElement> => {
       const v = await openVideo(url, what)
+      if (tracker.tracked) {
+        const onFrame = (): void => {
+          if (destroyed) return
+          tracker.bump()
+          v.requestVideoFrameCallback(onFrame)
+        }
+        v.requestVideoFrameCallback(onFrame)
+      }
       v.addEventListener('seeked', () => {
+        tracker.bump()
+        forceDraw = true
         if (!playing) draw()
       })
       return v
@@ -115,10 +160,10 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     // the preview still works without it
     return url ? openSound(url).then((file) => ({ name, file }), () => (opts.onError('Could not read the sound of this recording.'), null)) : null
   })
-  const screen = await cutVideo(media.video, 'the recorded video')
-  const webcam = media.webcam ? await cutVideo(media.webcam, 'the webcam video').catch(() => null) : null
-  const screenPicture = pictureOf(screen)
-  const webcamPicture = webcam ? pictureOf(webcam) : null
+  const screen = await cutVideo(media.video, 'the recorded video', screenTracker)
+  const webcam = media.webcam ? await cutVideo(media.webcam, 'the webcam video', webcamTracker).catch(() => null) : null
+  const screenPicture = pictureOf(screen, 'ps', screenTracker)
+  const webcamPicture = webcam ? pictureOf(webcam, 'pw', webcamTracker) : null
 
   const found = (await Promise.all(sounds)).filter((t) => t !== null)
   // at the files' own rate, so that neighbouring pieces join without a click
@@ -128,7 +173,6 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     gain.connect(audio.destination)
     return { name, file, gain }
   })
-  let destroyed = false
   const showWaveforms = async (): Promise<void> => {
     for (const { name, file } of tracks) {
       const values = await file.waveform(PEAKS_PER_SEC, () => destroyed)
@@ -154,6 +198,14 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   let waiting = false
   let backdrop: SceneFrame['backdropImage'] = null
   let backdropFile: string | undefined
+  let forceDraw = true
+  let lastDrawn: {
+    scene: SceneFrame
+    screenFrame: number
+    webcamFrame: number
+    screenEl: HTMLVideoElement
+    webcamEl: HTMLVideoElement | null
+  } | null = null
   void audio.suspend()
 
   const duration = (): number => timeline?.durationNew ?? recorded
@@ -187,12 +239,13 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
         void loadBackdrop(media.folder, wanted).then((b) => {
           if (backdropFile !== wanted) return
           backdrop = b
+          forceDraw = true
           draw()
         })
       }
     }
     const full = appOutputSize(meta.manifest.screen, project.aspect ?? '16:9')
-    const shrink = Math.min(1, Math.sqrt(MAX_PREVIEW_PIXELS / (full.width * full.height)))
+    const shrink = Math.min(1, Math.sqrt(pixelCap / (full.width * full.height)))
     const out = { width: Math.round(full.width * shrink), height: Math.round(full.height * shrink) }
     if (canvas.width !== out.width || canvas.height !== out.height) {
       canvas.width = out.width
@@ -203,11 +256,37 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       { ...meta, project },
       { out, aspect: project.aspect, webcam: showWebcam ? webcamPicture : null, timeline }
     )
+    forceDraw = true
   }
 
   const draw = (): void => {
     if (destroyed) return
-    drawScene(ctx, kit, sceneAt(plan, toOld(now()), screenPicture, webcamPicture, backdrop))
+    const scene = sceneAt(plan, toOld(now()), screenPicture, webcamPicture, backdrop)
+    // Skip redundant redraws when the underlying video frames and scene state are identical
+    // (huge savings on 120/144 Hz displays, still tutorial stretches, and slower PCs).
+    if (
+      !forceDraw &&
+      screenTracker.tracked &&
+      lastDrawn &&
+      lastDrawn.screenFrame === screenTracker.id &&
+      lastDrawn.webcamFrame === webcamTracker.id &&
+      lastDrawn.screenEl === screen.current &&
+      lastDrawn.webcamEl === (webcam?.current ?? null) &&
+      looksSame(lastDrawn.scene, scene)
+    ) {
+      return
+    }
+    if (lastDrawn && lastDrawn.screenEl !== screen.current) screenTracker.bump()
+    if (lastDrawn && lastDrawn.webcamEl !== (webcam?.current ?? null)) webcamTracker.bump()
+    drawScene(ctx, kit, scene)
+    forceDraw = false
+    lastDrawn = {
+      scene,
+      screenFrame: screenTracker.id,
+      webcamFrame: webcamTracker.id,
+      screenEl: screen.current,
+      webcamEl: webcam?.current ?? null
+    }
   }
 
   const stopSound = (): void => {
@@ -251,7 +330,8 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   const prepareCut = (moment: number): void => {
     const next = nextStart(timeline, moment)
     screen.prepare(next)
-    webcam?.prepare(next === null ? null : Math.max(0, next - webcamOffset))
+    // On low-spec PCs, avoid opening a 4th hardware video decoder just for the small webcam bubble at cuts
+    if (!lowSpec) webcam?.prepare(next === null ? null : Math.max(0, next - webcamOffset))
   }
   const place = (t: number): void => {
     const moment = toOld(t)
@@ -310,6 +390,9 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       pausedAt = Math.max(0, Math.min(t, duration()))
       place(pausedAt)
       if (playing) void startFrom(pausedAt)
+      screenTracker.bump()
+      webcamTracker.bump()
+      forceDraw = true
       draw()
       tell()
     },
@@ -343,6 +426,8 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       stopSound()
       for (const v of [...screen.close(), ...(webcam?.close() ?? [])]) letGo(v)
       kit.dispose()
+      canvas.width = 0
+      canvas.height = 0
       void audio.close().catch(() => undefined)
     }
   }

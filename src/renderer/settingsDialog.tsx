@@ -1,6 +1,7 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { AIM_KEYS, COUNTDOWNS, VIEW_KEYS, ZOOM_KEYS, ZOOM_SHORTCUT } from '../shared/ipc'
-import { api, failed, remember, settings, toast } from './store'
+import { normalizeUpdateSource } from '../shared/update'
+import { api, failed, installReadyUpdate, remember, settings, toast, updateStatus } from './store'
 import { Dialog, IconButton, Keys, Segmented, Switch } from './ui'
 
 const SHORTCUTS: Array<[string, string]> = [
@@ -22,14 +23,42 @@ const SHORTCUTS: Array<[string, string]> = [
 
 export function SettingsDialog({ onClose }: { onClose(): void }) {
   const [connecting, setConnecting] = useState(false)
+  const s = settings.value
+  const [sourceDraft, setSourceDraft] = useState(s?.updateSource ?? '')
+  useEffect(() => {
+    setSourceDraft(s?.updateSource ?? '')
+  }, [s?.updateSource])
   const connect = (): void => {
     setConnecting(true)
     void api.connectClaude()
       .then(() => toast('info', 'Connected. Start Claude Code again, then ask it for something like “cut the part where I start over”.'), failed('Could not connect.'))
       .finally(() => setConnecting(false))
   }
-  const s = settings.value
   if (!s) return null
+  const u = updateStatus.value
+  const busyUpdate = u.phase === 'checking' || u.phase === 'downloading'
+  const updateSummary =
+    u.phase === 'checking' ? 'Checking for updates…'
+      : u.phase === 'downloading' ? `Downloading ${u.version} (${Math.round(u.fraction * 100)}%)…`
+        : u.phase === 'ready' ? `Version ${u.version} is ready to install.`
+          : u.phase === 'up-to-date' ? `Up to date (${u.version}).`
+            : u.phase === 'error' ? u.message
+              : s.updateSource ? `Version ${api.version}.` : 'Choose a folder, GitHub owner/repo, or web address.'
+  const saveSource = (raw: string): void => {
+    const trimmed = raw.trim()
+    if (!trimmed) {
+      if (s.updateSource !== null) remember({ updateSource: null })
+      return
+    }
+    const normalized = normalizeUpdateSource(trimmed)
+    if (!normalized) {
+      toast('error', 'Enter a full folder path, GitHub owner/repo, or https:// address.')
+      setSourceDraft(s.updateSource ?? '')
+      return
+    }
+    setSourceDraft(normalized)
+    if (normalized !== s.updateSource) remember({ updateSource: normalized })
+  }
   return (
     <Dialog label="Settings" class="settings" onClose={onClose}>
       <header>
@@ -64,6 +93,34 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
           <button type="button" class="button" disabled={connecting} onClick={connect}>{connecting ? 'Connecting…' : 'Connect Claude Code'}</button>
           <button type="button" class="button" onClick={() => void api.copyAgentSetup().then(() => toast('info', 'Copied. Paste it into the MCP settings of the other program.'), failed('Could not copy.'))}>Copy setup for others</button>
         </div>
+      </div>
+      <div class="field">
+        <h3>Updates</h3>
+        <div class="path-row">
+          <span class={u.phase === 'error' ? 'update-error' : undefined} title={updateSummary}>{updateSummary}</span>
+          {u.phase === 'ready' ? (
+            <button type="button" class="button primary" onClick={() => void installReadyUpdate()}>Restart to update</button>
+          ) : (
+            <button type="button" class="button" disabled={busyUpdate} onClick={() => void api.checkForUpdates().catch(failed('Update check failed.'))}>
+              {busyUpdate ? 'Checking…' : 'Check for updates'}
+            </button>
+          )}
+        </div>
+        <div class="path-row">
+          <input
+            class="text-input" value={sourceDraft} aria-label="Update from" placeholder="Folder, GitHub owner/repo, or https://…"
+            onInput={(e) => setSourceDraft(e.currentTarget.value)}
+            onBlur={() => saveSource(sourceDraft)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+            }}
+          />
+          <button type="button" class="button" onClick={() => void api.pickUpdateFolder().then((n) => (settings.value = n), failed('Could not choose the folder.'))}>Folder…</button>
+        </div>
+        <Switch
+          on={s.autoUpdate} label="Update automatically" hint="Check on launch and install ready updates when Zoomies closes"
+          onChange={(autoUpdate) => remember({ autoUpdate })}
+        />
       </div>
       <div class="field">
         <h3>Shortcuts</h3>

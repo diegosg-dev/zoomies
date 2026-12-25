@@ -7,7 +7,7 @@ import { AIM_KEYS, COUNTDOWNS, VIEW_KEYS, ZOOM_SHORTCUT } from '../shared/ipc'
 import { VIEWS, type SceneView } from '../shared/recording/types'
 import { STREAM_DELAY_SEC } from '../shared/stream/director'
 import {
-  api, chooseDevice, chooseSource, micId, mics, recorder, recordingSince, refreshSources, remember, settings, source, sources,
+  api, chooseDevice, chooseSource, clearSourceThumbnails, micId, mics, recorder, recordingSince, refreshDevices, refreshSources, remember, settings, source, sources,
   startRecording, startStream, stream, toggleInput, webcamId, webcams, windowActive
 } from './store'
 import { Brackets, Icon, Keys, Popover, type IconName } from './ui'
@@ -142,17 +142,21 @@ function MicMeter() {
     audio.createMediaStreamSource(stream).connect(analyser)
     const samples = new Float32Array(analyser.fftSize)
     let shown = 0
-    let raf = 0
+    let lastSent = -1
     const tick = (): void => {
       analyser.getFloatTimeDomainData(samples)
       // up at once, down slowly, like a real meter
-      shown = Math.max(loudness(samples), shown * 0.92)
-      root.current?.style.setProperty('--level', shown.toFixed(3))
-      raf = requestAnimationFrame(tick)
+      shown = Math.max(loudness(samples), shown * 0.78)
+      if (shown < 0.004) shown = 0
+      if (Math.abs(shown - lastSent) > 0.004) {
+        lastSent = shown
+        root.current?.style.setProperty('--level', shown.toFixed(3))
+      }
     }
     tick()
+    const timer = window.setInterval(tick, 60)
     return () => {
-      cancelAnimationFrame(raf)
+      window.clearInterval(timer)
       void audio.close()
     }
   }, [stream])
@@ -181,12 +185,17 @@ function SourcePicker() {
   const all = sources.value ?? []
   const screens = all.filter((s) => s.kind === 'screen')
   const windows = all.filter((s) => s.kind === 'window')
+  const pick = (id: string, close: () => void): void => {
+    chooseSource(id)
+    close()
+    clearSourceThumbnails()
+  }
   const group = (title: string, list: CaptureSource[], close: () => void) =>
     list.length > 0 && (
       <section>
         <h3>{title}</h3>
         <div class="source-grid">
-          {list.map((s) => <SourceTile key={s.id} s={s} chosen={s.id === now?.id} pick={() => { chooseSource(s.id); close() }} />)}
+          {list.map((s) => <SourceTile key={s.id} s={s} chosen={s.id === now?.id} pick={() => pick(s.id, close)} />)}
         </div>
       </section>
     )
@@ -216,25 +225,23 @@ function Input(p: { field: 'mic' | 'webcam'; on: IconName; off: IconName; label:
         <Icon name={active ? p.on : p.off} size={18} />
         {p.field === 'mic' && active ? <MicMeter /> : <span class="dock-text">{p.label}</span>}
       </button>
-      {p.devices.length > 1 && (
-        <Popover
-          side="above" align="right" class="menu"
-          button={(open, toggle) => (
-            <button type="button" class="dock-item narrow" aria-label={`Choose ${p.label.toLowerCase()}`} aria-expanded={open} onClick={toggle}>
-              <Icon name="chevron" size={14} />
+      <Popover
+        side="above" align="right" class="menu"
+        button={(open, toggle) => (
+          <button type="button" class="dock-item narrow" aria-label={`Choose ${p.label.toLowerCase()}`} aria-expanded={open} onClick={() => { if (!open) void refreshDevices(); toggle() }}>
+            <Icon name="chevron" size={14} />
+          </button>
+        )}
+      >
+        {(close) =>
+          [{ deviceId: null, label: 'System default' }, ...p.devices].map((d, i) => (
+            <button type="button" key={d.deviceId} class="menu-item" aria-pressed={d.deviceId === p.chosen} onClick={() => { chooseDevice(p.field, d.deviceId); close() }}>
+              {d.label || `${p.label} ${i}`}
+              {d.deviceId === p.chosen && <Icon name="check" />}
             </button>
-          )}
-        >
-          {(close) =>
-            [{ deviceId: null, label: 'System default' }, ...p.devices].map((d, i) => (
-              <button type="button" key={d.deviceId} class="menu-item" aria-pressed={d.deviceId === p.chosen} onClick={() => { chooseDevice(p.field, d.deviceId); close() }}>
-                {d.label || `${p.label} ${i}`}
-                {d.deviceId === p.chosen && <Icon name="check" />}
-              </button>
-            ))
-          }
-        </Popover>
-      )}
+          ))
+        }
+      </Popover>
     </span>
   )
 }

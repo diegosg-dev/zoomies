@@ -6,6 +6,7 @@ import type { UiAction } from './recorder/uiState'
 import type { HeldZoom, LiveInput } from './planner/liveCamera'
 import type { StreamInput } from './stream/director'
 import type { FlvPacket } from './stream/flv'
+import type { UpdateStatus } from './update'
 
 export interface RecordingInfo {
   dir: string
@@ -87,6 +88,10 @@ export interface AppSettings {
   micId: string | null
   webcamId: string | null
   sourceId: string | null
+  /** folder, GitHub owner/repo, or URL where Zoomies looks for updates */
+  updateSource: string | null
+  /** check on launch and install staged updates when Zoomies closes */
+  autoUpdate: boolean
 }
 
 /** What the floating recorder bar shows. */
@@ -173,11 +178,14 @@ export type StreamMessage =
   | { type: 'input'; now: number; event: StreamInput }
   /** who fills the picture from moment t on */
   | { type: 'view'; now: number; t: number; view: SceneView }
+  /** release GPU/decoder resources cleanly before the window closes */
+  | { type: 'close'; now: number }
 
 /** API of the window for OBS. */
 export interface StreamWindowApi {
   onMessage(cb: (m: StreamMessage) => void): void
   ready(): void
+  closed(): void
   fps(value: number): void
   /** it goes on without */
   noCamera(): void
@@ -256,6 +264,12 @@ export interface ZoomiesApi {
   getSettings(): Promise<AppSettings>
   saveSettings(change: Partial<AppSettings>): Promise<AppSettings>
   pickExportsFolder(): Promise<AppSettings>
+  pickUpdateFolder(): Promise<AppSettings>
+
+  getUpdateStatus(): Promise<UpdateStatus>
+  checkForUpdates(): Promise<UpdateStatus>
+  installUpdate(): Promise<void>
+  onUpdateStatus(cb: (s: UpdateStatus) => void): void
 }
 
 /** API of the live view. */

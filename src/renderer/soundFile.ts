@@ -12,10 +12,10 @@ export interface SoundFile {
 
 const HEAD_BYTES = 4096
 /** how much of the file is in memory while the waveform is made */
-const WAVEFORM_BYTES = 4 * 1024 * 1024
+const WAVEFORM_BYTES = 1024 * 1024
 
 const readBytes = async (url: string, from: number, count: number): Promise<{ bytes: Uint8Array; fileBytes: number }> => {
-  const res = await fetch(url, { headers: { Range: `bytes=${from}-${from + count - 1}` } })
+  const res = await fetch(url, { cache: 'no-store', headers: { Range: `bytes=${from}-${from + count - 1}` } })
   // anything but "partial content" would be the whole file
   if (res.status !== 206) {
     await res.body?.cancel()

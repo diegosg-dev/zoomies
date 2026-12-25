@@ -25,11 +25,27 @@ export class WaveformMeter {
   /** 16-bit samples of all channels, taking turns; the first channel counts */
   push(samples: Int16Array, channels = 1): void {
     const { tops, length } = this
-    for (let i = 0; i < samples.length; i += channels) {
-      const at = Math.min(tops.length - 1, Math.floor((this.seen++ * tops.length) / length))
-      const height = Math.abs(samples[i]!) / 32768
-      if (height > tops[at]!) tops[at] = height
+    const count = tops.length
+    const frames = Math.floor(samples.length / channels)
+    if (frames <= 0 || count === 0) return
+    let done = 0
+    while (done < frames) {
+      const globalPos = this.seen + done
+      const bin = Math.min(count - 1, Math.floor((globalPos * count) / length))
+      // Last frame index (exclusive) that still maps to `bin`
+      const binEndGlobal = bin === count - 1 ? length : Math.ceil(((bin + 1) * length) / count)
+      const take = Math.max(1, Math.min(frames - done, binEndGlobal - globalPos))
+      let peak = 0
+      for (let i = done * channels, end = (done + take) * channels; i < end; i += channels) {
+        const s = samples[i]!
+        const a = s < 0 ? -s : s
+        if (a > peak) peak = a
+      }
+      const height = peak / 32768
+      if (height > tops[bin]!) tops[bin] = height
+      done += take
     }
+    this.seen += frames
   }
 
   /** scaled so that a quiet recording still fills the track */
