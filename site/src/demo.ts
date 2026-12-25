@@ -1,19 +1,14 @@
 /** Record yourself on the pretend PC, then watch it through the app's own camera. */
-import { C, box, drawBall, drawPointer, type Ctx } from './art'
+import { C, box, drawBall, type Ctx } from './art'
 import { DESK, drawDesk, exampleRecording, text } from './desktop'
+import { WIDE, drawFilm, type Take } from './film'
 import {
-  buildPathFromSegments, cameraAt, collectClickActions, defaultPlannerOptions, planZoomSegments, visibleRect, withMotion,
+  buildPathFromSegments, cameraAt, collectClickActions, defaultPlannerOptions, planZoomSegments, withMotion,
   type CameraPath
 } from './engine/planner/zoomPlanner'
-import type { RecordedEvent, ZoomSpeed } from './engine/recording/types'
-import { cursorStateAt, defaultCursorOptions } from './engine/render/cursor'
+import type { ZoomSpeed } from './engine/recording/types'
 
 export const RECORD_SEC = 10
-
-export interface Take {
-  events: RecordedEvent[]
-  durationSec: number
-}
 
 export interface Plan {
   path: CameraPath
@@ -55,46 +50,6 @@ const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 
 export function summary(p: Plan): string {
   if (p.clicks === 0) return 'No clicks, so nothing to zoom in on. Record again and press some buttons.'
   return `${plural(p.clicks, 'click')}, ${plural(p.zooms, 'zoom')}, 0 edits by you.`
-}
-
-const PAD = 60
-
-/** One finished picture: background, rounded frame, zoomed content, click glow, big pointer. */
-function drawFilm(c: Ctx, take: Take, path: CameraPath, t: number): void {
-  const g = c.createLinearGradient(0, 0, DESK.width, DESK.height)
-  g.addColorStop(0, '#ffb27a')
-  g.addColorStop(1, '#c2185b')
-  c.fillStyle = g
-  c.fillRect(0, 0, DESK.width, DESK.height)
-  const k0 = (DESK.width - PAD * 2) / DESK.width
-  const [w, h] = [DESK.width * k0, DESK.height * k0]
-  const [x, y] = [PAD, (DESK.height - h) / 2]
-  for (let i = 5; i > 0; i--) box(c, x - i * 3, y + 14 - i * 3, w + i * 6, h + i * 6, 24 + i * 3, 'rgb(29 10 3 / 0.07)')
-  const cam = cameraAt(path, t)
-  const vis = visibleRect(cam, DESK)
-  const k = w / vis.w
-  c.save()
-  c.beginPath()
-  c.roundRect(x, y, w, h, 24)
-  c.clip()
-  c.translate(x, y)
-  c.scale(k, k)
-  c.translate(-vis.x, -vis.y)
-  drawDesk(c, take.events, t)
-  const cursor = cursorStateAt(take.events, t, defaultCursorOptions())
-  for (const click of cursor.clicks) {
-    const u = (t - click.t) / 0.45
-    if (u >= 1) continue
-    c.globalAlpha = (1 - u) * 0.75
-    c.strokeStyle = C.ball
-    c.lineWidth = 12 * (1 - u) + 2
-    c.beginPath()
-    c.arc(click.x, click.y, 14 + 46 * (1 - (1 - u) ** 2), 0, Math.PI * 2)
-    c.stroke()
-    c.globalAlpha = 1
-  }
-  if (cursor.visible) drawPointer(c, cursor.x, cursor.y, 66 / Math.sqrt(cam.zoom))
-  c.restore()
 }
 
 export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
@@ -159,7 +114,7 @@ export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
       box(c, DESK.width / 2 - 92, 18, 184, 52, 26, C.ink)
       disc(c, DESK.width / 2 - 62, 44, at % 1 < 0.6 ? 10 : 7)
       text(c, `${Math.max(0, RECORD_SEC - at).toFixed(1)} s left`, DESK.width / 2 - 40, 52, 24, 650, C.white)
-    } else drawFilm(c, take, plan.path, at)
+    } else drawFilm(c, take, plan.path, at, WIDE)
     drawStrip()
   }
   const disc = (x: Ctx, px: number, py: number, r: number): void => {

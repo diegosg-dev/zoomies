@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { WORD_TALL, WORD_WIDE, track } from './art'
+import {
+  REQUESTS, SENTENCES, SILENCES, TAKE, UNTOUCHED, ZOOMS, bringBack, cutsOf, lengthOf, pathOf, shownFrom, toggleZoom, type Edits
+} from './changes'
 import { saleOf, shop } from './config'
 import { INSANE, planTake, summary } from './demo'
 import { THROW, deskAt, dogAt, exampleRecording } from './desktop'
 import { cameraAt, visibleRect } from './engine/planner/zoomPlanner'
+import { CUES } from './live'
+import { Live, type OnAir } from './onair'
 import { dwell, portalScale, shotAt, spring } from './zoom'
 
 describe('selling', () => {
@@ -106,4 +111,85 @@ it('the dog’s lap closes without a kink', () => {
       expect(Math.abs(Math.atan2(Math.sin(b.a - a.a), Math.cos(b.a - a.a)))).toBeLessThan(0.35)
     }
   }
+})
+
+describe('changing the video', () => {
+  const [retake, closer, upright] = REQUESTS
+  const said = (e: Edits): string => SENTENCES.flat().filter((w) => !cutsOf(e).some((c) => c.start < w.end && c.end > w.start)).map((w) => w.text).join(' ')
+  it('cuts pauses, but no word, and nothing the mouse shows', () => {
+    expect(SILENCES.length).toBeGreaterThan(1)
+    expect(said(UNTOUCHED)).toBe(SENTENCES.flat().map((w) => w.text).join(' '))
+    for (const e of TAKE.events) expect(e.t > 0 && shownFrom(UNTOUCHED, e.t) !== e.t).toBe(false)
+  })
+  it('keeps only the good take, whole', () => {
+    expect(said(retake!.apply(UNTOUCHED))).toBe('This button throws the ball. Good dog. And this one makes him longer. Much longer.')
+    expect(lengthOf(retake!.apply(UNTOUCHED))).toBeLessThan(lengthOf(UNTOUCHED))
+    expect(retake!.before[0]!.text).toContain('0.6 s and 4.5 s')
+  })
+  it('makes only the asked zoom stronger', () => {
+    const [a, b] = [pathOf(UNTOUCHED), pathOf(closer!.apply(UNTOUCHED))]
+    const [first, last] = [ZOOMS[0]!, ZOOMS.at(-1)!]
+    expect(ZOOMS.length).toBeGreaterThan(1)
+    expect(cameraAt(b, last.actionT0 + 0.4).zoom).toBeGreaterThan(cameraAt(a, last.actionT0 + 0.4).zoom * 1.25)
+    expect(cameraAt(b, first.actionT0).zoom).toBeCloseTo(cameraAt(a, first.actionT0).zoom, 2)
+    // and all three switches are in the picture, as the page says
+    const r = visibleRect(cameraAt(b, last.actionT0 + 0.4), b.screen)
+    expect([r.x < 820, r.y < 158, r.x + r.w > 1210, r.y + r.h > 338]).toEqual([true, true, true, true])
+  })
+  it('shows in its edits exactly what it does', () => {
+    const args = (r: typeof retake): unknown => r!.after.find((s) => s.tool === 'edit')!.args
+    expect(args(retake)).toEqual({ cut: retake!.apply(UNTOUCHED).cuts })
+    const done = closer!.apply(UNTOUCHED)
+    expect(args(closer)).toEqual({ change_zooms: Object.entries(done.scale).map(([i, scale]) => ({ id: `auto-${i}`, scale })) })
+    expect(args(upright)).toEqual({ look: { aspect: '9:16' } })
+  })
+  it('brings a cut back whole, and switches zooms off and on', () => {
+    const e = retake!.apply(UNTOUCHED)
+    const back = bringBack(e, cutsOf(e)[0]!)
+    expect(cutsOf(back)).toHaveLength(cutsOf(e).length - 1)
+    expect(shownFrom(back, 1)).toBe(1)
+    const off = toggleZoom(UNTOUCHED, 0)
+    expect(cameraAt(pathOf(off), ZOOMS[0]!.actionT0).zoom).toBeCloseTo(1, 1)
+    expect(toggleZoom(off, 0)).toEqual(UNTOUCHED)
+  })
+})
+
+describe('live', () => {
+  const run = (l: Live, sec: number): OnAir => {
+    let p = l.step(0)
+    for (let i = 0; i < sec * 60; i++) p = l.step(1 / 60)
+    return p
+  }
+  it('is zoomed in when the click is seen, a second after it happened', () => {
+    const l = new Live()
+    run(l, 2)
+    l.down({ x: 330, y: 410 })
+    l.up({ x: 330, y: 410 })
+    expect(run(l, 0.2).zoom).toBeCloseTo(1, 1)
+    expect(run(l, 0.8).zoom).toBeGreaterThan(1.6)
+    expect(run(l, 9).zoom).toBeCloseTo(1, 1)
+  })
+  it('shows the area that was drawn until it is let go', () => {
+    const l = new Live()
+    run(l, 2)
+    l.steer({ kind: 'area', zoom: { x: 0.75, y: 0.6, still: true, zoom: 2.5 } })
+    const p = run(l, 8)
+    expect(p.zoom).toBeCloseTo(2.5, 1)
+    expect(p.view.x + p.view.w / 2).toBeCloseTo(1200, -1)
+    l.whole()
+    expect(run(l, 4).zoom).toBeCloseTo(1, 1)
+  })
+  it('changes between screen, both and face', () => {
+    const l = new Live()
+    expect(run(l, 2).face.layout).toBeNull()
+    l.show('side')
+    expect(run(l, 3).face.layout).toMatchObject({ covered: false, still: true })
+    l.show('face')
+    expect(run(l, 3).face.layout).toMatchObject({ covered: true })
+    l.show('screen')
+    expect(run(l, 3).face.layout).toBeNull()
+  })
+  it('the example goes in order', () => {
+    for (let i = 1; i < CUES.length; i++) expect(CUES[i]!.t).toBeGreaterThanOrEqual(CUES[i - 1]!.t)
+  })
 })

@@ -12,7 +12,7 @@ export interface Rect {
 
 export interface RecordingManifest {
   version: 1
-  app: 'punchin'
+  app: 'zoomies'
   createdAt: string
   durationSec: number
   /** 'recording' = capture in progress or crashed (recoverable); 'complete' = finished cleanly */
@@ -34,8 +34,17 @@ export interface RecordingManifest {
   fps?: number
   /** seconds between the first screen frame and the first webcam frame (webcam later = positive) */
   webcamOffsetSec?: number
+  /** the camera was lost at this moment of the recording, long before its end */
+  webcamEndSec?: number
   /** the capture could not leave the mouse pointer out, so none is drawn on top */
   cursorInVideo?: boolean
+  /** when much of the screen changed, by whatever cause: a video playing there moves no mouse */
+  busy?: TimeRange[]
+  /**
+   * When something was being shown: with the pointer, by zooming, or by what ran on the screen. Pauses
+   * in the talking are not cut out there. Absent in recordings from before 0.12.1, whose cuts stay as they were.
+   */
+  shown?: TimeRange[]
 }
 
 export type MouseButton = 'left' | 'right' | 'middle'
@@ -125,6 +134,15 @@ export interface TimeRange {
   end: number
 }
 
+/** Who fills the picture: the screen with the small camera on it, both next to each other, or the camera alone. */
+export const VIEWS = ['face', 'side', 'screen'] as const
+export type SceneView = (typeof VIEWS)[number]
+
+/** A stretch of the recording whose view the user chose. */
+export interface ViewRange extends TimeRange {
+  view: SceneView
+}
+
 export interface WebcamStyle {
   enabled: boolean
   /** 1 = normal */
@@ -189,6 +207,10 @@ export interface ProjectFile {
   aspect?: VideoAspect
   /** webcam bubble overlay (default enabled when a webcam track exists) */
   webcamBubble?: WebcamStyle
+  /** the view changes by itself: the camera alone while the screen stands still (default false: always the screen) */
+  autoViews?: boolean
+  /** views the user chose, in original time; they never overlap */
+  views?: ViewRange[]
   /** name given by the user */
   title?: string
   /** the part of the recording that is used, in original time */

@@ -3,6 +3,8 @@ import { drawDog, letteringSvg, track, type Pt } from './art'
 import { saleOf, shop } from './config'
 import { startDemo } from './demo'
 import { startDive } from './dive'
+import { startEdit } from './edit'
+import { startLive } from './live'
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 document.documentElement.classList.add('js')
@@ -98,3 +100,5 @@ window.addEventListener('resize', redraw)
 
 startDive(document.querySelector<HTMLElement>('#top')!, calm)
 startDemo(document.querySelector<HTMLElement>('#try')!, calm)
+startEdit(document.querySelector<HTMLElement>('#edit')!, calm)
+startLive(document.querySelector<HTMLElement>('#live')!, calm)
