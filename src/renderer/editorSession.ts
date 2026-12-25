@@ -4,13 +4,14 @@ import { addCut, effectiveCuts, effectiveTimeline, restoreRange, trimOf } from '
 import { record, redo, startHistory, undo } from '../shared/edit/history'
 import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
 import { STOPPED } from '../shared/ai/assistant'
+import { NEXT_ROUND } from '../shared/ai/standard'
 import type { CaptionProgress, EditorFocus, RecordingLoad } from '../shared/ipc'
 import { editZoom, freeSpan, MIN_ZOOM_SEC, removeZoom, zoomBlocks, type ZoomBlock } from '../shared/planner/projectEdits'
 import { recordedViews, type ViewStretch } from '../shared/planner/viewPlanner'
 import type { RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
 import { applyStyle } from '../shared/recording/styles'
-import type { Chapter, Overlay, ProjectFile, SceneView, TimeRange } from '../shared/recording/types'
+import type { Chapter, Overlay, ProjectFile, SceneView, TimeRange, VideoComment } from '../shared/recording/types'
 import type { PlayerTime, PreviewPlayer, VoiceState } from './player'
 import { api, dateOf, failed, messageOf, toast } from './store'
 
@@ -79,6 +80,12 @@ export class EditorSession {
   /** the chapter that was just added, by its time: its title is waiting to be typed */
   readonly newChapter = signal<number | null>(null)
 
+  /** where the comment belongs that is being written; null = none is */
+  readonly commenting = signal<Pick<VideoComment, 'start' | 'end'> | null>(null)
+  readonly openComments = computed(() => (this.project.value.comments ?? []).filter((c) => !c.answer))
+  /** an AI program has edited this video, so there can be a next round */
+  readonly aiWasHere
+
   /** wishes to Claude since the recording was opened */
   readonly asked = signal<Asked[]>([])
   /** what is being typed; it stays when another panel is looked at */
@@ -101,6 +108,7 @@ export class EditorSession {
     this.history = signal(startHistory(load.meta.project))
     this.modelBytes = signal(load.captionsDownloadBytes)
     this.time = signal<PlayerTime>({ t: 0, duration: this.duration, moment: 0 })
+    this.aiWasHere = signal(load.aiWasHere)
     this.project = computed(() => this.history.value.present)
     this.canUndo = computed(() => this.history.value.past.length > 0)
     this.canRedo = computed(() => this.history.value.future.length > 0)
@@ -199,6 +207,7 @@ export class EditorSession {
     if (this.asking.value && this.history.value.key !== this.wishKey) this.wishSteps++
     // everything one wish changes is one step, however long it takes; an edit of the user's in between begins a new one
     this.history.value = record(this.history.value, project, this.asking.value ? this.wishKey : null, Date.now(), Infinity)
+    this.aiWasHere.value = true
     // what was selected may be gone or somewhere else now
     this.selection.value = null
     this.player.value?.setProject(project)
@@ -221,6 +230,11 @@ export class EditorSession {
       const why = messageOf(e)
       settle({ state: why === STOPPED ? 'done' : 'failed', answer: why })
     }
+  }
+  /** Another round of improvement, with the open comments and what was changed by hand. */
+  nextRound(): Promise<void> {
+    const n = this.openComments.value.length
+    return this.ask(NEXT_ROUND.wish, n > 0 ? `${NEXT_ROUND.name}, with ${n === 1 ? 'one comment' : `${n} comments`}` : NEXT_ROUND.name)
   }
   nowDoing(doing: string): void {
     if (this.asking.value) this.asked.value = this.asked.value.map((a, i, all) => (i === all.length - 1 ? { ...a, doing } : a))
@@ -425,6 +439,39 @@ export class EditorSession {
   }
   deleteChapter(c: Chapter): void {
     this.edit((p) => ({ ...p, chapters: p.chapters?.filter((x) => x.at !== c.at) }))
+  }
+
+  // ---------- comments ----------
+
+  /** Begin a comment about what is selected, or about this moment. */
+  beginComment(): void {
+    this.player.value?.pause()
+    const { moment } = this.time.value
+    const { selected } = this.focus()
+    // what is selected somewhere else is not what the user is looking at now; a marked part and a cut always are
+    const meant = selected && (selected.kind === 'part' || selected.kind === 'cut' || (moment >= selected.start - 0.5 && moment <= selected.end + 0.5))
+    this.commenting.value = meant ? { start: selected.start, end: selected.end } : { start: Math.max(0, moment) }
+    this.panel.value = 'ask'
+  }
+  private comments(change: (all: VideoComment[]) => VideoComment[]): void {
+    this.edit((p) => ({ ...p, comments: change(p.comments ?? []) }))
+    void this.flush() // Claude may be editing right now, and what is on the disk is what counts for it
+  }
+  addComment(text: string): void {
+    const at = this.commenting.value
+    this.commenting.value = null
+    if (at && text.trim()) this.comments((all) => [...all, { id: `c-${Date.now().toString(36)}`, ...at, text }])
+  }
+  /** With another text or the same one: what was answered is open again. */
+  reopenComment({ answer: _, ...c }: VideoComment, text = c.text): void {
+    this.comments((all) => all.map((x) => (x.id === c.id ? { ...c, text } : x)))
+  }
+  deleteComment(c: VideoComment): void {
+    this.comments((all) => all.filter((x) => x.id !== c.id))
+  }
+  /** leaves the open ones */
+  clearAnswered(): void {
+    this.comments((all) => all.filter((x) => !x.answer))
   }
 
   // ---------- saved styles ----------

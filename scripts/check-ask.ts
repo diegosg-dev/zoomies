@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { findClaude } from '../src/main/agent/setup'
 import { ASSISTANT_TOOLS } from '../src/shared/ai/assistant'
+import { NEXT_ROUND } from '../src/shared/ai/standard'
 import { resolveFfmpegPath } from '../src/shared/ffmpeg'
 import { generateTestRecording } from '../src/shared/generator/generate'
 import type { ProjectFile } from '../src/shared/recording/types'
@@ -35,7 +36,7 @@ const must = (yes: unknown, what: string): void => {
 
 type Block = { type: string; text?: string; name?: string; input?: object; content?: unknown; is_error?: boolean }
 interface Request { model: string; stream?: boolean; tools?: Array<{ name: string }>; messages: Array<{ role: string; content: string | Block[] }> }
-type Turn = { use: string; input: object } | { say: string } | 'wait'
+type Turn = { use: string; input: object | (() => object) } | { say: string } | 'wait'
 
 /** what it does for each wish, one after the other */
 const PLAN: Array<{ wish: string; turns: Turn[] }> = [
@@ -46,6 +47,13 @@ const PLAN: Array<{ wish: string; turns: Turn[] }> = [
     ]
   },
   { wish: 'and wider', turns: [{ use: 'edit', input: { look: { padding: 90 } } }, { say: 'There is more space around it.' }] },
+  {
+    wish: NEXT_ROUND.wish, turns: [
+      { use: 'get_recording', input: {} },
+      { use: 'edit', input: () => ({ look: { padding: 20 }, comments: [{ id: /\bc-[a-z0-9]{6,}/.exec(JSON.stringify(answers.at(-1)))![0], answer: 'There is less space around it now.' }] }) },
+      { use: 'preferences', input: { add: ['Little space around the screen'] } }, { say: 'There is less space around the screen, and I noted that you like it that way.' }
+    ]
+  },
   { wish: 'take your time', turns: ['wait'] }
 ]
 /** everything the tools answered, for the checks below */
@@ -75,7 +83,7 @@ const server = createServer((req, res) => {
     const asked = JSON.parse(body) as Request
     const turn = next(asked)
     if (turn === 'wait') return // until it is stopped
-    const content = 'say' in turn ? { type: 'text', text: turn.say } : { type: 'tool_use', id: `toolu_${Date.now()}`, name: `mcp__zoomies__${turn.use}`, input: turn.input }
+    const content = 'say' in turn ? { type: 'text', text: turn.say } : { type: 'tool_use', id: `toolu_${Date.now()}`, name: `mcp__zoomies__${turn.use}`, input: typeof turn.input === 'function' ? turn.input() : turn.input }
     const message = { id: `msg_${Date.now()}`, type: 'message', role: 'assistant', model: asked.model, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }
     const stop_reason = 'say' in turn ? 'end_turn' : 'tool_use'
     if (!asked.stream) return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...message, content: [content], stop_reason }))
@@ -83,7 +91,7 @@ const server = createServer((req, res) => {
     const send = (type: string, more: object): void => void res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`)
     send('message_start', { message: { ...message, content: [], stop_reason: null } })
     send('content_block_start', { index: 0, content_block: 'say' in turn ? { type: 'text', text: '' } : { ...content, input: {} } })
-    send('content_block_delta', { index: 0, delta: 'say' in turn ? { type: 'text_delta', text: turn.say } : { type: 'input_json_delta', partial_json: JSON.stringify(turn.input) } })
+    send('content_block_delta', { index: 0, delta: 'say' in turn ? { type: 'text_delta', text: turn.say } : { type: 'input_json_delta', partial_json: JSON.stringify((content as Block).input) } })
     send('content_block_stop', { index: 0 })
     send('message_delta', { delta: { stop_reason, stop_sequence: null }, usage: { output_tokens: 1 } })
     send('message_stop', {})
@@ -194,13 +202,43 @@ M._load = function (id, ...rest) { const e = load.call(this, id, ...rest); if (i
     await wait(1000)
     must(isDeepStrictEqual(project(), before), 'one more undo takes back both edits of the first wish')
 
+    // watch, change something by hand, comment, and hand it back
+    await ui(`document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true }))`)
+    await until(`!!document.querySelector('.zoom-pill[aria-pressed=true]')`)
+    await ui(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }))`)
+    await until(`document.activeElement?.matches('.comment-new textarea')`)
+    await picture('4-commenting')
+    await ui(`(() => { const t = document.activeElement; t.value = 'I prefer less space around the screen'; t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })()`)
+    await until(`document.querySelectorAll('.tl-comment[data-done=false]').length === 1 && document.querySelectorAll('.notes .note').length === 1`)
+    await wait(500)
+    must(project().comments?.length === 1 && !project().comments![0]!.answer && project().zooms.length === 1, `the comment and the hand-made zoom are saved: ${JSON.stringify(project().comments)}`)
+    await picture('5-commented')
+    await ui(`document.querySelector('.next-round').click()`)
+    await settled(3)
+    must((await ui(`${last}.innerText`) as string).startsWith('Next round, with one comment'), 'the next round has the comment')
+    must(answers.some((a) => /since_your_last_edit.{0,40}added zoom own-/.test(JSON.stringify(a.content))), 'it heard what was changed by hand')
+    must(project().comments?.[0]?.answer === 'There is less space around it now.' && project().zooms.length === 1 && project().background.paddingPx === 20, 'the comment is answered, and the zoom is still there')
+    await until(`document.querySelectorAll('.tl-comment[data-done=true]').length === 1`)
+    must((await ui(`document.querySelector('.likes .note').innerText + document.querySelector('.likes textarea').value`) as string).includes('Noted by Claude CodeLittle space'), 'what the user likes is noted, and the window shows it')
+    await picture('6-answered')
+    await ui(`document.querySelector('.likes').scrollIntoView({ block: 'center' })`)
+    await picture('7-likes')
+    await ui(`document.querySelector('.note[data-done=true] .icon-button').click()`)
+    await until(`document.querySelectorAll('.tl-comment[data-done=false]').length === 1`)
+    // the first press takes back opening it again, the second one the round
+    for (const _ of [1, 2]) {
+      await ui(`document.querySelector('.titlebar .icon-button').click()`)
+      await wait(500)
+    }
+    must(!project().comments?.[0]?.answer && project().background.paddingPx === 48, 'when the round is undone, the comment is open again')
+
     await type('take your time')
     await until(`!!document.querySelector('.doing')`)
     await wait(3000)
     await ui(`document.querySelector('.doing .button').click()`)
-    await settled(3)
+    await settled(4)
     must((await ui(`${last}.innerText`) as string).includes('Stopped.'), 'it can be stopped')
-    await picture('4-stopped')
+    await picture('8-stopped')
   } finally {
     if (windows) spawnSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' })
     else try { process.kill(-app.pid!, 'SIGKILL') } catch { /* it is gone */ }

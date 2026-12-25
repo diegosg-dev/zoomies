@@ -43,6 +43,7 @@ const api: ZoomiesApi = {
   editorFocus: (focus) => ipcRenderer.send('editor:focus', focus),
   onShowRecording: on('agent:show'),
   onAgentNote: on('agent:note'),
+  onSettings: on('settings:changed'),
   hasAssistant: call('assistant:there'),
   askAssistant: call('assistant:ask'),
   stopAssistant: call('assistant:stop'),

@@ -19,6 +19,12 @@ export function mergeRanges(ranges: TimeRange[]): TimeRange[] {
   return out
 }
 
+/** Take a part out of ranges. */
+export const subtractRange = (ranges: TimeRange[], r: TimeRange): TimeRange[] =>
+  ranges.flatMap((c) => (c.start < r.end - 1e-3 && r.start < c.end - 1e-3
+    ? [{ start: c.start, end: r.start }, { start: r.end, end: c.end }].filter((p) => p.end - p.start > 1e-3)
+    : [c]))
+
 /** The part of the recording that is used, valid for this length. */
 export function trimOf(project: ProjectFile, durationSec: number): TimeRange {
   const start = Math.min(Math.max(0, project.trim?.start ?? 0), durationSec)

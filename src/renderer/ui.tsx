@@ -46,6 +46,7 @@ const ICONS = {
   layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 12.500 9 5 9-5M3 17l9 5 9-5"/>',
   ask: '<path d="M12 3.500 13.900 9.600 20 11.500l-6.100 1.900L12 19.500l-1.900-6.100L4 11.500l6.100-1.900zM19 3v4M17 5h4"/>',
   chapters: '<path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="2.6"/><path d="M9 6h11M9 12h11M9 18h7"/>',
+  comment: '<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   copy: '<rect width="12" height="12" x="9" y="9" rx="2"/><path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/>',
   mirror: '<path d="M12 3v18M8 7l-5 10h5zM16 7l5 10h-5z"/>'
 } as const

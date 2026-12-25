@@ -1196,3 +1196,21 @@ Made on the server (Linux, no screen, no Windows).
 in software: on average at most 0.24 of 255 apart. Two new wishes in `score:ai` (17 now), both solved, but by the Claude that wrote them.
 **Not checked:** anything on Windows; how well Claude edits a real, loosely filmed recording (no real request was made, it would have used Diego's limits); the thresholds for coughs and takes said
 twice on real speech; the speed work together with 0.16-0.17 on the laptop. `check:agent`, `check:load`, `check:speed`, `check:stream`, `check:install` and `check:speech` were not run. No installer was built.
+
+## Rounds: comments, hand edits and a memory — 2026-12-25 (Diego: "comments on a certain point and then we give it back and it runs another loop of improvement") — version 0.19.0
+
+Made on the server (Linux, no screen, no Windows).
+
+- **Two standard requests** (`ai/standard.ts`), the same every time: "Make a first cut" in eight steps, and "Next round". The buttons, "First cut by itself", other AI programs
+  (as MCP prompts) and the command (`help first_cut`, `help next_round`) all use this one text.
+- **Comments** (`comments` in project.json): M or the button writes one at the playhead or for what is selected; pins in the timeline, a list under Ask. Claude answers each one,
+  and only then it is done. Undoing the round opens them again. A comment written since does not keep Claude from taking its own edit back.
+- **Hand edits count** (`ai/changes.ts`, `ai-left.json` in the recording's folder): after every edit Zoomies keeps what the AI program left; `changed_by_user` in `get_recording`
+  says in words what is different now, also from earlier rounds and after a restart. Programs that write project.json directly, without the tools, look like the user here.
+- **What you like** (`ai/preferences.ts`): a list instead of the text "For every video", whose lines are taken over. The new tool `preferences` lets Claude add, change and remove; it is told to use
+  only what the user said about videos in general. Every change is shown, with who noted it.
+
+**Checked:** 681/681 tests, typecheck, build. `check:ask` with the real app and Claude Code, answers from a stand-in: comment, hand-made zoom, next round, answer, preference, undo.
+A new wish in `score:ai` (18 now), solved by the Claude that wrote it.
+**Not checked:** anything on Windows; how well Claude really works through comments and whether it notes the right preferences (no real request was made, it would have used Diego's limits).
+`check:agent`, `check:load`, `check:speed`, `check:stream`, `check:install` and `check:speech` were not run. No installer was built.

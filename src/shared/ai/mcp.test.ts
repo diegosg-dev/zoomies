@@ -30,6 +30,14 @@ describe('McpServer', () => {
     expect(out[2]).toEqual({ jsonrpc: '2.0', id: 2, result: { content: [{ type: 'text', text: '["look",{"at":[1]},"Claude Code"]' }] } })
   })
 
+  it('offers the two usual requests as prompts', async () => {
+    const out = await talk({ jsonrpc: '2.0', id: 1, method: 'prompts/list' }, { jsonrpc: '2.0', id: 2, method: 'prompts/get', params: { name: 'next_round' } }, { jsonrpc: '2.0', id: 3, method: 'prompts/get', params: { name: 'x' } })
+    expect(out[0]!.result.prompts.map((p: { name: string }) => p.name)).toEqual(['first_cut', 'next_round'])
+    expect(out[1]!.result.messages[0].content.text).toContain('changed_by_user')
+    expect(out[2]!.error.code).toBe(-32602)
+    expect(help('first-cut')).toContain('check_video')
+  })
+
   it('gives reasons as results, and answers nonsense without falling over', async () => {
     const out = await talk('{', '[]', '7', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'undo' } },
       { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'delete' } }, { jsonrpc: '2.0', id: 3, method: 'resources/list' }, { jsonrpc: '2.0', id: 4, method: 'ping' })

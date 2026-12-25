@@ -1,3 +1,4 @@
+import { STANDARDS } from './standard'
 import { INSTRUCTIONS, TOOLS, type Tool, type ToolName } from './tools'
 import type { AgentContent } from './wire'
 
@@ -43,7 +44,7 @@ export class McpServer {
         this.by = NAMES[name] ?? (typeof info?.title === 'string' && info.title ? info.title : name || this.by)
         const asked = String(params.protocolVersion)
         return answer({
-          protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} },
+          protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {}, prompts: {} },
           serverInfo: { name: 'zoomies', title: 'Zoomies', version: this.version }, instructions: INSTRUCTIONS
         })
       }
@@ -51,6 +52,13 @@ export class McpServer {
         return answer({})
       case 'tools/list':
         return answer({ tools: this.tools })
+      case 'prompts/list':
+        return answer({ prompts: STANDARDS.map((s) => ({ name: s.id, title: s.name, description: s.hint })) })
+      case 'prompts/get': {
+        const prompt = STANDARDS.find((s) => s.id === params.name)
+        if (!prompt) return refuse(-32602, `There is no prompt "${String(params.name)}".`)
+        return answer({ description: prompt.hint, messages: [{ role: 'user', content: { type: 'text', text: prompt.wish } }] })
+      }
       case 'tools/call': {
         const tool = this.tools.find((t) => t.name === params.name)
         if (!tool) return refuse(-32602, `There is no tool "${String(params.name)}".`)

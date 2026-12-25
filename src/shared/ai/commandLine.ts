@@ -1,4 +1,5 @@
 import type { Schema } from './schema'
+import { STANDARDS } from './standard'
 import { INSTRUCTIONS, toolOf, TOOLS, type Tool } from './tools'
 
 /** `--at 3,5 --raw` for a tool. Whatever has more to it than that comes as JSON on the standard input, with `-`. */
@@ -52,12 +53,17 @@ function fields(schema: Schema, indent: string): string[] {
 }
 
 export function help(name?: string): string {
+  const standard = STANDARDS.find((s) => s.id === name?.replaceAll('-', '_'))
+  if (standard) return standard.wish
   const tool = name ? toolOf(name.replaceAll('-', '_')) : undefined
   if (tool) return `${tool.name}: ${tool.description}\n\n${fields(tool.inputSchema, '  ').join('\n') || '  takes nothing'}`
   return `${INSTRUCTIONS}
 
 Commands:
 ${TOOLS.map((t) => `  ${t.name.padEnd(16)} ${t.description}`).join('\n')}
+
+When the user wants a first cut of a recording, or another round after they commented or changed something, follow the usual steps:
+${STANDARDS.map((s) => `  help ${s.id.padEnd(11)} ${s.hint}`).join('\n')}
 
 "help edit" shows everything a command takes. Simple values are options, everything else is JSON on the standard input:
 

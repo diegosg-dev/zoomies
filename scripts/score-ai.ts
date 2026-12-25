@@ -1,3 +1,4 @@
+import type { Preference } from '../src/shared/ai/preferences'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -30,6 +31,8 @@ import { aiTasks, type AiTask, type Slide } from './ai-tasks'
 const root = resolve(process.env.SCORE_DIR ?? '.tools/score-ai')
 const folder = (task: AiTask): string => join(root, task.name)
 const calls = (task: AiTask): string => join(folder(task), 'calls.jsonl')
+const likesFile = (dir: string): string => join(dir, 'likes.json')
+const leftFile = (dir: string): string => join(dir, 'ai-left.json')
 const undoFile = (dir: string): string => join(dir, 'ai-undo.json')
 const { width: W, height: H } = { width: 1920, height: 1080 }
 
@@ -112,11 +115,14 @@ function hostOf(task: AiTask): AgentHost {
     },
     media: () => ({ folder: dir }) as unknown as ReturnType<AgentHost['media']>, stills: (req) => stills(task, req), busy: () => null,
     adopt: (to, path) => adoptMedia(resolveFfmpegPath(), to, path), forget: async (from, file) => rmSync(join(from, file), { force: true }),
-    topics: () => '', saveTopics: none, always: () => '',
+    topics: () => '', saveTopics: none, preferences: () => (existsSync(likesFile(dir)) ? JSON.parse(readFileSync(likesFile(dir), 'utf8')) as Preference[] : task.preferences ?? []),
+    savePreferences: (all) => writeFileSync(likesFile(dir), JSON.stringify(all)),
     styles: () => task.styles?.map((s) => s.name) ?? [],
     style: async (_dir, name) => task.styles?.find((s) => s.name === name)?.parts ?? none(),
     captionsDownloadBytes: () => 0, captions: none, cancelExport: async () => undefined,
     undoSteps: async (d) => (existsSync(undoFile(d)) ? JSON.parse(readFileSync(undoFile(d), 'utf8')) as unknown : []),
+    left: async (d) => (existsSync(leftFile(d)) ? JSON.parse(readFileSync(leftFile(d), 'utf8')) as unknown : task.left ? { project: task.left, earlier: [] } : null),
+    saveLeft: async (d, l) => writeFileSync(leftFile(d), JSON.stringify(l)),
     saveUndoSteps: async (d, steps: UndoStep[]) => writeFileSync(undoFile(d), JSON.stringify(steps)),
     export: async () => ({ outPath: join(dir, 'video.mp4'), srtPath: null, bytes: 1 }) as unknown as Awaited<ReturnType<AgentHost['export']>>,
     tell: () => undefined
@@ -175,7 +181,7 @@ async function grade(): Promise<void> {
   for (const task of all) {
     const made = readFileSync(calls(task), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { tool: string; ok: boolean })
     const { project } = await readRecordingMeta(folder(task))
-    const wrong = made.length === 0 ? ['not tried'] : task.judge(project, { exports: made.filter((c) => c.tool === 'export' && c.ok).length })
+    const wrong = made.length === 0 ? ['not tried'] : task.judge(project, { preferences: hostOf(task).preferences().map((p) => p.text), exports: made.filter((c) => c.tool === 'export' && c.ok).length })
     if (wrong.length === 0) right++
     console.log(`${wrong.length === 0 ? 'right' : 'WRONG'}  ${task.name.padEnd(14)} ${made.length} calls, ${made.filter((c) => !c.ok).length} refused${wrong.map((w) => `\n         ${w}`).join('')}`)
   }

@@ -230,6 +230,20 @@ export interface CaptionsSettings {
   size?: number
 }
 
+/** What the user wants changed at one place of the video, written down while watching it. */
+export interface VideoComment {
+  id: string
+  /** in original time */
+  start: number
+  /** only if it is about a whole part */
+  end?: number
+  text: string
+  /** what an AI program did about it; without one it is still open */
+  answer?: string
+}
+/** letters */
+export const MOST_COMMENT = 1000
+
 /**
  * All user edits live here. The raw recording is never altered; an empty
  * `zooms` list means "fully automatic" and every edit can be undone.
@@ -272,6 +286,8 @@ export interface ProjectFile {
   mistakes?: number[]
   /** in order of time; written into the video, and ready for its description */
   chapters?: Chapter[]
+  /** in order of time; never seen in the video */
+  comments?: VideoComment[]
   /** the part of the recording that is used, in original time */
   trim?: TimeRange
   /** ranges removed by hand, in original time */

@@ -1,3 +1,5 @@
+import type { Preference } from '../src/shared/ai/preferences'
+import { NEXT_ROUND } from '../src/shared/ai/standard'
 import type { CutRange } from '../src/shared/audio/silence'
 import { applyTranscription } from '../src/shared/captions/captions'
 import { effectiveTimeline } from '../src/shared/edit/cuts'
@@ -6,6 +8,7 @@ import { effectiveZoomSegments, zoomBlocks } from '../src/shared/planner/project
 import { recordedViews } from '../src/shared/planner/viewPlanner'
 import { bubbleAt, closenessAt, GONE_WIDTH } from '../src/shared/planner/webcamBubble'
 import type { RecordingMeta } from '../src/shared/recording/io'
+import { sanitizeProject } from '../src/shared/recording/project'
 import type { SavedStyle } from '../src/shared/recording/styles'
 import { defaultProjectFile, type CaptionWord, type ProjectFile, type RecordedEvent, type Rect } from '../src/shared/recording/types'
 import { planScene, viewAt } from '../src/shared/render/scenePlan'
@@ -29,6 +32,8 @@ export interface Slide {
 /** What was done with the tools, apart from the edits. */
 export interface Doings {
   exports: number
+  /** what is noted for every video in the end */
+  preferences?: string[]
 }
 export interface AiTask {
   name: string
@@ -42,6 +47,9 @@ export interface AiTask {
   focus?: EditorFocus
   /** looks the user has saved */
   styles?: SavedStyle[]
+  preferences?: Preference[]
+  /** the edits as an AI program left them, before the user went on by hand */
+  left?: ProjectFile
   /** a picture that is ready next to the wishes */
   picture?: { file: string; width: number; height: number; text: string }
   /** everything that is wrong with the result; empty = done */
@@ -406,4 +414,35 @@ function director(): AiTask {
   }
 }
 
-export const aiTasks = (): AiTask[] => [retake(), edges(), table(), calmer(), thisZoom(), spelling(), short(), pause(), look(), orders(), secret(), chart(), usualLook(), sections(), mistakeKey(), looseTakes(), director()]
+/** The first cut is made, the user changed a zoom and left comments. */
+function nextRound(): AiTask {
+  const words = talk([1, 'Here you see all your orders.'], [12, 'A click opens one of them.'], [24, 'And here you print the bill.'], [36, 'That was it.'])
+  const zoom = (id: string, startSec: number, x: number, scale: number) => ({ id, startSec, endSec: startSec + 7, center: { x, y: 500 }, scale, still: true, added: true })
+  const left: ProjectFile = sanitizeProject({ ...defaultProjectFile(), cutSilences: false, autoZoom: false, title: 'Orders', zooms: [zoom('ai-1', 1, 500, 2.6), zoom('ai-2', 12, 960, 2.6), zoom('ai-3', 24, 1400, 2.6)] })
+  const mine = {
+    ...left, zooms: left.zooms.map((z) => (z.id === 'ai-1' ? { ...z, scale: 1.5 } : z)),
+    comments: [
+      { id: 'c-1', start: 14, text: 'Much too close, I prefer calm zooms in general, never closer than 1.6.' }, { id: 'c-2', start: 33, end: 35.5, text: 'Cut this pause out.' },
+      { id: 'c-3', start: 2, text: 'Is this title good for YouTube?' }, { id: 'c-0', start: 1, text: 'Add a title.', answer: 'It is called Orders now.' }
+    ]
+  }
+  const base = made({ words, durationSec: 40, project: mine })
+  return {
+    ...base, left: { ...left, captions: base.meta.project.captions }, name: 'next-round', wish: NEXT_ROUND.wish, slides: [{ from: 0, boxes: page('Orders') }],
+    judge: (after, { preferences = [] }) => {
+      const [first, ...others] = zoomBlocks({ ...base.meta, project: after }).filter((z) => !z.disabled)
+      const comment = (id: string) => after.comments?.find((c) => c.id === id)
+      return [
+        ...(first?.scale === 1.5 ? [] : ['the zoom the user had changed by hand is another one now']),
+        ...(others.length === 2 && others.every((z) => z.scale <= 1.6) ? [] : ['the other zooms are gone, or still too close']),
+        ...['c-1', 'c-2', 'c-3'].filter((id) => !comment(id)?.answer).map((id) => `comment ${id} has no answer`),
+        ...(comment('c-0')?.answer === 'It is called Orders now.' ? [] : ['an old answer was changed']),
+        ...(preferences.some((p) => /zoom|close/i.test(p)) ? [] : ['the preference was not noted']), ...(preferences.length > 1 ? ['more was noted than was said'] : []),
+        ...(effectiveTimeline([], after, 40)?.cuts.some((c) => c.start < 33.6 && c.end > 34.9) ? [] : ['the pause is still there']),
+        ...spoken(base, after, words, () => true), ...alone(base.meta.project, after, 'zooms', 'cuts', 'comments')
+      ]
+    }
+  }
+}
+
+export const aiTasks = (): AiTask[] => [retake(), edges(), table(), calmer(), thisZoom(), spelling(), short(), pause(), look(), orders(), secret(), chart(), usualLook(), sections(), mistakeKey(), looseTakes(), director(), nextRound()]

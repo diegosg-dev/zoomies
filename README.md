@@ -32,8 +32,10 @@ to the pause before it. The timeline shows where you pressed it, and a double-cl
 
 **Edit with AI:** press the button in the editor and say what should change, or take a ready-made wish such as "Make a first cut".
 Claude reads what was said and clicked, looks at the finished picture, changes the video while you watch, and says what it did.
-One press undoes all of it, and you can go on with "a bit less". It can also begin by itself after every recording (off at first), and keep to what
-you want in every video. This uses the Claude Code on your computer and its limits: what you said, where you clicked and pictures of
+One press undoes all of it, and you can go on with "a bit less". It can also begin by itself after every recording (off at first).
+Then watch it: press **M** where something is wrong and write down what. **Next round** hands all comments back at once; Claude also sees
+what you changed by hand and leaves it like that, and answers every comment. Tell it "I prefer ..." and it notes that for all your
+videos, in a list you can change. This uses the Claude Code on your computer and its limits: what you said, where you clicked and pictures of
 that video go to Claude, and nothing is sent unless you ask or switch that on.
 
 You can also edit from a conversation in Claude Code: Settings, "Connect Claude Code". "Copy setup for others" is the same for any
@@ -41,12 +43,12 @@ program that speaks MCP. AI programs cannot start a recording or delete one.
 
 ## Install it
 
-Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.18.0.exe`: it
+Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.19.0.exe`: it
 installs without questions or administrator rights and starts Zoomies. Windows may
 warn about an unknown publisher, because the app is not signed yet: "More info", then
 "Run anyway". To remove it, use Settings, Apps; your recordings stay.
 
-`Zoomies-0.18.0-win.zip` is the same app without installing.
+`Zoomies-0.19.0-win.zip` is the same app without installing.
 
 It contains FFmpeg (GPL-3.0) and other free software: [LICENSES.md](LICENSES.md) says
 where to get their source code.

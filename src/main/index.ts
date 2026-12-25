@@ -70,7 +70,7 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
   motion: {},
   styles: [],
   usualStyle: null,
-  always: '',
+  preferences: [],
   language: null,
   editNew: false,
   liveView: true,
@@ -432,7 +432,8 @@ app.whenReady().then(() => {
       meta: r.meta,
       media: mediaOf(r.dir, r.meta),
       cuts: await cutsOf(resolveFfmpegPath(), r.dir, r.meta),
-      captionsDownloadBytes: captionsDownloadBytes()
+      captionsDownloadBytes: captionsDownloadBytes(),
+      aiWasHere: existsSync(join(r.dir, AI_FILES.left))
     }
   })
   ipcMain.handle('recording:voice', async (_e, dir: string, wish: Partial<VoiceWish> | undefined) => {
@@ -661,7 +662,8 @@ app.whenReady().then(() => {
     forget: (dir, file) => rm(join(dir, file), { force: true }),
     topics: () => topics.get(),
     saveTopics: (text) => topics.save(text),
-    always: () => settings.get().always,
+    preferences: () => settings.get().preferences,
+    savePreferences: (preferences) => send('settings:changed', settings.save({ preferences })),
     styles: () => styles.names,
     style: (dir, name) => styles.for(name, dir),
     captionsDownloadBytes,
@@ -669,6 +671,8 @@ app.whenReady().then(() => {
     cancelExport: () => engine.cancelRender(),
     undoSteps: async (dir) => JSON.parse(await readFile(join(dir, AI_FILES.undo), 'utf8').catch(() => '[]')) as unknown,
     saveUndoSteps: (dir, steps) => replaceFile(join(dir, AI_FILES.undo), JSON.stringify(steps) + '\n'),
+    left: async (dir) => JSON.parse(await readFile(join(dir, AI_FILES.left), 'utf8').catch(() => 'null')) as unknown,
+    saveLeft: (dir, left) => replaceFile(join(dir, AI_FILES.left), JSON.stringify(left) + '\n'),
     export: (dir, options, onProgress) => makeVideo(dir, options, (done, total) => onProgress(total > 0 ? done / total : 0)),
     tell: (message, file) => send('agent:note', { message, file })
   })

@@ -3,7 +3,7 @@ import { effectiveCuts, effectiveTimeline } from '../edit/cuts'
 import { zoomBlocks } from '../planner/projectEdits'
 import { recordedViews } from '../planner/viewPlanner'
 import type { RecordingMeta } from '../recording/io'
-import type { CameraMove, Chapter, Overlay, Rect, TimeRange, ViewRange, ZoomEdit } from '../recording/types'
+import type { CameraMove, Chapter, Overlay, Rect, TimeRange, VideoComment, ViewRange, ZoomEdit } from '../recording/types'
 
 /**
  * What the finished video looks like right now, for a program that can read
@@ -28,6 +28,8 @@ export interface Overview {
   /** pictures and videos on top, each as it stands in project.json */
   overlays: Overlay[]
   chapters: Chapter[]
+  /** what the user wants changed, and what was done about it */
+  comments: VideoComment[]
   /** when the user pressed the mistake key while recording: the attempt right before should be cut, and is said again after */
   mistakes: number[]
   clicks: Array<[at: number, x: number, y: number]>
@@ -92,6 +94,7 @@ export function overviewOf(meta: RecordingMeta, silences: CutRange[]): Overview 
     cameraMoves: camera ? (project.cameraMoves ?? []).map((m) => ({ ...m, ...span(m) })) : [],
     overlays: (project.overlays ?? []).map((o) => ({ ...o, ...span(o) })),
     chapters: (project.chapters ?? []).map((c) => ({ at: sec(c.at), title: c.title })),
+    comments: (project.comments ?? []).map(({ end, ...c }) => ({ ...c, start: sec(c.start), ...(end === undefined ? {} : { end: sec(end) }) })),
     mistakes: (project.mistakes ?? []).map(sec),
     clicks: events.flatMap((e): Array<[number, number, number]> => (e.type === 'click' ? [[sec(e.t), Math.round(e.x), Math.round(e.y)]] : [])),
     windows: events.flatMap((e) => (e.type === 'window' ? [{ at: sec(e.t), id: e.id, ...e.bounds, ...(e.control ? { control: e.control } : {}) }] : [])),

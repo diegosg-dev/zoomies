@@ -1,6 +1,6 @@
 import type { CutRange } from '../audio/silence'
 import { chapterProblem, finishedChapters } from '../edit/chapters'
-import { activeCuts, addCut, automaticCuts, effectiveTimeline, mergeRanges, MIN_VIDEO_SEC, trimOf } from '../edit/cuts'
+import { activeCuts, addCut, automaticCuts, effectiveTimeline, mergeRanges, MIN_VIDEO_SEC, trimOf, subtractRange } from '../edit/cuts'
 import { changeCamera, MIN_CAMERA_SEC, resetCamera } from '../edit/cameraMoves'
 import { MIN_VIEW_SEC, setView } from '../edit/views'
 import { editZoom, MIN_ZOOM_SEC, removeZoom, zoomBlocks, zoomGapSec } from '../planner/projectEdits'
@@ -59,6 +59,7 @@ export interface EditRequest {
   remove_overlays?: string[]
   style?: string
   chapters?: Chapter[]
+  comments?: Array<{ id: string; answer: string }>
   look?: {
     title?: string; aspect?: VideoAspect; backdrop?: 'wallpaper' | 'gradient' | 'solid' | 'blur'; wallpaper?: string; color?: string
     padding?: number; corners?: number; pointer_size?: number; pointer?: boolean
@@ -104,12 +105,6 @@ export function retext(segment: CaptionSegment, text: string): CaptionSegment {
     words: timed && timed.length === words.length ? timed.map((w, i) => ({ ...w, text: words[i]! })) : null
   }
 }
-
-/** Take a part out of ranges. */
-const without = (ranges: TimeRange[], r: TimeRange): TimeRange[] =>
-  ranges.flatMap((c) => (overlaps(c, r)
-    ? [{ start: c.start, end: r.start }, { start: r.end, end: c.end }].filter((p) => p.end - p.start > EPS)
-    : [c]))
 
 function cutNotes(meta: RecordingMeta, project: ProjectFile, silences: CutRange[], asked: TimeRange[]): string[] {
   const found = badCuts(meta, project, silences, asked, meta.project).map((b) => (b.cut === null ? b.what : `cut[${b.cut}]: ${b.what}`))
@@ -173,7 +168,7 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
     }
     // a kept range spares every silence it touches, so only as much of it as is one
     const keep = back.map((c) => ({ start: Math.max(c.start, r.start), end: Math.min(c.end, r.end) }))
-    project = { ...project, cuts: without(project.cuts ?? [], r), keep: mergeRanges([...(project.keep ?? []), ...keep]) }
+    project = { ...project, cuts: subtractRange(project.cuts ?? [], r), keep: mergeRanges([...(project.keep ?? []), ...keep]) }
   })
   if (ask.restore) done.push(`${count(ask.restore.length, 'part')} brought back`)
   const words = (project.captions?.segments ?? []).flatMap((s) => s.words ?? [])
@@ -193,7 +188,7 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
   if (ask.cut || ask.trim) {
     // Zoomies ignores cuts that leave nothing of the video
     const whole = [project.trim ?? { start: 0, end: durationSec }]
-    const left = [...(project.cuts ?? []), ...activeCuts(silences, project)].reduce(without, whole).reduce((n, k) => n + k.end - k.start, 0)
+    const left = [...(project.cuts ?? []), ...activeCuts(silences, project)].reduce(subtractRange, whole).reduce((n, k) => n + k.end - k.start, 0)
     if (left < MIN_VIDEO_SEC) problems.push('cut and trim: hardly anything would be left of the video')
   }
 
@@ -364,6 +359,14 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
     done.push(ask.chapters.length > 0 ? count(ask.chapters.length, 'chapter') : 'chapters removed')
   }
 
+  // ---------- comments of the user ----------
+  ask.comments?.forEach(({ id, answer }, i) => {
+    if (!project.comments?.some((c) => c.id === id)) problems.push(`comments[${i}]: there is no comment "${id}"; there is ${project.comments?.map((c) => c.id).join(', ') || 'none'}`)
+    else if (!answer.trim()) problems.push(`comments[${i}]: needs an answer`)
+    else project = { ...project, comments: project.comments.map((c) => (c.id === id ? { ...c, answer } : c)) }
+  })
+  if (ask.comments) done.push(`${count(ask.comments.length, 'comment')} answered`)
+
   // ---------- look ----------
   const l = ask.look
   if (l) {
@@ -392,7 +395,7 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
     if (problem) warnings.push(problem)
   }
   if (JSON.stringify(clean) === JSON.stringify(sanitizeProject(meta.project))) {
-    throw new EditRefused([done.length > 0 ? 'the video is already like that' : 'say what to change: cut, restore, trim, add_zooms, change_zooms, remove_zooms, views, camera_moves, captions, overlays, style, chapters, look or behavior'])
+    throw new EditRefused([done.length > 0 ? 'the video is already like that' : 'say what to change: cut, restore, trim, add_zooms, change_zooms, remove_zooms, views, camera_moves, captions, overlays, style, chapters, comments, look or behavior'])
   }
   return { project: clean, summary: done.join(', '), warnings }
 }

@@ -4,8 +4,8 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-0.18.0 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
-Install it with `dist\Zoomies-Setup-0.18.0.exe`, or unpack `Zoomies-0.18.0-win.zip` and
+0.19.0 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
+Install it with `dist\Zoomies-Setup-0.19.0.exe`, or unpack `Zoomies-0.19.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -16,9 +16,14 @@ app is not signed: "More info", "Run anyway".
 2. Stop. *Expected:* the editor opens with **Ask** at the right. A grey arrow in the timeline = that mistake is cut, a red one = it is still in.
 3. Press **Make a first cut** and watch. *Expected:* the best take of everything stays; your face where you tell something, the screen where you
    show something; the small camera hides nothing. The zoom you made by hand is only a hint: Claude may keep, change or remove it.
-4. Play all of it without touching anything. **Write down the first moment that is wrong, and why.** That decides what comes next.
-5. Captions, **You speak**: choose English if your captions ever came out in another language, then **Listen again**.
-6. Camera: click a part in the lane under the zooms. Corner, closeness and the small camera can be changed for that part only.
+4. Play it. Where something is wrong press **M**, type what, and press Enter. Do that for everything you notice. If a zoom or cut is
+   quicker to repair by hand, do that instead.
+5. Press **Next round**. *Expected (new in 0.19.0):* every comment gets an answer, what you changed by hand is still as you left it, and one press
+   undoes the round. An answer that is not good enough: the round arrow next to it opens the comment again.
+6. Write one comment that begins with "I prefer". *Expected:* after the round it stands under **What you like, in every video**. Remove it there if it is wrong.
+   **Tell me how many rounds it took,** and which comment Claude did not understand.
+7. Captions, **You speak**: choose English if your captions ever came out in another language, then **Listen again**.
+8. Camera: click a part in the lane under the zooms. Corner, closeness and the small camera can be changed for that part only.
 
 ## 00. Record, slip, ask (new in 0.16.0, 5 minutes)
 

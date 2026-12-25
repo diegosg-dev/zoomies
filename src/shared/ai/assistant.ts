@@ -1,3 +1,4 @@
+import { FIRST_CUT } from './standard'
 import type { ToolName } from './tools'
 
 /**
@@ -7,7 +8,7 @@ import type { ToolName } from './tools'
  */
 
 /** Everything it needs for the recording that is open, and nothing that leads to another one. */
-export const ASSISTANT_TOOLS: readonly ToolName[] = ['get_recording', 'look', 'check_video', 'edit', 'undo', 'make_captions', 'export', 'check_job', 'cancel_job']
+export const ASSISTANT_TOOLS: readonly ToolName[] = ['get_recording', 'look', 'check_video', 'edit', 'undo', 'make_captions', 'export', 'check_job', 'cancel_job', 'preferences']
 
 export const MOST_WISH = 4000
 /** what comes back instead of an answer when the user stopped it */
@@ -25,6 +26,7 @@ export const assistantPrompt = (wish: string, follows: boolean): string => follo
 - Do the whole job by yourself. Only ask back when the wish can mean very different things, or a tool says that the user has to agree first.
 - Look at the finished picture before and after you change something, and repair what looks or sounds broken.
 - Change nothing that was not asked for.
+- If the user tells you what they like in videos in general, note it with preferences, and say that you did.
 - Then answer in the language of the wish, in at most three short sentences for someone who does not know the tools: what is different now, and what you were not sure about. No Markdown, no ids. Give times as minutes and seconds of the finished video.
 
 The wish:
@@ -32,16 +34,7 @@ ${wish}`
 
 /** Wishes that are one press away. */
 export const READY_WISHES: ReadonlyArray<{ name: string; hint: string; wish: string }> = [
-  {
-    name: 'Make a first cut', hint: 'Best takes, mistakes out, zooms, camera, chapters and a title',
-    wish: `Make a good first cut of this recording, one I could upload.
-- If there are no captions yet, make them first, so that you know what is said. Leave them switched off in the video if I had none.
-- Use check_video first. I film loosely: I say things several times, make mistakes and talk about the recording. Keep one good take of everything, usually the last, and cut out false starts, coughs and talk that is not for the viewers. Check what the mistake key cut. When you are not sure whether something was meant, leave it in.
-- Zoom where a viewer on a phone could not read what I talk about, and take away zooms that show nothing. Few, long and calm. The zooms and views I chose while filming are hints: change them where something else works better.
-- If there is a camera: my face where I tell something, the screen where I show something, and the small camera never over what I talk about. Get a little closer where I make my main point.
-- If the video is longer than three minutes, give it chapters. If it has no title, give it one.
-- At the end read the text of the finished video in check_video: it has to make sense from beginning to end. Repair what it finds and what looks broken across your cuts. Do not export.`
-  },
+  FIRST_CUT,
   {
     name: 'Fix my mistakes', hint: 'Bad takes, slips and coughs out; nothing else changes',
     wish: `Take my mistakes out and change nothing else. If there are no captions yet, make them first and leave them switched off in the video if I had none. Use check_video: where I said something several times, keep the best take, usually the last. Cut out false starts, coughs and talk about the recording. Leave in what may have been meant. Then use check_video again, and read whether everything still makes sense.`
@@ -59,7 +52,7 @@ export const READY_WISHES: ReadonlyArray<{ name: string; hint: string; wish: str
 
 const DOING: Partial<Record<string, string>> = {
   get_recording: 'Reading what you said and did', look: 'Looking at the video', check_video: 'Checking the whole video', edit: 'Changing the video', undo: 'Taking something back',
-  make_captions: 'Listening to what you said', export: 'Making the video', cancel_job: 'Stopping a job'
+  make_captions: 'Listening to what you said', export: 'Making the video', cancel_job: 'Stopping a job', preferences: 'Noting what you like'
 }
 
 export type AssistantNews =

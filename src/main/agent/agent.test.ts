@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../media', () => ({ mediaUrlFor: (p: string) => p }))
 import { App } from '../../cli/app'
 import { AGENT_FILE, type AgentContent } from '../../shared/ai/wire'
+import type { Preference } from '../../shared/ai/preferences'
 import { problemsOf } from '../../shared/ai/schema'
 import { toolOf, type ToolName } from '../../shared/ai/tools'
 import type { StillsRequest } from '../../shared/engineApi'
@@ -31,7 +32,9 @@ let steps: string
 /** what was copied into the recording's folder for an edit */
 let copies: string[]
 let topicText: string
-let always: string
+let likes: Preference[]
+/** what the program left behind, as in the recording's folder */
+let left: string
 const meta = (): RecordingMeta => ({
   manifest: {
     version: 1, app: 'zoomies', createdAt: '2026-12-24T10:00:00Z', durationSec: 60, screen: { width: 2880, height: 1800, scaleFactor: 1.5 },
@@ -49,7 +52,8 @@ beforeEach(() => {
   notes = []
   copies = []
   topicText = ''
-  always = ''
+  likes = []
+  left = 'null'
   told = []
   asked = []
   focus = null
@@ -90,7 +94,10 @@ beforeEach(() => {
     forget: async (_dir, file) => void (copies = copies.filter((c) => c !== file)),
     topics: () => topicText,
     saveTopics: async (t) => void (topicText = t),
-    always: () => always,
+    preferences: () => likes,
+    savePreferences: (all) => void (likes = all),
+    left: async () => JSON.parse(left) as unknown,
+    saveLeft: async (_dir, l) => void (left = JSON.stringify(l)),
     styles: () => ['Tutorials'],
     style: async (_dir, name) => {
       if (name !== 'Tutorials') throw new Error(`There is no style "${name}"; there is "Tutorials".`)
@@ -172,6 +179,44 @@ describe('AgentService', () => {
     await expect(call('undo')).rejects.toThrow('no edit of yours')
     steps = '{"not": "a list"}'
     await expect(call('undo')).rejects.toThrow('no edit of yours')
+  })
+
+  it('tells what the user changed by hand since, and which comments are open', async () => {
+    const read = async () => JSON.parse(await said(call('get_recording'))) as { changed_by_user?: unknown; comments?: unknown }
+    project = { ...project, title: 'By hand, before anything' }
+    expect((await read()).changed_by_user).toBeUndefined()
+    await call('edit', { cut: [{ start: 30, end: 40 }] })
+    expect((await read()).changed_by_user).toBeUndefined()
+
+    project = { ...project, title: 'Better', cuts: [{ start: 30, end: 35 }], comments: [{ id: 'c-1', start: 12, end: 14, text: 'Say hello?' }, { id: 'c-2', start: 50, text: 'Too fast' }] }
+    expect(await read()).toMatchObject({
+      changed_by_user: { since_your_last_edit: ['brought back 35 to 40 s', 'look: title from By hand, before anything to Better'] },
+      comments: [{ id: 'c-1', start: 12, end: 14, text: 'Say hello?' }, { id: 'c-2', start: 50, text: 'Too fast' }]
+    })
+    await expect(call('edit', { comments: [{ id: 'c-9', answer: 'x' }] })).rejects.toThrow('there is c-1, c-2')
+    await call('edit', { comments: [{ id: 'c-1', answer: 'It does now.' }], look: { padding: 60 } })
+    expect(notes.at(-1)).toBe('Claude Code: 1 comment answered, look')
+    // still known in the next round
+    expect((await read()).changed_by_user).toEqual({ earlier: ['brought back 35 to 40 s', 'look: title from By hand, before anything to Better'] })
+
+    // a comment that was written meanwhile is no reason against undo, and stays; the answer goes
+    project = { ...project, comments: [...project.comments!, { id: 'c-3', start: 55, text: 'New' }] }
+    await call('undo')
+    expect(project.background.paddingPx).toBe(48)
+    expect(project.comments).toEqual([{ id: 'c-1', start: 12, end: 14, text: 'Say hello?' }, { id: 'c-2', start: 50, text: 'Too fast' }, { id: 'c-3', start: 55, text: 'New' }])
+    left = '{"project": 7}'
+    expect((await read()).changed_by_user).toBeUndefined()
+  })
+
+  it('notes what the user likes, and says so', async () => {
+    expect(await said(call('preferences'))).toBe('Nothing is noted yet.')
+    likes = [{ id: 'like-1', text: 'Never cut my greeting' }]
+    await call('preferences', { add: ['Calm zooms', 'never cut my greeting.'] })
+    expect(likes).toEqual([{ id: 'like-1', text: 'Never cut my greeting' }, { id: 'like-2', text: 'Calm zooms', by: 'Claude Code' }])
+    expect(told).toEqual(['Claude Code noted “Calm zooms” for every video.'])
+    expect(JSON.parse(await said(call('get_recording'))).preferences).toEqual([{ id: 'like-1', text: 'Never cut my greeting' }, { id: 'like-2', text: 'Calm zooms' }])
+    await expect(call('preferences', { remove: ['like-7'], add: ['x'] })).rejects.toThrow('there is like-1, like-2')
+    expect(likes).toHaveLength(2)
   })
 
   it('knows what the user is looking at', async () => {

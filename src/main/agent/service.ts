@@ -3,6 +3,8 @@ import { basename } from 'node:path'
 import { applyEdit, type AdoptedOverlay, type EditRequest, type Fetched } from '../../shared/ai/apply'
 import { reviewOf, type Sounds } from '../../shared/ai/review'
 import { mistakeIsCut } from '../../shared/recorder/mistakes'
+import { changesBetween, MOST_CHANGES, readLeft, type LeftBehind } from '../../shared/ai/changes'
+import { changePreferences, type Preference, type PreferenceChange } from '../../shared/ai/preferences'
 import { overviewOf, type Overview } from '../../shared/ai/overview'
 import { problemsOf } from '../../shared/ai/schema'
 import { settingsOf } from '../../shared/ai/settings'
@@ -47,8 +49,9 @@ export interface AgentHost {
   /** the user's list of topics, as text */
   topics(): string
   saveTopics(text: string): Promise<void>
-  /** what the user wants in every video, in their words; empty = nothing */
-  always(): string
+  /** what the user wants in every video */
+  preferences(): Preference[]
+  savePreferences(all: Preference[]): void
   /** names of the user's saved styles */
   styles(): string[]
   style(dir: string, name: string): Promise<StyleParts>
@@ -59,6 +62,9 @@ export interface AgentHost {
   /** what `saveUndoSteps` kept, or whatever else is in that file */
   undoSteps(dir: string): Promise<unknown>
   saveUndoSteps(dir: string, steps: UndoStep[]): Promise<void>
+  /** what `saveLeft` kept, or whatever else is in that file */
+  left(dir: string): Promise<unknown>
+  saveLeft(dir: string, left: LeftBehind): Promise<void>
   export(dir: string, options: ExportOptions, onProgress: (part: number) => void): Promise<ExportResult>
   tell(message: string, file?: string): void
 }
@@ -71,6 +77,8 @@ export interface UndoStep {
   added: Array<keyof ProjectFile>
   /** fingerprint of the project after the edit: only then can it be taken back */
   after: string
+  /** comments that it answered: taken back, they are open again */
+  answered?: string[]
 }
 
 interface Job {
@@ -98,11 +106,14 @@ const SHEET_PX = 392
 const MOST_TEXT = 50_000
 const MOST_READ = 40_000
 
-const markOf = (p: ProjectFile): string => createHash('sha1').update(JSON.stringify(sanitizeProject(p))).digest('hex')
+/** a comment changes nothing in the video, so one that was written since is no reason against taking an edit back */
+const markOf = (p: ProjectFile): string => createHash('sha1').update(JSON.stringify({ ...sanitizeProject(p), comments: undefined })).digest('hex')
 const undoStep = (before: ProjectFile, after: ProjectFile): UndoStep => {
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])] as Array<keyof ProjectFile>
-  const changed = keys.filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
+  const changed = keys.filter((k) => k !== 'comments' && JSON.stringify(before[k]) !== JSON.stringify(after[k]))
+  const answered = (after.comments ?? []).filter((c) => c.answer && before.comments?.some((b) => b.id === c.id && b.answer !== c.answer)).map((c) => c.id)
   return {
+    ...(answered.length > 0 ? { answered } : {}),
     before: Object.fromEntries(changed.filter((k) => before[k] !== undefined).map((k) => [k, before[k]])) as Partial<ProjectFile>,
     added: changed.filter((k) => before[k] === undefined), after: markOf(after)
   }
@@ -145,7 +156,8 @@ export class AgentService {
       export: () => this.export(name, rest, who),
       check_job: () => this.check(),
       cancel_job: () => this.cancel(),
-      topics: () => this.topics(rest.write as string | undefined, who)
+      topics: () => this.topics(rest.write as string | undefined, who),
+      preferences: () => this.preferences(rest as PreferenceChange, who)
     }
     return work[known.name]()
   }
@@ -159,6 +171,16 @@ export class AgentService {
     await this.host.saveTopics(write)
     this.host.tell(made.length > 0 ? `${who} wrote your list of topics.` : `${who} emptied your list of topics.`)
     return [text(`The list has ${count(made.length, 'topic')} now${made.length > 0 ? `: ${made.map((t) => t.title).join(' | ')}` : ''}.${before.trim() && before !== write ? `\nIt replaced this, in case the user wants it back:\n${before}` : ''}`)]
+  }
+
+  /** What the user likes in every video. */
+  private async preferences(ask: PreferenceChange, who: string): Promise<AgentContent[]> {
+    const { all, did } = changePreferences(this.host.preferences(), ask, who)
+    if (did.length > 0) {
+      this.host.savePreferences(all)
+      this.host.tell(`${who} ${did.join(', ')} for every video.`)
+    }
+    return [text([did.length > 0 ? `Done: ${did.join(', ')}. The user sees it.` : '', all.length > 0 ? rows({ preferences: all }) : 'Nothing is noted yet.'].filter(Boolean).join('\n'))]
   }
 
   /** the recording that is meant */
@@ -188,17 +210,21 @@ export class AgentService {
   private async get(name: string | undefined, { from = 0, to = Infinity, words = false }: { from?: number; to?: number; words?: boolean }): Promise<AgentContent[]> {
     const { dir, meta } = await this.at(name)
     const o = overviewOf(meta, await this.host.silences(dir, meta))
+    const left = await this.left(dir)
+    const since = left ? changesBetween(meta, left.project, meta.project).slice(0, MOST_CHANGES) : []
+    const byHand = left && (since.length > 0 || left.earlier.length > 0)
+      ? { ...(since.length > 0 ? { since_your_last_edit: since } : {}), ...(left.earlier.length > 0 ? { earlier: left.earlier } : {}) } : undefined
     let end = Math.min(to, o.recordingSec)
-    let made = this.describe(dir, meta, o, from, end, words)
+    let made = this.describe(dir, meta, o, from, end, words, byHand)
     // an hour of talking is more than an AI program takes at once
     while (made.length > MOST_TEXT && end - from > 10) {
       end = Math.floor(from + (end - from) * Math.min(0.9, MOST_TEXT / made.length))
-      made = this.describe(dir, meta, o, from, end, words, `This is only what happens until ${end} s, or it would be too much at once. Go on with from: ${end}.`)
+      made = this.describe(dir, meta, o, from, end, words, byHand, `This is only what happens until ${end} s, or it would be too much at once. Go on with from: ${end}.`)
     }
     return [text(made)]
   }
 
-  private describe(dir: string, meta: RecordingMeta, o: Overview, from: number, to: number, words: boolean, note?: string): string {
+  private describe(dir: string, meta: RecordingMeta, o: Overview, from: number, to: number, words: boolean, byHand: object | undefined, note?: string): string {
     const within = <T extends TimeRange>(all: T[]): T[] => all.filter((r) => r.end >= from && r.start <= to)
     const { files } = meta.manifest
     const { captions } = meta.project
@@ -206,7 +232,9 @@ export class AgentService {
     return rows({
       note, recording: basename(dir), title: o.title ?? undefined, open_in_zoomies: this.host.openDir() === dir,
       user: focus ? { playhead: sec(focus.at), ...(focus.playing ? { playing: true } : {}), selected: focus.selected ? { ...focus.selected, start: sec(focus.selected.start), end: sec(focus.selected.end) } : 'nothing' } : undefined,
-      always_wanted: this.host.always().trim() || undefined,
+      preferences: this.host.preferences().length > 0 ? this.host.preferences().map(({ id, text: t }) => ({ id, text: t })) : undefined,
+      comments: o.comments.length > 0 ? o.comments.filter((c) => (c.end ?? c.start) >= from && c.start <= to) : undefined,
+      changed_by_user: byHand,
       screen: o.screen, recording_seconds: o.recordingSec, finished_video_seconds: o.finishedSec,
       has: { voice: files.micAudio !== null, computer_sound: files.systemAudio !== null, camera: files.webcam !== null },
       ...settingsOf(meta.project, files.webcam !== null),
@@ -319,6 +347,7 @@ export class AgentService {
       throw e
     }
     await this.remember(dir, before, project)
+    await this.leave(dir, meta, before, project)
     const now = overviewOf({ ...meta, project }, silences)
     return [text([
       `Done: ${summary}. The finished video is now ${now.finishedSec} s long.`,
@@ -341,17 +370,32 @@ export class AgentService {
     await this.host.saveUndoSteps(dir, steps).catch((e) => console.error('undo of AI programs:', e))
   }
 
+  private async left(dir: string): Promise<LeftBehind | null> {
+    return readLeft(await this.host.left(dir).catch(() => null), sanitizeProject)
+  }
+
+  /** So that the next round knows what the user changed by hand. `before`: as the user had it right before this edit. */
+  private async leave(dir: string, meta: RecordingMeta, before: ProjectFile, after: ProjectFile): Promise<void> {
+    const last = await this.left(dir)
+    const earlier = last ? [...last.earlier, ...changesBetween(meta, last.project, before)].slice(-MOST_CHANGES) : []
+    await this.host.saveLeft(dir, { project: after, earlier }).catch((e) => console.error('what AI programs left:', e))
+  }
+
   private async undo(name: string | undefined, who: string): Promise<AgentContent[]> {
-    const { dir } = await this.at(name)
+    const { dir, meta } = await this.at(name)
     const steps = await this.steps(dir)
     const last = steps.pop()
     if (!last) throw new Error('There is no edit of yours to take back.')
-    await this.host.change(dir, (now) => {
+    let before = meta.project
+    const after = await this.host.change(dir, (now) => {
+      before = now
       if (markOf(now) !== last.after) throw new Error('Nothing was undone: the recording was changed after your last edit, and that would be lost. Read it again and use edit.')
       const kept = Object.fromEntries(Object.entries(now).filter(([k]) => !(last.added as string[]).includes(k))) as unknown as ProjectFile
-      return sanitizeProject({ ...kept, ...last.before })
+      const comments = now.comments?.map(({ answer, ...c }) => (answer && !last.answered?.includes(c.id) ? { ...c, answer } : c))
+      return sanitizeProject({ ...kept, ...last.before, ...(comments ? { comments } : {}) })
     }, `${who} took back its last change`)
     await this.host.saveUndoSteps(dir, steps)
+    await this.leave(dir, meta, before, after)
     return [text(`Your last edit is taken back.${steps.length > 0 ? ` ${steps.length} earlier ones can be undone too.` : ''}`)]
   }
 
@@ -378,6 +422,7 @@ export class AgentService {
         return withNewCaptions(now, made.captions!)
       }, `${who} made captions`)
       await this.remember(dir, before, after)
+      await this.leave(dir, meta, before, after)
       const repeats = made.captions!.repeats?.length ?? 0
       return `Captions are ready: ${made.captions!.segments.length} sentences. get_recording has them now.${repeats > 0 && after.cutRepeats !== false ? ` ${count(repeats, 'attempt')} at a sentence that was said again ${repeats === 1 ? 'is' : 'are'} cut out now; restore brings them back.` : ''}`
     })
@@ -446,7 +491,7 @@ function describe(a: EditRequest): string {
   return [
     ...n(a.cut, 'cut'), ...n(a.restore, 'brought back'), ...(a.trim ? ['new beginning and end'] : []),
     ...n(zooms.length > 0 ? zooms : undefined, zooms.length === 1 ? 'zoom' : 'zooms'),
-    ...(a.views ? ['face and screen'] : []), ...(a.camera_moves ? ['camera'] : []), ...(a.captions ? ['captions'] : []), ...n(tops.length > 0 ? tops : undefined, tops.length === 1 ? 'picture on top' : 'pictures on top'), ...(a.style ? ['style'] : []), ...(a.chapters ? ['chapters'] : []), ...(a.look ? ['look'] : []), ...(a.behavior ? ['movement and sound'] : [])
+    ...(a.views ? ['face and screen'] : []), ...(a.camera_moves ? ['camera'] : []), ...(a.captions ? ['captions'] : []), ...n(tops.length > 0 ? tops : undefined, tops.length === 1 ? 'picture on top' : 'pictures on top'), ...(a.style ? ['style'] : []), ...(a.chapters ? ['chapters'] : []), ...n(a.comments, a.comments?.length === 1 ? 'comment answered' : 'comments answered'), ...(a.look ? ['look'] : []), ...(a.behavior ? ['movement and sound'] : [])
   ].join(', ')
 }
 

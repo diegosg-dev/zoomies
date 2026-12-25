@@ -147,4 +147,12 @@ describe('sanitizeProject webcamBubble', () => {
     expect(sanitizeProject({ webcamBubble: { enabled: false } }).webcamBubble).toEqual({ enabled: false })
     expect(sanitizeProject({ webcamBubble: { enabled: true } }).webcamBubble).toEqual({ enabled: true })
   })
+
+  it('keeps comments that can be used, in order of time', () => {
+    const { comments } = sanitizeProject({ comments: [
+      { id: 'b', start: 9, end: 4, text: ' Later ', answer: ' ' }, { id: 'a', start: 2, end: 4, text: 'First', answer: 'Done', more: 1 }, { id: 'a', start: 3, text: 'same id' }, { id: 'c', start: 'x', text: 'no time' }, { id: 'd', start: 1, text: ' ' }, null
+    ] })
+    expect(comments).toEqual([{ id: 'a', start: 2, end: 4, text: 'First', answer: 'Done' }, { id: 'b', start: 9, text: 'Later' }])
+    expect('comments' in sanitizeProject({ comments: [] })).toBe(false)
+  })
 })

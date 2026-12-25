@@ -1,5 +1,5 @@
 import { computed, effect, signal, untracked } from '@preact/signals'
-import { READY_WISHES } from '../shared/ai/assistant'
+import { FIRST_CUT } from '../shared/ai/standard'
 import type { CaptureSource } from '../shared/capture/capture'
 import type { AppSettings, ExportOptions, ExportResult, LibraryItem, RecordingInfo, StreamStatus, ZoomiesApi } from '../shared/ipc'
 import type { UpdateStatus } from '../shared/update'
@@ -233,8 +233,7 @@ async function firstCut(dir: string): Promise<void> {
   if (session?.dir !== dir || stream.value.phase !== 'off' || !(await api.hasAssistant())) return
   session.panel.value = 'ask'
   if (!settings.value?.editNew) return
-  const { wish, name } = READY_WISHES[0]!
-  await session.ask(wish, name)
+  await session.ask(FIRST_CUT.wish, FIRST_CUT.name)
 }
 
 function onRecorder(action: UiAction): void {
@@ -327,6 +326,7 @@ export async function boot(): Promise<void> {
   })
   api.onShowRecording((show) => void showRecording(show))
   reportFocus()
+  api.onSettings((s) => (settings.value = s))
   api.onAgentNote(({ message, file }) => toast('info', message, file ? { label: 'Show in folder', run: () => void api.revealInFolder(file) } : undefined))
   void api.streamStatus().then((s) => (stream.value = s))
   api.onExportProgress((p) => {

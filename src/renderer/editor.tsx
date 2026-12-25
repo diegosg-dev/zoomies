@@ -52,6 +52,7 @@ function useShortcuts(s: EditorSession): void {
       else if (key === 'end') step(1e9)
       else if (key === 'z') s.addZoom(s.time.value.moment)
       else if (key === 'c') s.addChapter()
+      else if (key === 'm') s.beginComment()
       else if (s.views.value && (key === '1' || key === '2' || key === '3')) s.chooseView(VIEWS[Number(key) - 1]!)
       else if (key === 'delete' || key === 'backspace') removeSelected(s)
       else if (key === 'escape') s.selection.value = null
@@ -135,6 +136,9 @@ function Transport({ session }: { session: EditorSession }) {
       <div class="transport-side">
         <button type="button" class="tool" title="Add a zoom at the playhead (Z)" onClick={() => session.addZoom(session.time.value.moment)}>
           <Icon name="zoom" />Add zoom
+        </button>
+        <button type="button" class="tool" title="Write down what should change here, for Claude (M)" onClick={() => session.beginComment()}>
+          <Icon name="comment" />Comment
         </button>
         {chosen?.kind === 'range' && (
           <button type="button" class="tool strong" title="Cut out the marked part (Delete)" onClick={() => session.cutOut(chosen.range)}>

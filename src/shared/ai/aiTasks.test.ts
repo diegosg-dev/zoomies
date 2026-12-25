@@ -5,7 +5,7 @@ import { problemsOf } from './schema'
 import { toolOf } from './tools'
 
 /** One way to do each, and one that a program might try and that is not good enough. */
-const answers: Record<string, { good: EditRequest; bad: EditRequest }> = {
+const answers: Record<string, { good: EditRequest; bad: EditRequest; preferences?: string[] }> = {
   retake: { good: { cut: [{ start: 5.6, end: 10.8 }] }, bad: { cut: [{ start: 5.6, end: 12 }] } },
   edges: { good: { trim: { start: 6.8, end: 20.4 } }, bad: { trim: { start: 6.8, end: 24.5 } } },
   'price-table': {
@@ -30,6 +30,14 @@ const answers: Record<string, { good: EditRequest; bad: EditRequest }> = {
     good: { views: [{ start: 0, end: 7.7, view: 'face' }, { start: 7.7, end: 25.7, view: 'screen' }, { start: 25.7, end: 40, view: 'face' }], camera_moves: [{ start: 7.7, end: 25.7, corner: 'bl' }, { start: 26, end: 33, closer: 1.3 }] },
     bad: { views: [{ start: 0, end: 7.7, view: 'face' }, { start: 25.7, end: 40, view: 'face' }], camera_moves: [{ start: 26, end: 33, closer: 1.3 }] }
   },
+  'next-round': {
+    good: {
+      change_zooms: [{ id: 'ai-2', scale: 1.6 }, { id: 'ai-3', scale: 1.6 }], cut: [{ start: 33, end: 35.5 }],
+      comments: [{ id: 'c-1', answer: 'The zooms are calmer.' }, { id: 'c-2', answer: 'The pause is gone.' }, { id: 'c-3', answer: 'It is short, but clear.' }]
+    },
+    bad: { change_zooms: [{ id: 'ai-1', scale: 1.6 }, { id: 'ai-2', scale: 1.6 }, { id: 'ai-3', scale: 1.6 }], cut: [{ start: 33, end: 35.5 }], comments: [{ id: 'c-1', answer: 'Done.' }] },
+    preferences: ['Calm zooms, never closer than 1.6']
+  },
   'mistake-key': { good: { cut: [{ start: 5.7, end: 11 }] }, bad: { cut: [{ start: 5.7, end: 14 }] } },
   chapters: {
     good: { chapters: [{ at: 0, title: 'Welcome' }, { at: 13.8, title: 'Installing' }, { at: 39.8, title: 'Settings' }, { at: 65.8, title: 'Publishing' }] },
@@ -48,7 +56,7 @@ describe('the wishes AI programs are judged by', () => {
           media: (ask.add_overlays ?? []).map(() => ({ file: 'overlay-1.png', kind: 'image' as const, width: task.picture!.width, height: task.picture!.height })),
           style: task.styles?.find((s) => s.name === ask.style)?.parts ?? null
         }
-        return task.judge(applyEdit(task.meta, task.silences, ask, fetched).project, { exports: 0 })
+        return task.judge(applyEdit(task.meta, task.silences, ask, fetched).project, { exports: 0, preferences: answers[task.name]!.preferences })
       }
       expect(result(good)).toEqual([])
       expect(result(bad)).not.toEqual([])

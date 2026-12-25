@@ -3,7 +3,7 @@ import type { AppSettings } from '../shared/ipc'
 import { exportPath, safeFileName } from './exporter'
 import { mergeSettings } from './settings'
 
-const base: AppSettings = { countdown: 3, autoZoom: true, autoViews: true, motion: {}, styles: [], usualStyle: null, always: '', language: null, editNew: false, liveView: true, exportsFolder: process.cwd(), mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null, updateSource: null, autoUpdate: true }
+const base: AppSettings = { countdown: 3, autoZoom: true, autoViews: true, motion: {}, styles: [], usualStyle: null, preferences: [], language: null, editNew: false, liveView: true, exportsFolder: process.cwd(), mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null, updateSource: null, autoUpdate: true }
 
 describe('names of finished videos', () => {
   it('removes what Windows does not allow', () => {
@@ -25,6 +25,11 @@ describe('mergeSettings', () => {
     expect(mergeSettings(base, null)).toEqual(base)
     expect(mergeSettings({ ...base, micId: 'abc' }, { micId: null }).micId).toBeNull()
     expect(mergeSettings(base, { motion: { speed: 'quick', blur: 'x' } }).motion).toEqual({ speed: 'quick' })
+    // what was one text until 0.18.0 is taken over, once
+    const likes = mergeSettings(base, { always: 'Calm zooms\nNo music' }).preferences
+    expect(likes.map((p) => p.text)).toEqual(['Calm zooms', 'No music'])
+    expect(mergeSettings({ ...base, preferences: likes }, { always: 'again' }).preferences).toEqual(likes)
+    expect(mergeSettings({ ...base, preferences: likes }, { preferences: [] }).preferences).toEqual([])
     // going back to normal has to be possible, and other changes leave it alone
     const quick: AppSettings = { ...base, motion: { speed: 'quick' } }
     expect(mergeSettings(quick, { motion: {} }).motion).toEqual({})

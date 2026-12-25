@@ -1,5 +1,5 @@
 /** Files in the folder of a recording for a program that helps with editing. */
-export const AI_FILES = { guide: 'FOR-AI.md', overview: 'overview.json', before: 'project.before-ai.json', undo: 'ai-undo.json' } as const
+export const AI_FILES = { guide: 'FOR-AI.md', overview: 'overview.json', before: 'project.before-ai.json', undo: 'ai-undo.json', left: 'ai-left.json' } as const
 
 const json = (v: unknown): string => '```json\n' + JSON.stringify(v, null, 2) + '\n```'
 
@@ -14,6 +14,7 @@ export const EXAMPLES = {
   views: { views: [{ start: 0, end: 9.5, view: 'face' }, { start: 20, end: 34, view: 'side' }] },
   camera: { cameraMoves: [{ start: 12, end: 20, corner: 'bl' }, { start: 41, end: 46, closer: 1.3 }] },
   chapters: { chapters: [{ at: 0, title: 'What we build' }, { at: 95, title: 'Setting it up' }] },
+  comments: { comments: [{ id: 'c-1', start: 40, end: 46, text: 'Too close here', answer: 'This zoom is wider now.' }] },
   overlays: {
     overlays: [
       { id: 'top-1', start: 12, end: 18, file: 'chart.png', kind: 'image', width: 1200, height: 800, place: { x: 0.7, y: 0.4, w: 0.45 } },
@@ -153,6 +154,13 @@ They follow cuts by themselves, are written into the video, and come as lines fo
 ${json(EXAMPLES.chapters)}
 
 YouTube wants at least three, each at least ten seconds long.
+
+## Comments
+
+\`comments\` are what the user wants changed, each at its place. Those without \`answer\` are open: do what they say, then
+add an \`answer\` in one short sentence, and change nothing else about them:
+
+${json(EXAMPLES.comments)}
 
 ## Pictures and videos on top
 

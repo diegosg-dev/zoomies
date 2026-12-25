@@ -1,7 +1,7 @@
-import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, FACE_AT, MOST_CLOSER, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from './types'
+import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, FACE_AT, MOST_CLOSER, MOST_COMMENT, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from './types'
 import { addCameraMove } from '../edit/cameraMoves'
 import { addView } from '../edit/views'
-import type { BackgroundStyle, CameraMove, CaptionSegment, Chapter, CaptionsSettings, CaptionWord, MotionSettings, Overlay, ProjectFile, TimeRange, ViewRange, WebcamStyle, ZoomEdit } from './types'
+import type { BackgroundStyle, CameraMove, CaptionSegment, Chapter, CaptionsSettings, CaptionWord, MotionSettings, Overlay, ProjectFile, TimeRange, VideoComment, ViewRange, WebcamStyle, ZoomEdit } from './types'
 
 const HEX = /^#?([0-9a-fA-F]{6})$/
 
@@ -166,6 +166,20 @@ const chapters = (v: unknown): Chapter[] =>
     return Number.isFinite(at) && title ? [{ at, title }] : []
   }).sort((a, b) => a.at - b.at).slice(0, MOST_CHAPTERS)
 
+const MOST_COMMENTS = 200
+const comments = (v: unknown): VideoComment[] => {
+  const seen = new Set<string>()
+  return (Array.isArray(v) ? v : []).flatMap((one): VideoComment[] => {
+    const c = (typeof one === 'object' && one !== null ? one : {}) as Partial<VideoComment>
+    const start = num(c.start, NaN, 0, DAY)
+    const end = num(c.end, NaN, 0, DAY)
+    const [text, answer] = [c.text, c.answer].map((t) => (typeof t === 'string' ? t.trim().slice(0, MOST_COMMENT) : ''))
+    if (!Number.isFinite(start) || !text || typeof c.id !== 'string' || !/^[\w-]{1,40}$/.test(c.id) || seen.has(c.id)) return []
+    seen.add(c.id)
+    return [{ id: c.id, start, ...(end > start ? { end } : {}), text, ...(answer ? { answer } : {}) }]
+  }).sort((a, b) => a.start - b.start).slice(0, MOST_COMMENTS)
+}
+
 function sanitizeWebcam(v: unknown): WebcamStyle | undefined {
   if (typeof v !== 'object' || v === null) return undefined
   const w = v as Partial<WebcamStyle>
@@ -235,6 +249,7 @@ export function sanitizeProject(input: unknown): ProjectFile {
     ...filled('overlays', overlays(p.overlays)),
     ...filled('mistakes', moments(p.mistakes)),
     ...filled('chapters', chapters(p.chapters)),
+    ...filled('comments', comments(p.comments)),
     ...(trim ? { trim } : {}),
     ...filled('cuts', ranges(p.cuts)),
     ...filled('keep', ranges(p.keep)),

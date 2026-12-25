@@ -4,7 +4,8 @@ import { sanitizeMotion } from '../shared/recording/project'
 import { LANGUAGES } from '../shared/captions/languages'
 import { sanitizeStyles } from '../shared/recording/styles'
 import { normalizeUpdateSource } from '../shared/update'
-import { COUNTDOWNS, MOST_ALWAYS, type AppSettings } from '../shared/ipc'
+import { preferencesFrom, sanitizePreferences } from '../shared/ai/preferences'
+import { COUNTDOWNS, type AppSettings } from '../shared/ipc'
 
 /** Accept only what has the right type; everything else keeps its value. */
 export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
@@ -22,7 +23,9 @@ export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
         ? (normalizeUpdateSource(r.updateSource) ?? base.updateSource)
         : base.updateSource
   return {
-    always: typeof r.always === 'string' ? r.always.slice(0, MOST_ALWAYS) : base.always,
+    preferences: r.preferences !== undefined ? sanitizePreferences(r.preferences)
+      : typeof r.always === 'string' && base.preferences.length === 0 ? preferencesFrom(r.always) // as it was called until 0.18.0
+        : base.preferences,
     language: r.language === null ? null : (LANGUAGES.find((l) => l.id === r.language)?.id ?? base.language),
     editNew: flag('editNew'),
     countdown: COUNTDOWNS.find((c) => c === r.countdown) ?? base.countdown,

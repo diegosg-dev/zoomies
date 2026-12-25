@@ -123,7 +123,7 @@ Do 2.3 (captions with real speech) before 3b.2.
 ## 3c. Works with other tools (Diego, 2026-12-24)
 
 Zoomies records and makes the first good version. Whoever wants more goes on in their own tools, with
-code, an AI program or an ordinary editor. It gets no comments of its own. **Changed by Diego on 2026-12-25:** "very agentic for editing but
+code, an AI program or an ordinary editor. It gets no comments of its own (**since 2026-12-25 it does**, see 3c.1f). **Changed by Diego on 2026-12-25:** "very agentic for editing but
 controllable live". So the editor has a place to ask for changes, done by the user's own Claude Code: no account, key or model of Zoomies' own.
 
 - [ ] **3c.1 An open folder.** "Hand over" writes clean video, face and sound separately, with words, clicks,
@@ -147,6 +147,10 @@ controllable live". So the editor has a place to ask for changes, done by the us
   come out right with the first cut and at most three more wishes each.
   Next, in this order: what goes wrong in the first real one; Claude hears *how* something is said, to choose between takes (loudness, speed, hesitation per
   sentence); cuts that fall between two breaths.
+- [ ] **3c.1f Rounds** (Diego, 2026-12-25: "standardize the first request and the first cut and then we can … perform comments on the edited part … then we
+  give it back and it runs another loop of improvement", hand edits count too, and "a sort of memory"). **Built in 0.19.0:** one fixed first cut and one fixed
+  next round (`ai/standard.ts`), comments on the timeline, Claude told what was changed by hand, preferences it can note itself. *Done when* one real video
+  is ready after the first cut and at most two rounds, and the second video needs fewer comments than the first.
 - [ ] **3c.1c May an AI program record? Diego decides.** "Record a demo of this app" would film the screen because a program
   asked, so it needs at least a question on the screen every time.
 - [ ] **3c.2 For ordinary editors:** the cuts as a timeline DaVinci Resolve or Premiere can open (with 2.5).

@@ -1,3 +1,4 @@
+import type { Preference } from './ai/preferences'
 import type { CaptureSettings, CaptureSource } from './capture/capture'
 import type { AdoptedOverlay } from './ai/apply'
 import type { CutRange } from './audio/silence'
@@ -67,6 +68,8 @@ export interface RecordingLoad {
   cuts: CutRange[]
   /** size of the speech model that captions would download first; 0 = nothing to download */
   captionsDownloadBytes: number
+  /** an AI program has edited it before */
+  aiWasHere: boolean
 }
 
 export interface CaptionProgress {
@@ -74,8 +77,6 @@ export interface CaptionProgress {
   fraction: number
 }
 
-/** letters */
-export const MOST_ALWAYS = 2000
 export const COUNTDOWNS = [0, 3, 5] as const
 
 /** Choices that stay from one start of the app to the next. */
@@ -88,8 +89,8 @@ export interface AppSettings {
   /** how the camera moves in new recordings */
   motion: MotionSettings
   styles: SavedStyle[]
-  /** what AI programs are to keep to in every video, in the user's words */
-  always: string
+  /** what the user likes in every video; AI programs keep to it, and may note more of it */
+  preferences: Preference[]
   /** what is spoken in recordings, such as 'en'; null = find out from the sound */
   language: string | null
   /** Claude makes a first cut of every new recording */
@@ -279,6 +280,8 @@ export interface ZoomiesApi {
   onAgentNote(cb: (n: { message: string; file?: string }) => void): void
   /** put a guide into the recording's folder, and a request for an AI program into the clipboard */
   askAi(dir: string): Promise<void>
+  /** an AI program changed what the user likes */
+  onSettings(cb: (s: AppSettings) => void): void
   /** Claude Code is on this computer, so wishes can be typed into the editor */
   hasAssistant(): Promise<boolean>
   /** carry out a wish with the user's own Claude Code; resolves with its answer */

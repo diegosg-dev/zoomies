@@ -275,6 +275,10 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .tl-cut:hover { background-color: rgb(40 36 32 / 0.8); }
 .tl-cut[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--text); }
 .tl-mark { position: absolute; top: 0; bottom: 0; background: rgb(244 239 231 / 0.2); box-shadow: inset 0 0 0 1.5px var(--text); pointer-events: none; }
+.tl-comment { position: absolute; top: 2px; z-index: 2; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; color: var(--accent-ink); background: var(--accent); border: 0; border-radius: 6px 6px 6px 1px; cursor: pointer; }
+.tl-comment::after { content: ''; position: absolute; left: 0; top: 21px; width: var(--long); height: 3px; background: inherit; border-radius: 2px; }
+.tl-comment[data-done='true'] { color: var(--bg); background: var(--text-3); }
+.tl-comment:is(:hover, :focus-visible) { background: var(--text); color: var(--bg); }
 .tl-mistake { position: absolute; top: 4px; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; color: var(--bg); background: var(--text-2); border: 0; border-radius: 50%; transform: translateX(-50%); cursor: pointer; }
 .tl-mistake[data-open='true'] { background: var(--danger); }
 .tl-mistake:is(:hover, :focus-visible) { background: var(--accent); }
@@ -331,7 +335,7 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .corners :is(.bl, .br) { align-items: flex-end; }
 .working { display: grid; gap: 12px; }
 .talk { display: grid; gap: 18px; margin: 0; padding: 0; list-style: none; user-select: text; }
-.asked { display: grid; gap: 8px; justify-items: start; }
+.asked { scroll-margin-top: 16px; display: grid; gap: 8px; justify-items: start; }
 .asked .wish { max-width: 100%; padding: 8px 12px; overflow-wrap: anywhere; white-space: pre-wrap; background: var(--control); border-radius: 12px; }
 .asked .answer { overflow-wrap: anywhere; white-space: pre-wrap; }
 .asked[data-state='failed'] .answer { color: var(--danger); }
@@ -351,6 +355,19 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .ready button:hover:not(:disabled) { background: var(--control); }
 .ready b { font-weight: 600; }
 .ready small { font-size: 12.5px; color: var(--text-3); }
+.notes { display: grid; gap: 2px; margin: 0 -8px; padding: 0; list-style: none; }
+.note { display: flex; align-items: start; gap: 2px; padding: 2px 0; border-radius: 9px; }
+.note > div { flex: 1; min-width: 0; }
+.note > .tabular { flex: none; width: 44px; height: 34px; padding: 0; font-size: 12.5px; color: var(--accent); background: none; border: 0; }
+.note > .tabular:hover { color: var(--text); }
+.note .fine { padding: 0 8px 6px; overflow-wrap: anywhere; user-select: text; }
+.note[data-done='true'] > .tabular, .note[data-done='true'] .line { color: var(--text-3); }
+.panel .line { display: block; field-sizing: content; min-height: 34px; padding: 7px 8px; background: none; border-color: transparent; border-radius: 9px; }
+.panel .line:hover { background: var(--control); }
+.panel .line:focus { background: var(--control); border-color: var(--line-strong); }
+.like-new { width: 100%; height: 38px; padding: 0 12px; background: var(--control); border: 1px solid var(--line-strong); border-radius: 11px; }
+.comment-new { display: grid; gap: 8px; }
+.row-end { display: flex; justify-content: flex-end; gap: 8px; }
 .caption-list { display: grid; margin: 0 -8px; }
 .caption-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); align-items: center; border-radius: 9px; content-visibility: auto; contain-intrinsic-height: 34px; }
 .caption-row[data-active='true'] { background: var(--accent-soft); }

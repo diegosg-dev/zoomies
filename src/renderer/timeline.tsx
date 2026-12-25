@@ -256,6 +256,23 @@ const ChapterFlags = ({ session, scale }: { session: EditorSession; scale: Scale
   </>
 )
 
+/** What the user wants changed, each at its place. */
+const CommentPins = ({ session, scale }: { session: EditorSession; scale: Scale }) => (
+  <>
+    {(session.project.value.comments ?? []).map((c) => (
+      <button
+        type="button" key={c.id} class="tl-comment" data-done={!!c.answer} style={{ left: `${scale.x(c.start)}px`, '--long': `${c.end ? scale.x(c.end) - scale.x(c.start) : 0}px` }}
+        title={c.answer ? `${c.text}\n${c.answer}` : c.text} aria-label={`Comment at ${clock(c.start)}: ${c.text}`}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => {
+          session.panel.value = 'ask'
+          session.player.value?.seekMoment(c.start)
+        }}
+      ><Icon name={c.answer ? 'check' : 'comment'} size={11} /></button>
+    ))}
+  </>
+)
+
 /** Where the mistake key was pressed while recording. */
 const Mistakes = ({ session, scale }: { session: EditorSession; scale: Scale }) => (
   <>
@@ -445,6 +462,7 @@ export function Timeline({ session }: { session: EditorSession }) {
           <div class="tl-scrub" onPointerDown={scrub}>
             <Ruler scale={scale} duration={duration} from={(scrollLeft - 100) / px} to={(scrollLeft + width) / px} />
             <ChapterFlags session={session} scale={scale} />
+            <CommentPins session={session} scale={scale} />
           </div>
           <ZoomLane session={session} scale={scale} timeAt={timeAt} />
           {session.views.value && <ViewLane session={session} scale={scale} />}
