@@ -10,6 +10,8 @@ export interface SpeechModel {
   url: string
   sha256: string
   bytes: number
+  /** what the speech program calls this size of model */
+  size: string
 }
 
 /**
@@ -21,7 +23,8 @@ export const SPEECH_MODEL: SpeechModel = {
   file: 'ggml-small-q5_1.bin',
   url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin',
   sha256: 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb',
-  bytes: 190085487
+  bytes: 190085487,
+  size: 'small'
 }
 
 /**

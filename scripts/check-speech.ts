@@ -20,7 +20,7 @@ const [cliPath, modelPath, speech] = [need('WHISPER'), need('MODEL'), need('SPEE
 const count = Number(process.env.COUNT ?? 10)
 const ffmpeg = resolveFfmpegPath()
 const work = mkdtempSync(join(tmpdir(), 'zoomies-speech-'))
-const ear = createWhisperCppTranscriber({ ffmpeg, cliPath, modelPath })
+const ear = createWhisperCppTranscriber({ ffmpeg, cliPath, modelPath, size: 'small' })
 
 const plain = (t: string): string[] => t.toLowerCase().replace(/[^\p{L}\p{N}' ]/gu, ' ').split(/\s+/).filter(Boolean)
 const read = (path: string): Int16Array => {

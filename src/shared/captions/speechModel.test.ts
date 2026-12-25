@@ -17,7 +17,7 @@ beforeAll(async () => {
   server = createServer((req, res) => (req.url === '/m' ? res.end(body) : res.writeHead(404).end()))
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  model = { file: 'm.bin', url: `${base}/m`, sha256: createHash('sha256').update(body).digest('hex'), bytes: body.length }
+  model = { file: 'm.bin', url: `${base}/m`, sha256: createHash('sha256').update(body).digest('hex'), bytes: body.length, size: 'small' }
 })
 afterAll(async () => {
   server.close()

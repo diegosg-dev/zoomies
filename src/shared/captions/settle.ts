@@ -79,3 +79,29 @@ export function settleWords(words: CaptionWord[], pauses: TimeRange[]): CaptionW
     return words.slice(p.first, p.end).map((w) => ({ ...w, startSec: at(w.startSec), endSec: Math.max(at(w.endSec), at(w.startSec) + 0.01) }))
   })
 }
+
+/**
+ * For exact times: they need no matching, but no word reaches into a pause, where it can be heard that nobody
+ * speaks. One that lies in it is the first after it: the program listens for a word before it comes.
+ */
+export function clearOfPauses(words: CaptionWord[], pauses: TimeRange[]): CaptionWord[] {
+  const sorted = [...pauses].sort((a, b) => a.start - b.start)
+  let from = 0
+  /** a word that was moved pushes the next ones along */
+  let free = 0
+  return words.map((w) => {
+    let { startSec, endSec } = w
+    const sec = endSec - startSec
+    while (from < sorted.length && sorted[from]!.end <= startSec) from++
+    for (let i = from; i < sorted.length && sorted[i]!.start < endSec; i++) {
+      const p = sorted[i]!
+      if (p.start <= startSec) {
+        startSec = p.end
+        if (endSec <= p.end) endSec = p.end + sec
+      } else if (p.end >= endSec) endSec = p.start
+    }
+    if (startSec < free) [startSec, endSec] = [free, Math.max(endSec, free + Math.min(sec, 0.1))]
+    if (startSec > w.startSec) free = endSec
+    return { ...w, startSec, endSec: Math.max(endSec, startSec + 0.01) }
+  })
+}

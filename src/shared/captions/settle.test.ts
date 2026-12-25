@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CaptionWord } from '../recording/types'
-import { settleWords } from './settle'
+import { clearOfPauses, settleWords } from './settle'
 import { longPauses } from './speechOnly'
 
 const word = (text: string, startSec: number, endSec: number): CaptionWord => ({ text, startSec, endSec })
@@ -37,5 +37,19 @@ describe('longPauses', () => {
   it('takes out silence at both ends and all but a second of the others', () => {
     const cuts = longPauses([{ start: 0, end: 30 }, { start: 40, end: 40.9 }, { start: 50, end: 55 }, { start: 58, end: 60 }], 60)
     expect(cuts).toEqual([{ start: 0, end: 29.5 }, { start: 50.5, end: 54.5 }, { start: 58.5, end: 60 }])
+  })
+})
+
+describe('clearOfPauses', () => {
+  const w = (text: string, startSec: number, endSec: number) => ({ text, startSec, endSec })
+  const times = (words: Array<{ startSec: number; endSec: number }>): number[][] => words.map((x) => [x.startSec, x.endSec].map((t) => Math.round(t * 100) / 100))
+  it('takes words out of a pause, and leaves the others where they are', () => {
+    expect(times(clearOfPauses([w('done', 0.5, 1.2), w('there', 2.8, 3.3), w('was', 3.3, 3.5)], [{ start: 1, end: 3 }]))).toEqual([[0.5, 1], [3, 3.3], [3.3, 3.5]])
+  })
+  it('puts a word that lies in the pause right after it, and pushes the next one along', () => {
+    expect(times(clearOfPauses([w('before', 0.2, 0.9), w('there', 2, 2.3), w('had', 2.9, 3.1), w('been', 3.6, 3.8)], [{ start: 1, end: 3 }]))).toEqual([[0.2, 0.9], [3, 3.3], [3.3, 3.4], [3.6, 3.8]])
+  })
+  it('does not take a word apart that a short pause is in', () => {
+    expect(times(clearOfPauses([w('backpack', 1, 2)], [{ start: 1.4, end: 1.6 }]))).toEqual([[1, 2]])
   })
 })

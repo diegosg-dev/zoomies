@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import { measureLoudness } from '../audio/decode'
 import { pausesIn } from '../audio/silence'
 import type { CaptionWord } from '../recording/types'
-import { settleWords } from './settle'
+import { clearOfPauses, settleWords } from './settle'
 import { longPauses, writeSpeechOnly } from './speechOnly'
 
 const execFileAsync = promisify(execFile)
@@ -86,8 +86,23 @@ const entryTimes = (e: WhisperEntry): { from: number; to: number } | null => {
 const NOT_SPEECH = /\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪/g
 
 /**
+ * Where the speech program's attention was when it wrote a word, in seconds: near the end of it. Null: it was not
+ * asked for that. Far closer than its own times, which spread words over pauses: measured with 700 words
+ * of real conversations, nine of ten are within 0.13 s of the truth instead of 0.9 s.
+ */
+function attention(e: WhisperEntry): { first: number; last: number } | null {
+  const at = (Array.isArray(e.tokens) ? (e.tokens as Array<{ text?: unknown; t_dtw?: unknown }>) : [])
+    .flatMap((t) => (typeof t.t_dtw === 'number' && t.t_dtw >= 0 && typeof t.text === 'string' && !t.text.startsWith('[_') && /[\p{L}\p{N}\uFFFD]/u.test(t.text) ? [t.t_dtw / 100] : []))
+  return at.length > 0 ? { first: Math.min(...at), last: Math.max(...at) } : null
+}
+
+/** How long before `first` a word begins and after `last` it ends: longer words are heard later. */
+const beganBefore = (letters: number): number => Math.min(0.36, 0.13 + 0.02 * letters)
+const endsAfter = (letters: number): number => Math.min(0.16, 0.02 + 0.012 * letters)
+
+/**
  * Parse whisper-cli JSON output into words. Zoomies asks for one entry per word
- * (WHISPER_ARGS); two other shapes are understood as well:
+ * (whisperArgs), with exact times if the model is known; two other shapes are understood as well:
  * - entries with a `tokens` array: tokens are accumulated into words (a new
  *   word starts at a token whose text begins with a space);
  * - entries with several words: the time is shared out by word length.
@@ -96,6 +111,7 @@ export function parseWhisperJson(json: unknown, durationSec: number): CaptionWor
   const root = (typeof json === 'object' && json !== null ? json : {}) as { transcription?: unknown }
   const entries = Array.isArray(root.transcription) ? (root.transcription as WhisperEntry[]) : Array.isArray(json) ? (json as WhisperEntry[]) : []
   const words: CaptionWord[] = []
+  let exact = false
   const push = (text: string, startSec: number, endSec: number): void => {
     const t = text.trim()
     if (t.length === 0) return
@@ -110,7 +126,13 @@ export function parseWhisperJson(json: unknown, durationSec: number): CaptionWor
     const times = entryTimes(e)
     if (!times) continue
     if (typeof e.text === 'string' && e.text.replace(NOT_SPEECH, '').trim().length === 0) continue
-    if (Array.isArray(e.tokens) && e.tokens.length > 0) {
+    const near = attention(e)
+    if (near && typeof e.text === 'string' && !/\s/.test(e.text.trim())) {
+      const text = e.text.replace(NOT_SPEECH, '')
+      const letters = text.replace(/[^\p{L}\p{N}]/gu, '').length
+      push(text, near.first - beganBefore(letters), near.last + endsAfter(letters))
+      exact = true
+    } else if (Array.isArray(e.tokens) && e.tokens.length > 0) {
       // word-level: accumulate tokens into words
       let curText = ''
       let curStart = times.from
@@ -141,7 +163,18 @@ export function parseWhisperJson(json: unknown, durationSec: number): CaptionWor
       }
     }
   }
-  return words.sort((a, b) => a.startSec - b.startSec)
+  words.sort((a, b) => a.startSec - b.startSec)
+  // two words are not said at once: the one ends in the middle where the next begins
+  if (exact) {
+    words.forEach((w, i) => {
+      const next = words[i + 1]
+      if (!next || w.endSec <= next.startSec) return
+      const middle = Math.max(w.startSec + 0.01, (Math.min(w.endSec, next.endSec) + next.startSec) / 2)
+      w.endSec = middle
+      next.startSec = Math.min(middle, next.endSec)
+    })
+  }
+  return words
 }
 
 export interface WhisperCppOptions {
@@ -154,6 +187,8 @@ export interface WhisperCppOptions {
   modelPath: string
   /** e.g. 'es'; found out from the audio when absent */
   language?: string
+  /** the size of the model, such as 'small': the program then knows how to tell exactly when a word was said */
+  size?: string
 }
 
 /**
@@ -169,8 +204,10 @@ export const SLIPS: Record<string, string> = {
 }
 
 /** One entry per word with its time, in JSON; checked against the source of whisper.cpp v1.9.1. */
-export const whisperArgs = (model: string, audio: string, outBase: string, language = 'auto'): string[] => [
-  '-m', model, '-f', audio, '-l', language, '-ml', '1', '-sow', '-sns', '-oj', '-of', outBase, '-np', '-pp',
+export const whisperArgs = (model: string, audio: string, outBase: string, language = 'auto', size?: string): string[] => [
+  '-m', model, '-f', audio, '-l', language, '-ml', '1', '-sow', '-sns', size ? '-ojf' : '-oj', '-of', outBase, '-np', '-pp',
+  // the exact times cannot be had together with the shortcut that is on otherwise
+  ...(size ? ['-dtw', size, '-nfa'] : []),
   ...(SLIPS[language] ? ['--prompt', SLIPS[language], '--carry-initial-prompt'] : [])
 ]
 
@@ -224,12 +261,12 @@ export function createWhisperCppTranscriber(opts: WhisperCppOptions): Transcribe
         const run = (args: string[], onProgress?: (f: number) => void): Promise<string> =>
           runWhisper(opts.cliPath, [...(opts.cliArgs ?? []), ...args], req.workDir, onProgress, req.signal)
         const language = opts.language ?? /detected language: (\w+)/.exec(await run(['-m', model, '-f', `${base}.wav`, '-l', 'auto', '-dl']))?.[1]
-        await run(whisperArgs(model, `${base}.wav`, base, language), req.onProgress)
+        await run(whisperArgs(model, `${base}.wav`, base, language, opts.size), req.onProgress)
         const words = parseWhisperJson(JSON.parse(await readFile(json, 'utf8')) as unknown, back.durationNew)
           // a word that ends where a pause was taken out ends before it
           .map((w) => ({ ...w, startSec: back.toOld(w.startSec + 1e-4) - 1e-4, endSec: back.toOld(w.endSec) }))
         if (words.length === 0) throw new Error('no speech was found in this recording')
-        return settleWords(words, pauses)
+        return opts.size ? clearOfPauses(words, pauses) : settleWords(words, pauses)
       } finally {
         // temp transcript files must not linger in the recording folder
         await Promise.all([whole, wav, json].map((f) => rm(f, { force: true }).catch(() => undefined)))

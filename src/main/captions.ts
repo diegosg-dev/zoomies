@@ -35,7 +35,7 @@ async function pickTranscriber(
   if (!existsSync(programPath())) return createUnavailableTranscriber(WHISPER_NOT_CONFIGURED_MESSAGE)
   await downloadModel(SPEECH_MODEL, modelPath(), (fraction) => onProgress({ step: 'download', fraction }), signal)
   const language = process.env.ZOOMIES_WHISPER_LANG
-  return createWhisperCppTranscriber({ ffmpeg, cliPath: programPath(), modelPath: modelPath(), ...(language ? { language } : {}) })
+  return createWhisperCppTranscriber({ ffmpeg, cliPath: programPath(), modelPath: modelPath(), ...(process.env.ZOOMIES_WHISPER_MODEL ? {} : { size: SPEECH_MODEL.size }), ...(language ? { language } : {}) })
 }
 
 /** Turn what was said into captions. Happens on this computer; only the model may have to be fetched once. */

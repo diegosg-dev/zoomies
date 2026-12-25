@@ -10,6 +10,7 @@ import {
   createWhisperCppTranscriber,
   parseWhisperJson,
   parseWhisperTimestamp,
+  whisperArgs,
   WHISPER_NOT_CONFIGURED_MESSAGE
 } from './transcriber'
 
@@ -117,11 +118,31 @@ describe('parseWhisperJson', () => {
     expect(words[1]!.endSec).toBeGreaterThan(words[1]!.startSec)
   })
 
+  it('takes the exact times where the program gives them, and lets no two words overlap', () => {
+    const entry = (text: string, from: number, to: number, ...at: number[]) => ({
+      text, offsets: { from, to }, tokens: [{ text: '[_BEG_]', t_dtw: -1 }, ...at.map((t_dtw, i) => ({ text: i === 0 ? text : 'x', offsets: { from, to }, t_dtw })), { text: ',', t_dtw: 990 }]
+    })
+    // its own times spread the words over the pause before them
+    const words = parseWhisperJson({ transcription: [entry(' we', 0, 1500, 220), entry(' click', 1500, 2600, 250), entry(' subtitles,', 2600, 3000, 330, 360)] }, 10)
+    expect(words.map((w) => w.text)).toEqual(['we', 'click', 'subtitles,'])
+    expect(words[0]!.startSec).toBeCloseTo(2.03, 2)
+    expect(words[2]!.startSec).toBeCloseTo(2.99, 1)
+    expect(words[2]!.endSec).toBeGreaterThan(3.6)
+    words.slice(1).forEach((w, i) => expect(w.startSec).toBeGreaterThanOrEqual(words[i]!.endSec - 1e-9))
+  })
+
   it('returns [] for garbage input', () => {
     expect(parseWhisperJson(null, 10)).toEqual([])
     expect(parseWhisperJson({}, 10)).toEqual([])
     expect(parseWhisperJson({ transcription: 'nope' }, 10)).toEqual([])
   })
+})
+
+it('asks for exact times only when it knows the size of the model', () => {
+  expect(whisperArgs('m', 'a', 'o', 'pl').join(' ')).not.toContain('-dtw')
+  const exact = whisperArgs('m', 'a', 'o', 'pl', 'small').join(' ')
+  // the program ignores -dtw without -nfa, and -oj leaves the times out
+  for (const part of ['-dtw small', '-nfa', '-ojf']) expect(exact).toContain(part)
 })
 
 describe('createUnavailableTranscriber', () => {
