@@ -1107,3 +1107,10 @@ where windows are. `check:agent`, `check:load`, `check:speed`, `check:stream` an
   until it has run on Windows.
 - Checked: 19/19 tests, types, build; every demo used in Chromium, no errors; no sideways scrolling at 340, 390, 820 and 1024 pixels.
   Not checked: Firefox, Safari, a real phone, and whether the testers find it clear now.
+
+## The website is live — 2026-12-25 (Diego: "push the website and put it live on my vps")
+
+- `website` pushed at 9a9ec20 and the existing VPSAgent app `zoomies` rebuilt from it: https://zoomies.vps.sgdev.es. Settings unchanged.
+  A push does not update the site: its webhook is off, so it needs a rebuild each time.
+- The shop is still closed ("Not on sale just yet"). The "Before it goes public" list in `site/README.md` is still open.
+- Checked on the live address in Chromium at 1280 and 390 pixels: every section is there, no errors, no sideways scrolling.
