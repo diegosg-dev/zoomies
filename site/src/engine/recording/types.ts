@@ -1,0 +1,210 @@
+export interface ScreenSize {
+  width: number
+  height: number
+}
+
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface RecordingManifest {
+  version: 1
+  app: 'punchin'
+  createdAt: string
+  durationSec: number
+  /** 'recording' = capture in progress or crashed (recoverable); 'complete' = finished cleanly */
+  status?: 'recording' | 'complete'
+  screen: ScreenSize & { scaleFactor: number }
+  files: {
+    video: string
+    micAudio: string | null
+    systemAudio: string | null
+    webcam: string | null
+    events: string
+    /**
+     * Scripted speech for GENERATED test recordings only (never written by a
+     * real capture). Lets the fake transcriber produce deterministic words.
+     */
+    speechScript?: string
+  }
+  /** frames per second the screen was captured at */
+  fps?: number
+  /** seconds between the first screen frame and the first webcam frame (webcam later = positive) */
+  webcamOffsetSec?: number
+  /** the capture could not leave the mouse pointer out, so none is drawn on top */
+  cursorInVideo?: boolean
+}
+
+export type MouseButton = 'left' | 'right' | 'middle'
+
+/**
+ * One timestamped input event, on the same clock as the video (seconds since
+ * record start). Privacy rule: which keys were typed is NEVER recorded.
+ * A `typing` event records only that typing happened, and when.
+ */
+export type RecordedEvent =
+  | { t: number; type: 'move'; x: number; y: number }
+  | { t: number; type: 'down'; x: number; y: number; button: MouseButton }
+  | { t: number; type: 'up'; x: number; y: number; button: MouseButton }
+  | { t: number; type: 'click'; x: number; y: number; button: MouseButton }
+  | { t: number; type: 'scroll'; x: number; y: number; dx: number; dy: number }
+  | { t: number; type: 'typing' }
+  | { t: number; type: 'window'; id: string; title: string; bounds: Rect }
+
+export interface EventsFile {
+  version: 1
+  clock: 'seconds-since-record-start'
+  events: RecordedEvent[]
+}
+
+export interface ZoomEdit {
+  id: string
+  startSec: number
+  endSec: number
+  center: { x: number; y: number }
+  scale: number
+  disabled?: boolean
+  /** made by the user, not found by the planner */
+  added?: boolean
+  /** startSec/endSec were changed by hand; otherwise the planner's times count */
+  moved?: boolean
+  /** the camera stays on `center` instead of following the pointer */
+  still?: boolean
+  /** the camera cuts there and back instead of moving */
+  instant?: boolean
+  /** a magnifying glass over the spot; the camera itself does not move */
+  glass?: boolean
+}
+
+export const ZOOM_SPEEDS = ['calm', 'normal', 'quick', 'instant'] as const
+export type ZoomSpeed = (typeof ZOOM_SPEEDS)[number]
+
+/** How the camera moves. Everything absent means the normal value. */
+export interface MotionSettings {
+  speed?: ZoomSpeed
+  /** motion blur, 0 = none, 1 = normal */
+  blur?: number
+  /** automatic zooms: seconds the camera is there before the click (normally 0) */
+  leadSec?: number
+  /** automatic zooms: seconds it stays after the last click (normally NORMAL_STAY_SEC) */
+  staySec?: number
+}
+export const NORMAL_STAY_SEC = 2.5
+
+export interface BackgroundStyle {
+  color: string
+  paddingPx: number
+  cornerRadiusPx: number
+  /**
+   * 'gradient' and 'solid' are made from the color, 'wallpaper' is one of the
+   * built-in ones, 'image' a picture of the user's, 'blur' = darkened blurred
+   * copy of the frame
+   */
+  backdrop?: Backdrop
+  /** id of the built-in wallpaper */
+  wallpaper?: string
+  /** file name inside the recording folder */
+  image?: string
+}
+
+export const BACKDROPS = ['wallpaper', 'gradient', 'solid', 'blur', 'image'] as const
+export type Backdrop = (typeof BACKDROPS)[number]
+
+export const ASPECTS = ['16:9', '9:16', '1:1', '4:5'] as const
+/** '16:9' stands for the shape of the recorded screen, whatever it is exactly */
+export type VideoAspect = (typeof ASPECTS)[number]
+
+export const CORNERS = ['tl', 'tr', 'bl', 'br'] as const
+export type Corner = (typeof CORNERS)[number]
+
+export interface TimeRange {
+  start: number
+  end: number
+}
+
+export interface WebcamStyle {
+  enabled: boolean
+  /** 1 = normal */
+  size?: number
+  /** where it rests while the camera is not zoomed in (default 'br') */
+  corner?: Corner
+  shape?: 'rounded' | 'circle'
+  mirror?: boolean
+}
+export const DEFAULT_BACKGROUND_COLOR = '#5b5fd9'
+export const DEFAULT_WALLPAPER = 'ember'
+
+/** One transcribed word on the recording's original timeline. */
+export interface CaptionWord {
+  text: string
+  startSec: number
+  endSec: number
+}
+
+/**
+ * One caption shown at the bottom of the video. `text` is what is drawn and
+ * exported to SRT. `words` carries per-word timings for karaoke-style
+ * highlighting; it is null after the text was edited by hand (timings would
+ * be fabricated), and the whole segment then renders without highlighting.
+ */
+export interface CaptionSegment {
+  id: string
+  startSec: number
+  endSec: number
+  text: string
+  words: CaptionWord[] | null
+}
+
+export interface CaptionsSettings {
+  enabled: boolean
+  segments: CaptionSegment[]
+  /** 1 = normal */
+  size?: number
+}
+
+/**
+ * All user edits live here. The raw recording is never altered; an empty
+ * `zooms` list means "fully automatic" and every edit can be undone.
+ */
+export interface ProjectFile {
+  version: 1
+  zooms: ZoomEdit[]
+  background: BackgroundStyle
+  /** false: only zooms made by hand (default true) */
+  autoZoom?: boolean
+  /** automatic silence cutting at export (default true) */
+  cutSilences?: boolean
+  /**
+   * Global multiplier on the automatic zoom level (default 1). Applies only
+   * to zooms without an explicit per-zoom scale override.
+   */
+  zoomStrength?: number
+  motion?: MotionSettings
+  /** burned-in captions + SRT export; absent means no captions */
+  captions?: CaptionsSettings
+  /** shape of the exported video (default '16:9', the whole screen) */
+  aspect?: VideoAspect
+  /** webcam bubble overlay (default enabled when a webcam track exists) */
+  webcamBubble?: WebcamStyle
+  /** name given by the user */
+  title?: string
+  /** the part of the recording that is used, in original time */
+  trim?: TimeRange
+  /** ranges removed by hand, in original time */
+  cuts?: TimeRange[]
+  /** automatic cuts overlapping these ranges are not made */
+  keep?: TimeRange[]
+  cursor?: { size?: number; hidden?: boolean; clicks?: boolean }
+  /** loudness, 1 = as recorded */
+  audio?: { mic?: number; system?: number }
+}
+
+export const defaultProjectFile = (): ProjectFile => ({
+  version: 1,
+  zooms: [],
+  background: { color: DEFAULT_BACKGROUND_COLOR, paddingPx: 48, cornerRadiusPx: 20, backdrop: 'wallpaper', wallpaper: DEFAULT_WALLPAPER },
+  cutSilences: true
+})

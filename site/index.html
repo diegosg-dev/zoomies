@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zoomies: the Windows screen recorder that zooms for you</title>
+<meta name="description" content="Press record, use your PC, press stop. Zoomies zooms in where you clicked, cuts the silences and hands you a finished video. Everything stays on your computer.">
+<meta name="theme-color" content="#ff5b2e">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Zoomies: the Windows screen recorder that zooms for you">
+<meta property="og:description" content="Press record, use your PC, press stop. The video is finished.">
+<meta property="og:image" content="./share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="preload" href="./src/fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+<script type="module" src="./src/main.ts"></script>
+</head>
+<body>
+<a class="skip" href="#try">Skip to the demo</a>
+<header class="menu">
+  <canvas id="reader" aria-hidden="true"></canvas>
+  <nav aria-label="Main">
+    <a class="logo" href="#top" aria-label="Zoomies, to the top" data-wordmark>Zoomies</a>
+    <a href="#try">Try it</a>
+    <a class="wide" href="#work">What it does</a>
+    <a class="wide" href="#questions">Questions</a>
+    <a class="button small" href="#price" data-buy>Price</a>
+  </nav>
+</header>
+
+<main>
+<section id="top" class="dive" aria-label="How Zoomies works">
+  <div class="stage">
+    <canvas aria-hidden="true"></canvas>
+    <div class="hero" data-stop="0">
+      <h1>The Windows screen recorder that zooms in for you.</h1>
+      <div>
+        <p>Press record, use your PC, press stop. Zoomies goes in where you clicked, cuts the silences and hands you a finished video.</p>
+        <p class="actions"><a class="button" href="#try">Record something now</a> <a class="button plain" href="#price" data-buy>When can I buy it?</a></p>
+      </div>
+    </div>
+    <div class="words" data-stop="1">
+      <h2>Press record. Then just use your PC.</h2>
+      <p>Pick a screen or a single window. Add your microphone, the computer’s sound and your camera if you want them. Then get on with it.</p>
+    </div>
+    <div class="words" data-stop="2">
+      <h2>You click. It’s already there.</h2>
+      <p>The camera sets off before the click and arrives with it. It holds still while you work, moves when you move on, and leaves when you’re done.</p>
+    </div>
+    <div class="words light" data-stop="3">
+      <h2>Your long pauses never happened.</h2>
+      <p>Silences come out by themselves, with a little air left around every word. Picture and sound stay together.</p>
+    </div>
+    <div class="words" data-stop="4">
+      <h2>Press stop. That’s the video.</h2>
+      <p>Background, big smooth pointer, captions, you in the corner. Wide for YouTube, upright for Shorts, out as an MP4.</p>
+    </div>
+  </div>
+</section>
+
+<section id="try" class="band try">
+  <div class="intro">
+    <h2>Go on, make a mess.</h2>
+    <p>Press record and click around this pretend PC for up to ten seconds. Then watch what Zoomies makes of it. This is the app’s own camera, running in your browser. Nothing is uploaded.</p>
+  </div>
+  <div class="player">
+    <canvas id="pc" role="img" aria-label="A pretend PC with a button that throws a ball for a sausage dog, a settings window and a paint window. The replay zooms in on every click."></canvas>
+    <canvas id="curve" aria-hidden="true"></canvas>
+    <div class="controls">
+      <button id="record" class="button" type="button">Record</button>
+      <button id="replay" class="button plain" type="button">Play again</button>
+      <button id="example" class="button plain" type="button" hidden>Show the example</button>
+      <fieldset>
+        <legend>Camera</legend>
+        <label><input type="radio" name="speed" value="calm"><span>Calm</span></label>
+        <label><input type="radio" name="speed" value="normal" checked><span>Normal</span></label>
+        <label><input type="radio" name="speed" value="quick"><span>Quick</span></label>
+        <label><input type="radio" name="speed" value="instant"><span>Instant</span></label>
+      </fieldset>
+      <label class="insane"><input id="insane" type="checkbox"><span>Insane zoomies</span></label>
+      <p id="demo-status" role="status"></p>
+    </div>
+  </div>
+</section>
+
+<section id="work" class="band work">
+  <h2>We split the work fairly.</h2>
+  <div class="split">
+    <div class="you">
+      <h3>You</h3>
+      <ul><li>Press record</li><li>Press stop</li></ul>
+      <canvas id="sleeper" aria-hidden="true"></canvas>
+    </div>
+    <div class="it">
+      <h3>Zoomies</h3>
+      <ul>
+        <li><b>Zooms in</b> on every click, right on time</li>
+        <li><b>Keeps calm</b> when clicks come close together, instead of bouncing in and out</li>
+        <li><b>Follows</b> your pointer when it leaves the picture</li>
+        <li><b>Smooths</b> your pointer and makes it big enough to see</li>
+        <li><b>Blurs</b> fast moves like a real camera, and keeps text sharp when it’s close</li>
+        <li><b>Cuts</b> the long silences</li>
+        <li><b>Writes captions</b> that light up word by word</li>
+        <li><b>Moves your face</b> out of the way when it zooms</li>
+        <li><b>Frames it</b> with a background, rounded corners and a shadow</li>
+        <li><b>Turns it upright</b> for Shorts, from the same recording</li>
+      </ul>
+    </div>
+  </div>
+  <p class="aside">Want a say in it? Every zoom and every cut sits on a timeline, ready to move or delete. Or hold Ctrl and Alt while you record and steer the zoom with the mouse wheel.</p>
+</section>
+
+<section class="band private">
+  <h2>Your screen is nobody’s business.</h2>
+  <ul>
+    <li><b>No account</b>Install it and record. There is nothing to sign up for.</li>
+    <li><b>No cloud</b>Recordings, captions and exports are all made on your PC, and stay there.</li>
+    <li><b>No tracking</b>Not in the app, and not on this page either.</li>
+    <li><b>No keylogging</b>It may note that you typed, so the camera waits. It never records what you typed.</li>
+  </ul>
+</section>
+
+<section id="price" class="band price">
+  <div>
+    <h2 id="price-title">Not on sale just yet.</h2>
+    <p id="price-text">Zoomies is still being tried out on real Windows PCs. The price goes on this tag the day it’s ready.</p>
+    <ul>
+      <li>Everything on this page</li>
+      <li>For Windows 11, and recent versions of Windows 10</li>
+      <li>No account, no cloud, no watermark</li>
+    </ul>
+    <p class="actions"><a class="button dark" href="#try" data-buy>Try the camera meanwhile</a></p>
+  </div>
+  <div class="tag">
+    <svg viewBox="0 0 520 470" aria-hidden="true">
+      <path d="M150-20C170 60 225 92 260 96C300 92 350 60 372-20" fill="none" stroke="#ff5b2e" stroke-width="34"/>
+      <circle cx="260" cy="112" r="27" fill="none" stroke="#1d0a03" stroke-width="11"/>
+      <path id="bone" d="M136 166c-38-34-104-10-104 44 0 26 14 44 34 54-20 10-34 28-34 54 0 54 66 78 104 44 8-8 16-10 26-10h196c10 0 18 2 26 10 38 34 104 10 104-44 0-26-14-44-34-54 20-10 34-28 34-54 0-54-66-78-104-44-8 8-16 10-26 10H162c-10 0-18-2-26-10z" fill="#1d0a03" transform="translate(8 14)"/>
+      <use href="#bone" style="fill:#fff" x="-8" y="-14"/>
+      <path d="M136 166c-38-34-104-10-104 44 0 26 14 44 34 54-20 10-34 28-34 54 0 54 66 78 104 44 8-8 16-10 26-10h196c10 0 18 2 26 10 38 34 104 10 104-44 0-26-14-44-34-54 20-10 34-28 34-54 0-54-66-78-104-44-8 8-16 10-26 10H162c-10 0-18-2-26-10z" fill="#fff"/>
+    </svg>
+    <p><strong id="tag-price">Soon</strong><span id="tag-note">good dog, wait</span></p>
+  </div>
+</section>
+
+<section id="questions" class="band questions">
+  <h2>Questions people ask</h2>
+  <div>
+    <details open><summary>Do I really not have to edit?</summary><p>That’s the idea: the video that opens after you press stop should be good enough to upload. If a zoom bothers you, click it on the timeline and change or delete it. Your original recording is never altered.</p></details>
+    <details><summary>Does it run on a Mac?</summary><p>No. Zoomies is made for Windows 11 and recent versions of Windows 10, and only for those.</p></details>
+    <details><summary>Can I decide where it zooms?</summary><p>Yes. While recording, hold Ctrl and the left Alt key, then turn the wheel to go closer or drag around the area you want. From your first zoom by hand, the automatic ones step aside.</p></details>
+    <details><summary>What comes out at the end?</summary><p>An MP4: wide, upright for Shorts, square, or 4:5. Captions can also be saved as an SRT file.</p></details>
+    <details><summary>Does it need the internet?</summary><p>Not for recording, editing or exporting. The first time you ask for captions it downloads a speech model of about 190 MB. After that, captions work offline too.</p></details>
+    <details><summary>Why is it called Zoomies?</summary><p>It’s what dog people call the sudden mad laps around the living room. This is that, but for your screen, and it stops when you do.</p></details>
+  </div>
+</section>
+</main>
+
+<footer class="band">
+  <h2>Sit. Stay. Record.</h2>
+  <p class="actions"><a class="button dark" href="#try">Record something now</a></p>
+  <canvas id="longest" aria-hidden="true"></canvas>
+  <p class="small-print"><span>Zoomies, a screen recorder for Windows.</span> <a id="support" hidden>Get help</a> <a href="#top">Back to the top</a></p>
+</footer>
+</body>
+</html>
