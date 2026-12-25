@@ -6,7 +6,9 @@ import { DelayedVideo } from './delayed'
 declare const MediaStreamTrackProcessor: new (o: { track: MediaStreamTrack; maxBufferSize?: number }) => { readable: ReadableStream<VideoFrame> }
 
 const FPS = 30
-const BITRATE = 10_000_000
+const LOW_SPEC = (navigator.hardwareConcurrency || 4) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4
+const CAM_IDEAL = LOW_SPEC ? { width: 1280, height: 720 } : { width: 1920, height: 1080 }
+const BITRATE = LOW_SPEC ? 6_000_000 : 10_000_000
 const KEY_EVERY_SEC = 2
 /** A face that stands still is worse than none. */
 const FROZEN_SEC = 1.5
@@ -20,16 +22,35 @@ export class LiveCamera {
   readonly size: ScreenSize
   private encoder: VideoEncoder | null = null
   private keyAt = -Infinity
+  private readonly reader: ReadableStreamDefaultReader<VideoFrame>
+  private closed = false
 
-  private constructor(track: MediaStreamTrack, size: ScreenSize, private readonly clock: () => number) {
+  private constructor(private readonly track: MediaStreamTrack, size: ScreenSize, private readonly clock: () => number) {
     this.size = size
-    void this.read(new MediaStreamTrackProcessor({ track, maxBufferSize: 2 }).readable.getReader())
+    this.reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 2 }).readable.getReader()
+    void this.read(this.reader)
+  }
+
+  close(): void {
+    if (this.closed) return
+    this.closed = true
+    void this.reader.cancel().catch(() => undefined)
+    this.track.stop()
+    if (this.encoder && this.encoder.state !== 'closed') {
+      try {
+        this.encoder.close()
+      } catch {
+        // already closed
+      }
+    }
+    this.encoder = null
+    this.video.close()
   }
 
   /** `clock`: seconds on the clock of the main process */
   static async open(id: string, clock: () => number): Promise<LiveCamera> {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { ...(id === 'default' ? {} : { deviceId: { exact: id } }), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: FPS } }
+      video: { ...(id === 'default' ? {} : { deviceId: { exact: id } }), width: { ideal: CAM_IDEAL.width }, height: { ideal: CAM_IDEAL.height }, frameRate: { ideal: FPS } }
     })
     const track = stream.getVideoTracks()[0]!
     const { width = 0, height = 0 } = track.getSettings()
@@ -72,7 +93,7 @@ export class LiveCamera {
     const { width, height } = this.size
     const mine = new VideoEncoder({
       output: (chunk, meta) => {
-        if (meta?.decoderConfig) this.video.configure({ ...meta.decoderConfig, optimizeForLatency: true })
+        if (meta?.decoderConfig) this.video.configure({ ...meta.decoderConfig, optimizeForLatency: true, hardwareAcceleration: 'prefer-software' })
         this.video.add({ t: chunk.timestamp / 1e6, key: chunk.type === 'key', data: chunk })
       },
       error: (e) => {

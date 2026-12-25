@@ -1,5 +1,5 @@
-/** Unpack this far ahead of showing. */
-const DECODE_AHEAD_SEC = 0.2
+/** Unpack this far ahead of showing (3-4 frames at 60 fps instead of 12, saving GPU decoder buffers). */
+const DECODE_AHEAD_SEC = 0.06
 
 export interface Packed {
   /** when it was seen, in seconds on the clock of the main process */
@@ -47,6 +47,23 @@ export class DelayedVideo {
       this.count++
     }
     return this.frame
+  }
+
+  /** Release decoder and all held GPU VideoFrames immediately. */
+  close(): void {
+    if (this.decoder && this.decoder.state !== 'closed') {
+      try {
+        this.decoder.close()
+      } catch {
+        // already closed
+      }
+    }
+    this.decoder = null
+    this.frame?.close()
+    this.frame = null
+    for (const f of this.decoded) f.close()
+    this.decoded.length = 0
+    this.waiting.length = 0
   }
 
   private open(): void {

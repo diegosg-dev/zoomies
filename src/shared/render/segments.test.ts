@@ -75,6 +75,13 @@ describe('lanesFor', () => {
     expect(lanesFor(1920, 1080, 4)).toBe(2)
     expect(lanesFor(1920, 1080, 1)).toBe(1)
   })
+
+  it('caps lanes on low-RAM machines and during software encoding', () => {
+    expect(lanesFor(1920, 1080, 8, 4)).toBe(1)
+    expect(lanesFor(1280, 720, 8, 4)).toBe(2)
+    expect(lanesFor(1920, 1080, 4, 8, true)).toBe(1)
+    expect(lanesFor(1920, 1080, 12, 16, true)).toBe(2)
+  })
 })
 
 describe('avcCodec', () => {

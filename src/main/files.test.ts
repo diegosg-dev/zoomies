@@ -3,7 +3,7 @@ import type { AppSettings } from '../shared/ipc'
 import { exportPath, safeFileName } from './exporter'
 import { mergeSettings } from './settings'
 
-const base: AppSettings = { countdown: 3, autoZoom: true, autoViews: true, motion: {}, styles: [], usualStyle: null, always: '', editNew: false, liveView: true, exportsFolder: process.cwd(), mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null }
+const base: AppSettings = { countdown: 3, autoZoom: true, autoViews: true, motion: {}, styles: [], usualStyle: null, always: '', editNew: false, liveView: true, exportsFolder: process.cwd(), mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null, updateSource: null, autoUpdate: true }
 
 describe('names of finished videos', () => {
   it('removes what Windows does not allow', () => {
@@ -29,5 +29,10 @@ describe('mergeSettings', () => {
     const quick: AppSettings = { ...base, motion: { speed: 'quick' } }
     expect(mergeSettings(quick, { motion: {} }).motion).toEqual({})
     expect(mergeSettings(quick, { countdown: 0 }).motion).toEqual({ speed: 'quick' })
+    expect(mergeSettings(base, { updateSource: 'diegosg-dev/zoomies-releases', autoUpdate: false }))
+      .toMatchObject({ updateSource: 'diegosg-dev/zoomies-releases', autoUpdate: false })
+    expect(mergeSettings({ ...base, updateSource: 'diegosg-dev/zoomies-releases' }, { updateSource: '   ' }).updateSource).toBeNull()
+    expect(mergeSettings({ ...base, updateSource: 'diegosg-dev/zoomies-releases' }, { updateSource: 'invalid' }).updateSource)
+      .toBe('diegosg-dev/zoomies-releases')
   })
 })

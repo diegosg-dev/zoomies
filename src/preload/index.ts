@@ -73,7 +73,13 @@ const api: ZoomiesApi = {
 
   getSettings: call('settings:get'),
   saveSettings: call('settings:save'),
-  pickExportsFolder: call('settings:exports-folder')
+  pickExportsFolder: call('settings:exports-folder'),
+  pickUpdateFolder: call('settings:update-folder'),
+
+  getUpdateStatus: call('update:status'),
+  checkForUpdates: call('update:check'),
+  installUpdate: call('update:install'),
+  onUpdateStatus: on('update:status')
 }
 
 contextBridge.exposeInMainWorld('zoomies', api)

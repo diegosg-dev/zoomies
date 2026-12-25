@@ -43,8 +43,8 @@ export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
     const sheet = req.columns ? new OffscreenCanvas(req.columns * (out.width + GAP) - GAP, rows * (out.height + GAP) - GAP) : null
     const onSheet = sheet?.getContext('2d', { alpha: false })
     // a little later, so that rounding cannot select the picture before
-    const screenFrames = follow(screen, req.at.map((t) => t + 0.004))
-    const webcamFrames = webcam ? follow(webcam, req.at.map((t) => Math.max(0, t + 0.004 - (manifest.webcamOffsetSec ?? 0))), true) : null
+    const screenFrames = follow(screen, req.at.map((t) => t + 0.004), false, 's')
+    const webcamFrames = webcam ? follow(webcam, req.at.map((t) => Math.max(0, t + 0.004 - (manifest.webcamOffsetSec ?? 0))), !kit.optics, 'w') : null
     const tops = onTop?.read(req.at) ?? null
     const made: Uint8Array[] = []
     try {

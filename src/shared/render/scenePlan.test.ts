@@ -32,4 +32,16 @@ describe('planScene', () => {
     expect(webcam).not.toBeNull()
     expect(captionBottom).toBeLessThan(c.y + webcam!.rect.y * c.h)
   })
+
+  it('reuses cached camera and bubble paths across pure visual style edits', () => {
+    const out = appOutputSize(screen, '16:9')
+    const a = planScene(meta, { out, webcam: picture })
+    const b = planScene(
+      { ...meta, project: { ...meta.project, background: { ...meta.project.background, cornerRadiusPx: 40, color: '#112233' } } },
+      { out, webcam: picture }
+    )
+    expect(b.path).toBe(a.path)
+    expect(b.bubble).toBe(a.bubble)
+    expect(b.glasses).toBe(a.glasses)
+  })
 })

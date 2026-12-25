@@ -16,7 +16,7 @@ let styles: Styles
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'zoomies-styles-'))
   store = join(dir, 'kept')
-  settings = { countdown: 3, autoZoom: true, autoViews: true, motion: {}, styles: [], usualStyle: null, always: '', editNew: false, liveView: true, exportsFolder: dir, mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null }
+  settings = { countdown: 3, autoZoom: true, autoViews: true, motion: {}, styles: [], usualStyle: null, always: '', editNew: false, liveView: true, exportsFolder: dir, mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null, updateSource: null, autoUpdate: true }
   // the way they come back from disk
   styles = new Styles({ get: () => settings, save: (c) => (settings = mergeSettings(settings, JSON.parse(JSON.stringify(c)))) }, store)
 })

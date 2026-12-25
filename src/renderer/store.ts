@@ -2,6 +2,7 @@ import { computed, effect, signal, untracked } from '@preact/signals'
 import { READY_WISHES } from '../shared/ai/assistant'
 import type { CaptureSource } from '../shared/capture/capture'
 import type { AppSettings, ExportOptions, ExportResult, LibraryItem, RecordingInfo, StreamStatus, ZoomiesApi } from '../shared/ipc'
+import type { UpdateStatus } from '../shared/update'
 import { initialUiState, reduceUi, type UiAction } from '../shared/recorder/uiState'
 import { EditorSession } from './editorSession'
 
@@ -132,26 +133,44 @@ const dispatch = (action: UiAction): void => {
   recorder.value = reduceUi(recorder.value, action)
 }
 
-/** `pictures`: also what each one looks like, for choosing between them; the names are there long before. */
-export async function refreshSources(pictures = false): Promise<void> {
+let devicesLoaded = false
+/** Ask Chromium for camera/mic device names only when needed (avoids spawning the 55 MB video_capture process at startup). */
+export async function refreshDevices(): Promise<void> {
+  devicesLoaded = true
   const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
   // "default" and "communications" are aliases of devices that are listed anyway
   const real = devices.filter((d) => d.deviceId && !['default', 'communications'].includes(d.deviceId))
   mics.value = real.filter((d) => d.kind === 'audioinput')
   webcams.value = real.filter((d) => d.kind === 'videoinput')
+}
+
+/** `pictures`: also what each one looks like, for choosing between them; the names are there long before. */
+export async function refreshSources(pictures = false): Promise<void> {
+  const { webcam, micId: savedMic, webcamId: savedCam } = recorder.value
+  const needDevices = devicesLoaded || webcam || savedMic !== null || savedCam !== null
+  const devicesPromise = needDevices ? refreshDevices() : Promise.resolve()
   const take = (list: CaptureSource[]): void => {
     const known = new Map(sources.value?.map((s) => [s.id, s]))
     sources.value = list.map((s) => ({ ...s, thumbnail: s.thumbnail ?? known.get(s.id)?.thumbnail, icon: s.icon ?? known.get(s.id)?.icon }))
     // one press on record should be enough, so something is always chosen
     if (source.value && source.value.id !== recorder.value.sourceId) dispatch({ type: 'selectSource', id: source.value.id })
   }
-  try {
-    take(await api.listSources(false))
-    if (pictures) take(await api.listSources(true))
-  } catch (e) {
-    sources.value ??= []
-    failed('Could not list your screens.')(e)
-  }
+  const sourcesPromise = (async () => {
+    try {
+      take(await api.listSources(false))
+      if (pictures) take(await api.listSources(true))
+    } catch (e) {
+      sources.value ??= []
+      failed('Could not list your screens.')(e)
+    }
+  })()
+  await Promise.all([devicesPromise, sourcesPromise])
+}
+
+/** Drop source-picker JPEG thumbnails once the picker closes so they do not linger in renderer RAM. */
+export function clearSourceThumbnails(): void {
+  if (!sources.value?.some((s) => s.thumbnail)) return
+  sources.value = sources.value.map(({ thumbnail: _t, ...rest }) => rest)
 }
 
 export const remember = (change: Partial<AppSettings>): void => {
@@ -229,6 +248,25 @@ function onRecorder(action: UiAction): void {
 }
 export const recordingSince = signal(0)
 
+// ---------- updates ----------
+
+export const updateStatus = signal<UpdateStatus>({ phase: 'idle', source: null })
+let announcedUpdateVersion: string | null = null
+
+export const installReadyUpdate = (): Promise<void> =>
+  api.installUpdate().catch(failed('Could not start the update.'))
+
+function onUpdateStatus(next: UpdateStatus): void {
+  updateStatus.value = next
+  if (next.phase === 'ready' && announcedUpdateVersion !== next.version) {
+    announcedUpdateVersion = next.version
+    toast('info', `Zoomies ${next.version} is ready.`, {
+      label: 'Restart to update',
+      run: () => void installReadyUpdate()
+    })
+  }
+}
+
 // ---------- export ----------
 
 export interface ExportState {
@@ -299,8 +337,12 @@ export async function boot(): Promise<void> {
   api.onCaptionProgress((p) => {
     if (editor.value?.captioning.value) editor.value.captioning.value = p
   })
+  api.onUpdateStatus(onUpdateStatus)
+  void api.getUpdateStatus().then(onUpdateStatus)
   document.addEventListener('visibilitychange', () => (windowActive.value = document.visibilityState === 'visible'))
-  navigator.mediaDevices.addEventListener('devicechange', () => void refreshSources())
+  navigator.mediaDevices.addEventListener('devicechange', () => {
+    if (devicesLoaded) void refreshDevices()
+  })
   api.onTopics((t) => (topics.value = t))
   void api.topics().then((t) => (topics.value = t), failed('Could not read your topics.'))
   try {
@@ -312,6 +354,4 @@ export async function boot(): Promise<void> {
     failed('Could not read the settings.')(e)
   }
   await Promise.all([refreshSources(), refreshLibrary()])
-  // the button shows the icon of a chosen program; that can wait until everything else is there
-  if (source.value?.kind === 'window') setTimeout(() => void refreshSources(true), 2000)
 }

@@ -36,6 +36,7 @@ const screens = new WeakMap<AnyCanvas, PictureScreen>()
 export class PictureScreen {
   private width = 0
   private height = 0
+  private program: WebGLProgram | null = null
   private planes: WebGLTexture[] = []
   private finished: WebGLUniformLocation | null = null
 
@@ -57,9 +58,27 @@ export class PictureScreen {
     return made
   }
 
+  /** Release WebGL context and textures right away when the preview canvas unmounts. */
+  static dispose(canvas: AnyCanvas): void {
+    const known = screens.get(canvas)
+    if (!known) return
+    screens.delete(canvas)
+    const { gl } = known
+    if (!gl.isContextLost()) {
+      for (const tex of known.planes) gl.deleteTexture(tex)
+      if (known.program) gl.deleteProgram(known.program)
+    }
+    known.planes = []
+    known.program = null
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    canvas.width = 0
+    canvas.height = 0
+  }
+
   private prepare(): void {
     const { gl } = this
     const program = gl.createProgram()
+    this.program = program
     for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
       const shader = gl.createShader(type)!
       gl.shaderSource(shader, source)

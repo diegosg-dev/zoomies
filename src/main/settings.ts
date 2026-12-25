@@ -2,16 +2,24 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute } from 'node:path'
 import { sanitizeMotion } from '../shared/recording/project'
 import { sanitizeStyles } from '../shared/recording/styles'
+import { normalizeUpdateSource } from '../shared/update'
 import { COUNTDOWNS, MOST_ALWAYS, type AppSettings } from '../shared/ipc'
 
 /** Accept only what has the right type; everything else keeps its value. */
 export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  const flag = (k: 'mic' | 'systemAudio' | 'webcam' | 'autoZoom' | 'autoViews' | 'liveView' | 'editNew'): boolean => (typeof r[k] === 'boolean' ? r[k] : base[k])
+  const flag = (k: 'mic' | 'systemAudio' | 'webcam' | 'autoZoom' | 'autoViews' | 'liveView' | 'editNew' | 'autoUpdate'): boolean => (typeof r[k] === 'boolean' ? r[k] : base[k])
   const id = (k: 'micId' | 'webcamId' | 'sourceId'): string | null =>
     r[k] === null || (typeof r[k] === 'string' && r[k].length < 1000) ? (r[k] as string | null) : base[k]
   const styles = r.styles === undefined ? base.styles : sanitizeStyles(r.styles)
   const usual = r.usualStyle === null || typeof r.usualStyle === 'string' ? r.usualStyle : base.usualStyle
+  const updateSource = r.updateSource === undefined
+    ? base.updateSource
+    : r.updateSource === null || (typeof r.updateSource === 'string' && r.updateSource.trim() === '')
+      ? null
+      : typeof r.updateSource === 'string' && r.updateSource.length < 1000
+        ? (normalizeUpdateSource(r.updateSource) ?? base.updateSource)
+        : base.updateSource
   return {
     always: typeof r.always === 'string' ? r.always.slice(0, MOST_ALWAYS) : base.always,
     editNew: flag('editNew'),
@@ -28,7 +36,9 @@ export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
     webcam: flag('webcam'),
     micId: id('micId'),
     webcamId: id('webcamId'),
-    sourceId: id('sourceId')
+    sourceId: id('sourceId'),
+    updateSource,
+    autoUpdate: flag('autoUpdate')
   }
 }
 

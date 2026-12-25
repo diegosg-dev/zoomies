@@ -257,31 +257,37 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
       return null // an empty track must not cost the user the whole recording
     }
   }
-  const micAudio = await audio(info.mic, RECORDING_FILES.micAudio)
-  const systemAudio = await audio(info.systemAudio, RECORDING_FILES.systemAudio)
-
-  let webcam: string | null = null
-  let webcamOffsetSec = 0
-  let webcamEndSec = Infinity
-  const camera = info.webcam ? await cameraPieces(dir, info.webcam, (f) => probeMediaInfo(ffmpeg, f).width > 0) : null
-  if (camera) {
-    partials.push(...camera.files)
-    for (const name of camera.pieces.length > 0 ? [RECORDING_FILES.webcam, 'webcam.webm'] : []) {
-      try {
-        await run(ffmpeg, [...(await cameraInput(dir, camera.pieces)), '-map', '0:v:0', '-c', 'copy', join(dir, name)])
-        const made = probeMediaInfo(ffmpeg, join(dir, name))
-        if (made.width === 0) throw new Error('empty')
-        webcam = name
-        webcamOffsetSec = (camera.pieces[0]!.startedAtMs - info.startedAtMs) / 1000
-        if (made.durationSec > 0) webcamEndSec = webcamOffsetSec + made.durationSec
-        break
-      } catch {
-        await rm(join(dir, name), { force: true }) // codec does not fit this container
+  const remuxWebcam = async (): Promise<{ webcam: string | null; webcamOffsetSec: number; webcamEndSec: number }> => {
+    let webcam: string | null = null
+    let webcamOffsetSec = 0
+    let webcamEndSec = Infinity
+    const camera = info.webcam ? await cameraPieces(dir, info.webcam, (f) => probeMediaInfo(ffmpeg, f).width > 0) : null
+    if (camera) {
+      partials.push(...camera.files)
+      for (const name of camera.pieces.length > 0 ? [RECORDING_FILES.webcam, 'webcam.webm'] : []) {
+        try {
+          await run(ffmpeg, [...(await cameraInput(dir, camera.pieces)), '-map', '0:v:0', '-c', 'copy', join(dir, name)])
+          const made = probeMediaInfo(ffmpeg, join(dir, name))
+          if (made.width === 0) throw new Error('empty')
+          webcam = name
+          webcamOffsetSec = (camera.pieces[0]!.startedAtMs - info.startedAtMs) / 1000
+          if (made.durationSec > 0) webcamEndSec = webcamOffsetSec + made.durationSec
+          break
+        } catch {
+          await rm(join(dir, name), { force: true }) // codec does not fit this container
+        }
       }
     }
+    return { webcam, webcamOffsetSec, webcamEndSec }
   }
 
-  const log = await readFile(join(dir, CAPTURE_FILES.events), 'utf8').catch(() => '')
+  const [micAudio, systemAudio, camResult, log] = await Promise.all([
+    audio(info.mic, RECORDING_FILES.micAudio),
+    audio(info.systemAudio, RECORDING_FILES.systemAudio),
+    remuxWebcam(),
+    readFile(join(dir, CAPTURE_FILES.events), 'utf8').catch(() => '')
+  ])
+  const { webcam, webcamOffsetSec, webcamEndSec } = camResult
   const events = eventsOnVideoClock(parseCapturedEvents(log), info.startedAtMs, durationSec)
   const busy = busyFrom(changes, probe.width * probe.height).filter((r) => r.start < durationSec)
   const screen = { width: probe.width, height: probe.height }

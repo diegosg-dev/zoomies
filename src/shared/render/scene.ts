@@ -4,7 +4,7 @@ import { GLASS_SIZE, type GlassState } from '../planner/magnifier'
 import type { CursorState } from './cursor'
 import type { Layout } from './layout'
 import { inside } from './overlays'
-import { sweep, type Optics, type Shot, type Texture } from './optics'
+import { sweep, type ComposeClick, type ComposeInput, type Optics, type Shot, type Texture } from './optics'
 import { drawWallpaper, wallpaperOf } from './wallpapers'
 import { gradientOf, type RenderStyle, type Rgb } from './style'
 
@@ -36,6 +36,21 @@ export interface Layer {
 
 /** One for the screen or the camera alone, one for both next to each other, and the bare background for the way between. */
 const BACK_LAYERS = 3
+const KEPT_LAYERS = 24
+const SCRATCH_LAYERS = 8
+
+/** Release a canvas's backing pixels right away instead of waiting for garbage collection. */
+function releaseLayer(layer: Layer | undefined): void {
+  const img = layer?.image as { width?: number; height?: number } | undefined
+  if (img && typeof img.width === 'number' && typeof img.height === 'number') {
+    try {
+      img.width = 0
+      img.height = 0
+    } catch {
+      // read-only image source
+    }
+  }
+}
 
 /** Creates helper canvases and keeps the parts of the picture that never change between frames. */
 export class SceneKit {
@@ -45,9 +60,19 @@ export class SceneKit {
   private kept = new Map<string, Layer>()
 
   /** `optics`: enlarging and motion blur on the graphics card, where there is one */
-  constructor(readonly createLayer: (w: number, h: number) => Layer, readonly optics: Optics | null = null) {}
+  constructor(
+    readonly createLayer: (w: number, h: number) => Layer,
+    readonly optics: Optics | null = null,
+    readonly cacheBare = false
+  ) {}
 
   dispose(): void {
+    for (const l of this.back.values()) releaseLayer(l)
+    for (const l of this.kept.values()) releaseLayer(l)
+    for (const l of this.scratch.values()) releaseLayer(l)
+    this.back.clear()
+    this.kept.clear()
+    this.scratch.clear()
     this.optics?.dispose()
   }
 
@@ -65,7 +90,11 @@ export class SceneKit {
     this.back.delete(key)
     this.back.set(key, layer) // the one used last comes last
     if (several) this.keep = BACK_LAYERS
-    while (this.back.size > this.keep) this.back.delete(this.back.keys().next().value!)
+    while (this.back.size > this.keep) {
+      const oldest = this.back.keys().next().value!
+      releaseLayer(this.back.get(oldest))
+      this.back.delete(oldest)
+    }
     return layer
   }
 
@@ -75,17 +104,41 @@ export class SceneKit {
     if (!layer) {
       layer = this.createLayer(w, h)
       paint(layer.ctx)
-      this.kept.set(key, layer)
-      if (this.kept.size > 24) this.kept.delete(this.kept.keys().next().value!)
+    } else {
+      this.kept.delete(key)
+    }
+    this.kept.set(key, layer)
+    while (this.kept.size > KEPT_LAYERS) {
+      const oldest = this.kept.keys().next().value!
+      releaseLayer(this.kept.get(oldest))
+      this.kept.delete(oldest)
     }
     return layer
+  }
+
+  /** Drop a cached back layer once its pixels have been uploaded to the GPU texture. */
+  dropBackLayer(key: string): void {
+    const layer = this.back.get(key)
+    if (!layer) return
+    releaseLayer(layer)
+    this.back.delete(key)
   }
 
   /** small scratch canvas, reused between frames */
   scratchLayer(w: number, h: number): Layer {
     const key = `${w}x${h}`
     let layer = this.scratch.get(key)
-    if (!layer) this.scratch.set(key, (layer = this.createLayer(w, h)))
+    if (!layer) {
+      layer = this.createLayer(w, h)
+    } else {
+      this.scratch.delete(key)
+    }
+    this.scratch.set(key, layer)
+    while (this.scratch.size > SCRATCH_LAYERS) {
+      const oldest = this.scratch.keys().next().value!
+      releaseLayer(this.scratch.get(oldest))
+      this.scratch.delete(oldest)
+    }
     return layer
   }
 }
@@ -270,9 +323,9 @@ function bareBackground(kit: SceneKit, f: SceneFrame): Layer {
 }
 
 /** The drop shadow of the video for something that moves: painted small for steps in size, and stretched. */
-function drawMovingShadow(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, r: Rect, radius: number, strength: number): void {
+function movingShadowOf(kit: SceneKit, f: SceneFrame, r: Rect, radius: number, strength: number): { key: string; layer: Layer; rect: Rect; alpha: number } | null {
   const { style, uiScale: k } = f
-  if (style.shadowAlpha <= 0 || strength <= 0) return
+  if (style.shadowAlpha <= 0 || strength <= 0) return null
   // a soft shadow has no details, so a quarter of the size is enough
   const small = Math.min(1, Math.max(0.25, 3 / Math.max(1, style.shadowBlurPx * k)))
   const step = (v: number): number => Math.max(1, Math.round((v * small) / 8)) * 8
@@ -280,7 +333,8 @@ function drawMovingShadow(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, r: Rect, rad
   const blur = style.shadowBlurPx * k * small
   const room = Math.ceil(blur * 3)
   const round = Math.round(radius * small)
-  const layer = kit.keptLayer(['shadow', w, h, round, blur, css(style.shadowColor)].join(), w + 2 * room, h + 2 * room, (s) => {
+  const key = ['shadow', w, h, round, blur, css(style.shadowColor)].join()
+  const layer = kit.keptLayer(key, w + 2 * room, h + 2 * room, (s) => {
     if (blur > 0) s.filter = `blur(${blur}px)`
     s.fillStyle = css(style.shadowColor)
     roundRect(s, room, room, w, h, round)
@@ -288,11 +342,22 @@ function drawMovingShadow(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, r: Rect, rad
     s.filter = 'none'
   })
   const [rx, ry] = [(room * r.w) / w, (room * r.h) / h]
+  return {
+    key,
+    layer,
+    rect: { x: r.x - rx, y: r.y - ry + style.shadowOffsetYPx * k, w: r.w + 2 * rx, h: r.h + 2 * ry },
+    alpha: style.shadowAlpha * strength
+  }
+}
+
+function drawMovingShadow(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, r: Rect, radius: number, strength: number): void {
+  const s = movingShadowOf(kit, f, r, radius, strength)
+  if (!s) return
   ctx.save()
-  ctx.globalAlpha = style.shadowAlpha * strength
+  ctx.globalAlpha = s.alpha
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'low'
-  ctx.drawImage(layer.image, r.x - rx, r.y - ry + style.shadowOffsetYPx * k, r.w + 2 * rx, r.h + 2 * ry)
+  ctx.drawImage(s.layer.image, s.rect.x, s.rect.y, s.rect.w, s.rect.h)
   ctx.restore()
 }
 
@@ -302,22 +367,28 @@ function drawMovingShadow(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, r: Rect, rad
  * laid over it. That also rounds the corners of the video; clipping every frame
  * to a rounded shape looks the same and takes much longer.
  */
-function surroundings(kit: SceneKit, f: SceneFrame, c: Rect, radius: number): Layer {
+function surroundingsKey(f: SceneFrame, c: Rect, radius: number): string {
   const { style, uiScale: k } = f
   const { width: W, height: H } = f.out
   const blur = style.shadowBlurPx * k
   const offY = style.shadowOffsetYPx * k
   const moving = style.backdrop === 'blur'
-  const key = [moving, W, H, c.x, c.y, c.w, c.h, radius, blur, offY, style.shadowAlpha, css(style.shadowColor), style.backdrop, style.wallpaper, f.backdropImage?.key, css(style.background)].join()
-  return kit.backLayer(key, W, H, !!f.layout, (s) => {
-    if (!moving) fillBackground(s, W, H, f)
-    if (style.shadowAlpha > 0) {
-      if (blur > 0) s.filter = `blur(${blur}px)`
-      s.fillStyle = css(style.shadowColor, style.shadowAlpha)
-      roundRect(s, c.x, c.y + offY, c.w, c.h, radius)
-      s.fill()
-      s.filter = 'none'
+  return [moving, W, H, c.x, c.y, c.w, c.h, radius, blur, offY, style.shadowAlpha, css(style.shadowColor), style.backdrop, style.wallpaper, f.backdropImage?.key, css(style.background)].join()
+}
+
+function surroundingsOf(kit: SceneKit, f: SceneFrame, c: Rect, radius: number): { key: string; layer: Layer } {
+  const { style } = f
+  const { width: W, height: H } = f.out
+  const moving = style.backdrop === 'blur'
+  const key = surroundingsKey(f, c, radius)
+  const layer = kit.backLayer(key, W, H, !!f.layout, (s) => {
+    // In the editor, reuse the cached bare background so margin/corner sliders stay instant;
+    // in live/export, paint directly to avoid holding a second full-resolution 1080p/4K canvas.
+    if (!moving) {
+      if (kit.cacheBare) s.drawImage(bareBackground(kit, f).image, 0, 0)
+      else fillBackground(s, W, H, f)
     }
+    if (style.shadowAlpha > 0) drawMovingShadow(s, kit, f, c, radius, 1)
     if (moving) return // laid under the video, see drawScene
     s.globalCompositeOperation = 'destination-out'
     s.fillStyle = 'rgb(0, 0, 0)'
@@ -325,6 +396,7 @@ function surroundings(kit: SceneKit, f: SceneFrame, c: Rect, radius: number): La
     s.fill()
     s.globalCompositeOperation = 'source-over'
   })
+  return { key, layer }
 }
 
 /** Movements shorter than this many pixels do not blur anything. */
@@ -371,6 +443,35 @@ const POINTER_SHARE = 0.6
 /** layers are made in steps of this size, so that only a few different ones exist */
 const LAYER_STEP = 128
 
+/** Cached cursor arrow sprite for a quantized visual size. */
+function cursorSprite(kit: SceneKit, cursor: CursorState, size: number, t: number): { key: string; layer: Layer; side: number; room: number } {
+  const click = cursor.clicks[cursor.clicks.length - 1]
+  const age = click ? t - click.t : Infinity
+  const press = age >= 0 && age < PRESS_SEC ? Math.sin((age / PRESS_SEC) * Math.PI) * 0.16 : 0
+  const s = Math.max(1, Math.round(size * (1 - press) * 4) / 4)
+  const room = Math.ceil(s * 1.2)
+  const side = Math.ceil((2 * room) / LAYER_STEP) * LAYER_STEP
+  const key = `cursor-sprite:${s}:${side}`
+  const layer = kit.keptLayer(key, side, side, (ctx) => {
+    ctx.save()
+    ctx.lineJoin = 'round'
+    arrowPath(ctx, room + s * 0.03, room + s * 0.07, s)
+    ctx.lineWidth = s * 0.16
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)'
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.16)'
+    ctx.stroke()
+    ctx.fill()
+    arrowPath(ctx, room, room, s)
+    ctx.lineWidth = s * 0.11
+    ctx.strokeStyle = 'rgb(20, 20, 22)'
+    ctx.stroke()
+    ctx.fillStyle = 'rgb(255, 255, 255)'
+    ctx.fill()
+    ctx.restore()
+  })
+  return { key, layer, side, room }
+}
+
 /** The pointer, smeared along its way (points in pixels of the video) if it is fast. */
 function drawPointer(ctx: Ctx2D, kit: SceneKit, cursor: CursorState, way: [Point, Point, Point], size: number, t: number): void {
   const m = way[1]
@@ -380,12 +481,9 @@ function drawPointer(ctx: Ctx2D, kit: SceneKit, cursor: CursorState, way: [Point
   const length = first + Math.hypot(b.x - m.x, b.y - m.y)
   if (length < POINTER_STEP_PX) return drawCursor(ctx, cursor, m.x, m.y, size, t)
   const n = POINTER_COPIES.find((c) => c >= length / POINTER_STEP_PX) ?? POINTER_COPIES.at(-1)!
-  const room = Math.ceil(size * 1.2)
   const round = (v: number): number => Math.ceil(v / LAYER_STEP) * LAYER_STEP
-  const side = round(2 * room)
-  const one = kit.keptLayer(`pointer ${side}`, side, side, () => undefined)
-  one.ctx.clearRect(0, 0, side, side)
-  drawCursor(one.ctx, cursor, room, room, size, t)
+  const sprite = cursorSprite(kit, cursor, size, t)
+  const { room } = sprite
   const x = Math.floor(Math.min(a.x, m.x, b.x)) - room
   const y = Math.floor(Math.min(a.y, m.y, b.y)) - room
   const w = round(Math.max(a.x, m.x, b.x) - x + room)
@@ -398,7 +496,7 @@ function drawPointer(ctx: Ctx2D, kit: SceneKit, cursor: CursorState, way: [Point
   for (let i = 0; i < n; i++) {
     const s = ((i + 0.5) / n) * length
     const [p, q, u] = s < first ? [a, m, s / first] : [m, b, (s - first) / Math.max(1e-6, length - first)]
-    sum.ctx.drawImage(one.image, p.x + (q.x - p.x) * u - x - room, p.y + (q.y - p.y) * u - y - room)
+    sum.ctx.drawImage(sprite.layer.image, p.x + (q.x - p.x) * u - x - room, p.y + (q.y - p.y) * u - y - room)
   }
   sum.ctx.restore()
   ctx.drawImage(sum.image, x, y)
@@ -429,15 +527,16 @@ function drawClicks(ctx: Ctx2D, f: SceneFrame, toX: (x: number) => number, toY: 
 const SHADOW_STEP = 16
 
 /** The shadow that lifts something round or rounded off the picture behind it. */
-function drawShadow(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, x: number, y: number, w: number, h: number, radius: number, circle: boolean, strength = 1): void {
+function shadowOf(kit: SceneKit, f: SceneFrame, x: number, y: number, w: number, h: number, radius: number, circle: boolean, strength = 1): { key: string; layer: Layer; rect: Rect; alpha: number } | null {
   const { style, uiScale: k } = f
   const alpha = 0.64 * style.shadowAlpha
-  if (alpha <= 0) return
+  if (alpha <= 0 || strength <= 0) return null
   const sw = Math.max(SHADOW_STEP, Math.round(w / SHADOW_STEP) * SHADOW_STEP)
   const sh = Math.max(SHADOW_STEP, Math.round((sw * h) / w))
   const room = Math.ceil(36 * k)
   const round = circle ? Math.min(sw, sh) / 2 : radius
-  const layer = kit.keptLayer(['webcam shadow', sw, sh, round, k, alpha].join(), sw + 2 * room, sh + 2 * room, (s) => {
+  const key = ['webcam shadow', sw, sh, round, k, alpha].join()
+  const layer = kit.keptLayer(key, sw + 2 * room, sh + 2 * room, (s) => {
     s.filter = `blur(${9 * k}px)`
     s.fillStyle = `rgba(0, 0, 0, ${alpha})`
     roundRect(s, room, room, sw, sh, round)
@@ -446,9 +545,20 @@ function drawShadow(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, x: number, y: numb
   })
   const rx = (room * w) / sw
   const ry = (room * h) / sh
+  return {
+    key,
+    layer,
+    rect: { x: x - rx, y: y - ry + 6 * k, w: w + 2 * rx, h: h + 2 * ry },
+    alpha: strength
+  }
+}
+
+function drawShadow(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, x: number, y: number, w: number, h: number, radius: number, circle: boolean, strength = 1): void {
+  const s = shadowOf(kit, f, x, y, w, h, radius, circle, strength)
+  if (!s) return
   ctx.save()
-  ctx.globalAlpha *= strength
-  ctx.drawImage(layer.image, x - rx, y - ry + 6 * k, w + 2 * rx, h + 2 * ry)
+  ctx.globalAlpha *= s.alpha
+  ctx.drawImage(s.layer.image, s.rect.x, s.rect.y, s.rect.w, s.rect.h)
   ctx.restore()
 }
 
@@ -566,54 +676,81 @@ function drawGlass(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
   ctx.restore()
 }
 
-function drawCaption(ctx: Ctx2D, f: SceneFrame, c: Rect): void {
+/** Cached tight-box rendering of the current caption pill (only redrawn when text or active word changes). */
+function captionOf(kit: SceneKit, f: SceneFrame, c: Rect): { key: string; layer: Layer; rect: Rect } | null {
   const lines = (f.caption?.lines ?? []).filter((l) => l.text.length > 0)
-  if (!f.caption || lines.length === 0) return
+  if (!f.caption || lines.length === 0) return null
   const { style, uiScale: k } = f
-  let size = style.captionFontPx * k
-  const setFont = (): void => {
-    ctx.font = `700 ${size}px "${CAPTION_FONT}", "Segoe UI", system-ui, sans-serif`
-  }
-  ctx.save()
-  ctx.textBaseline = 'alphabetic'
-  ctx.textAlign = 'left'
-  setFont()
-  let blockW = Math.max(...lines.map((l) => ctx.measureText(l.text).width))
+  const baseSize = style.captionFontPx * k
+  const activeWord = f.caption.activeWord
+  const key = [
+    'cap',
+    Math.round(c.w),
+    baseSize.toFixed(2),
+    style.captionBgAlpha,
+    css(style.captionBgColor),
+    css(style.captionColor),
+    css(style.captionHighlightColor),
+    activeWord ? `${activeWord.line}:${activeWord.word}` : '',
+    ...lines.map((l) => l.text)
+  ].join('\n')
+
+  const measureCtx = kit.scratchLayer(16, 16).ctx
+  let size = baseSize
+  const fontOf = (sz: number): string => `700 ${sz}px "${CAPTION_FONT}", "Segoe UI", system-ui, sans-serif`
+  measureCtx.font = fontOf(size)
+  let widths = lines.map((l) => measureCtx.measureText(l.text).width)
+  let blockW = Math.max(...widths)
   const room = c.w * 0.92 - size
   if (blockW > room && room > 0) {
     size *= room / blockW
-    setFont()
-    blockW = Math.max(...lines.map((l) => ctx.measureText(l.text).width))
+    measureCtx.font = fontOf(size)
+    widths = lines.map((l) => measureCtx.measureText(l.text).width)
+    blockW = Math.max(...widths)
   }
   const lineH = size * 1.24
   const padX = size * 0.5
   const padY = size * 0.32
   const w = blockW + 2 * padX
   const h = lines.length * lineH + 2 * padY
-  const x = c.x + (c.w - w) / 2
-  const y = c.y + c.h - style.captionBottomMarginPx * k - h
-  ctx.fillStyle = css(style.captionBgColor, style.captionBgAlpha)
-  roundRect(ctx, x, y, w, h, size * 0.42)
-  ctx.fill()
-  lines.forEach((line, i) => {
-    const lx = c.x + (c.w - ctx.measureText(line.text).width) / 2
-    const ly = y + padY + i * lineH + size * 0.97
-    const active = f.caption?.activeWord?.line === i ? line.words[f.caption.activeWord.word] : undefined
-    if (!active) {
+  const bw = Math.max(2, Math.ceil(w) + 2)
+  const bh = Math.max(2, Math.ceil(h) + 2)
+  const x = Math.round(c.x + (c.w - w) / 2) - 1
+  const y = Math.round(c.y + c.h - style.captionBottomMarginPx * k - h) - 1
+
+  const layer = kit.keptLayer(key, bw, bh, (ctx) => {
+    ctx.textBaseline = 'alphabetic'
+    ctx.textAlign = 'left'
+    ctx.font = fontOf(size)
+    ctx.fillStyle = css(style.captionBgColor, style.captionBgAlpha)
+    roundRect(ctx, 1, 1, w, h, size * 0.42)
+    ctx.fill()
+    lines.forEach((line, i) => {
+      const lx = 1 + (w - widths[i]!) / 2
+      const ly = 1 + padY + i * lineH + size * 0.97
+      const active = activeWord?.line === i ? line.words[activeWord.word] : undefined
+      if (!active) {
+        ctx.fillStyle = css(style.captionColor)
+        ctx.fillText(line.text, lx, ly)
+        return
+      }
+      const before = line.text.slice(0, active.colStart)
+      const word = line.text.slice(active.colStart, active.colEnd)
+      const wx = lx + ctx.measureText(before).width
       ctx.fillStyle = css(style.captionColor)
-      ctx.fillText(line.text, lx, ly)
-      return
-    }
-    const before = line.text.slice(0, active.colStart)
-    const word = line.text.slice(active.colStart, active.colEnd)
-    const wx = lx + ctx.measureText(before).width
-    ctx.fillStyle = css(style.captionColor)
-    ctx.fillText(before, lx, ly)
-    ctx.fillText(line.text.slice(active.colEnd), wx + ctx.measureText(word).width, ly)
-    ctx.fillStyle = css(style.captionHighlightColor)
-    ctx.fillText(word, wx, ly)
+      ctx.fillText(before, lx, ly)
+      ctx.fillText(line.text.slice(active.colEnd), wx + ctx.measureText(word).width, ly)
+      ctx.fillStyle = css(style.captionHighlightColor)
+      ctx.fillText(word, wx, ly)
+    })
   })
-  ctx.restore()
+  return { key, layer, rect: { x, y, w: bw, h: bh } }
+}
+
+function drawCaption(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
+  const cap = captionOf(kit, f, c)
+  if (!cap) return
+  ctx.drawImage(cap.layer.image, cap.rect.x, cap.rect.y)
 }
 
 /** The recorded screen with everything that belongs to it, filling `c`. */
@@ -688,8 +825,169 @@ function drawOverlay(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, o: SceneOverlay):
   ctx.restore()
 }
 
+/**
+ * Try to render the complete frame in one WebGL2 pass. Returns the WebGL2
+ * OffscreenCanvas (exact size `f.out`) ready for VideoFrame or a single blit,
+ * or null when the frame needs the 2D canvas path (no GPU, magnifying glass,
+ * overlays on top, or mid-transition layout).
+ */
+export function composeScene(kit: SceneKit, f: SceneFrame): HTMLCanvasElement | OffscreenCanvas | null {
+  const { optics } = kit
+  if (!optics || f.glass || (f.overlays && f.overlays.length > 0)) return null
+  const { style, view, uiScale: k, layout } = f
+  if (layout && !layout.still) return null
+  const covered = layout?.covered === true
+  const screenTex = !covered || style.backdrop === 'blur' ? f.picture.texture?.() ?? null : null
+  if ((!covered || style.backdrop === 'blur') && !screenTex) return null
+
+  const frame = layout?.frame ?? contentRect(f.out, view.w / view.h, style.paddingPx * k)
+  const c = !layout || covered ? frame : layout.screen
+  const radius = style.cornerRadiusPx * k
+  const padded = c.w < f.out.width || c.h < f.out.height
+  const blurred = style.backdrop === 'blur'
+  const needBack = padded || radius > 0
+  let backOverlay: { key: string; image: TexImageSource | null } | null = null
+  let dropKey: string | null = null
+  if (needBack) {
+    const key = surroundingsKey(f, c, radius)
+    if (optics.hasBackOverlay(key)) {
+      backOverlay = { key, image: null }
+    } else {
+      const around = surroundingsOf(kit, f, c, radius)
+      backOverlay = { key: around.key, image: around.layer.image as TexImageSource }
+      if (!kit.cacheBare && !f.layout) dropKey = around.key
+    }
+  }
+
+  let screenPart: ComposeInput['screen'] = null
+  if (screenTex) {
+    const px = f.picture.width / f.screen.width
+    const py = f.picture.height / f.screen.height
+    const part = (r: Rect): Rect => ({ x: r.x * px, y: r.y * py, w: r.w * px, h: r.h * py })
+    const from = f.motion?.from ?? view
+    const to = f.motion?.to ?? view
+    screenPart = {
+      texture: screenTex,
+      shot: { view: part(view), from: part(from), to: part(to), width: Math.ceil(c.w), height: Math.ceil(c.h) }
+    }
+  }
+
+  let webcamPart: ComposeInput['webcam'] = null
+  if (f.webcam && f.webcam.rect.w > 0 && f.webcam.rect.h > 0 && f.webcam.picture.width > 0 && f.webcam.picture.height > 0) {
+    const camTex = f.webcam.picture.texture?.() ?? null
+    if (!camTex) return null // cannot compose without GPU texture for webcam
+    const { picture: wp, rect } = f.webcam
+    const camRect = covered
+      ? frame
+      : (layout?.webcam ?? { x: c.x + rect.x * c.w, y: c.y + rect.y * c.h, w: rect.w * c.w, h: rect.h * c.h })
+    const small = layout?.small ?? 1
+    const own = style.webcamCircle ? Math.min(camRect.w, camRect.h) / 2 : style.webcamCornerRadiusPx * k
+    const camRadius = covered ? radius : own * small + style.cornerRadiusPx * k * (1 - small)
+    const sw = Math.min(wp.width, (wp.height * camRect.w) / camRect.h)
+    const sh = Math.min(wp.height, (wp.width * camRect.h) / camRect.w)
+    const shrinkRatio = camRect.h / Math.min(wp.height, (wp.width * camRect.h) / camRect.w)
+    const camShadow = covered
+      ? null
+      : small > 0
+        ? shadowOf(kit, f, camRect.x, camRect.y, camRect.w, camRect.h, camRadius, style.webcamCircle && small === 1, small)
+        : movingShadowOf(kit, f, camRect, camRadius, 1)
+    const borderPx = covered || small <= 0 ? 0 : style.webcamBorderPx * k
+    webcamPart = {
+      texture: camTex,
+      rect: camRect,
+      radius: camRadius,
+      mirror: style.webcamMirror,
+      uv: { x: (wp.width - sw) / (2 * wp.width), y: (wp.height - sh) / (2 * wp.height), w: sw / wp.width, h: sh / wp.height },
+      lod: shrinkRatio < 0.5 ? -Math.log2(shrinkRatio) : 0,
+      borderPx,
+      borderColor: [style.webcamBorderColor.r, style.webcamBorderColor.g, style.webcamBorderColor.b],
+      borderAlpha: style.webcamBorderAlpha * small,
+      shadow: camShadow
+        ? { overlay: { key: camShadow.key, image: camShadow.layer.image as TexImageSource }, rect: camShadow.rect, alpha: camShadow.alpha }
+        : null
+    }
+  } else if (covered) {
+    return null
+  }
+
+  let clicksPart: ComposeInput['clicks'] = null
+  let cursorPart: ComposeInput['cursor'] = null
+  if (!covered) {
+    const toX = (x: number): number => c.x + ((x - view.x) / view.w) * c.w
+    const toY = (y: number): number => c.y + ((y - view.y) / view.h) * c.h
+    const grow = Math.sqrt(Math.max(1, f.screen.height / view.h))
+    if (f.cursor && style.clickEffectSec > 0 && f.cursor.clicks.length > 0) {
+      const items: ComposeClick[] = []
+      for (const cl of f.cursor.clicks) {
+        const age = f.t - cl.t
+        if (age < 0 || age >= style.clickEffectSec) continue
+        const p = age / style.clickEffectSec
+        items.push({
+          x: toX(cl.x),
+          y: toY(cl.y),
+          radius: (12 + 34 * (1 - (1 - p) * (1 - p))) * k * grow,
+          alpha: (1 - p) * (1 - p) * 0.55
+        })
+      }
+      if (items.length > 0) clicksPart = { color: [style.clickColor.r, style.clickColor.g, style.clickColor.b], items }
+    }
+    if (f.cursor?.visible) {
+      const from = f.motion?.from ?? view
+      const to = f.motion?.to ?? view
+      const seen = (v: Rect, p: Point): Point => ({ x: c.x + ((p.x - v.x) / v.w) * c.w, y: c.y + ((p.y - v.y) / v.h) * c.h })
+      const m = seen(view, f.cursor)
+      const short = (p: Point): Point => ({ x: m.x + (p.x - m.x) * POINTER_SHARE, y: m.y + (p.y - m.y) * POINTER_SHARE })
+      const [a, b] = f.trail ? [short(seen(from, f.trail.from)), short(seen(to, f.trail.to))] : [m, m]
+      const first = Math.hypot(m.x - a.x, m.y - a.y)
+      const length = first + Math.hypot(b.x - m.x, b.y - m.y)
+      const steps = length < POINTER_STEP_PX ? 1 : (POINTER_COPIES.find((n) => n >= length / POINTER_STEP_PX) ?? POINTER_COPIES.at(-1)!)
+      const sprite = cursorSprite(kit, f.cursor, style.cursorScalePx * k * grow, f.t)
+      const bx0 = Math.min(a.x, m.x, b.x) - sprite.room
+      const by0 = Math.min(a.y, m.y, b.y) - sprite.room
+      const bx1 = Math.max(a.x, m.x, b.x) - sprite.room + sprite.side
+      const by1 = Math.max(a.y, m.y, b.y) - sprite.room + sprite.side
+      cursorPart = {
+        overlay: { key: sprite.key, image: sprite.layer.image as TexImageSource },
+        side: sprite.side,
+        room: sprite.room,
+        a: [a.x, a.y],
+        m: [m.x, m.y],
+        b: [b.x, b.y],
+        first,
+        length,
+        steps,
+        bounds: { x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0 }
+      }
+    }
+  }
+
+  const cap = captionOf(kit, f, frame)
+  const result = optics.compose({
+    out: f.out,
+    content: c,
+    radius,
+    covered,
+    blurred,
+    darken: style.backdropDarken,
+    screen: screenPart,
+    back: backOverlay,
+    webcam: webcamPart,
+    clicks: clicksPart,
+    cursor: cursorPart,
+    caption: cap ? { overlay: { key: cap.key, image: cap.layer.image as TexImageSource }, rect: cap.rect } : null
+  })
+  // Once uploaded to WebGL2 in non-editor mode (live/export), release the duplicate full-res 2D canvas
+  if (result && dropKey) kit.dropBackLayer(dropKey)
+  return result
+}
+
 /** Draw one finished video frame. */
 export function drawScene(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
+  const composed = composeScene(kit, f)
+  if (composed) {
+    ctx.drawImage(composed, 0, 0)
+    return
+  }
   const { style, view, uiScale: k, layout } = f
   const frame = layout?.frame ?? contentRect(f.out, view.w / view.h, style.paddingPx * k)
   /** where the main picture is: the screen, or the camera in its place */
@@ -713,7 +1011,7 @@ export function drawScene(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
     drawScreen(ctx, kit, f, c)
     ctx.restore()
   } else {
-    const around = padded || radius > 0 ? surroundings(kit, f, c, radius) : null
+    const around = padded || radius > 0 ? surroundingsOf(kit, f, c, radius).layer : null
     // a blurred copy of the video changes all the time and has to be under it
     const under = around !== null && blurred
     ctx.save()
@@ -734,6 +1032,6 @@ export function drawScene(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
   for (const o of overlays) if (under(o)) drawOverlay(ctx, kit, f, o)
   if (!layout?.covered && !overlays.some((o) => hides(o) && !under(o))) drawWebcam(ctx, kit, f, frame)
   for (const o of overlays) if (!under(o)) drawOverlay(ctx, kit, f, o)
-  drawCaption(ctx, f, frame)
+  drawCaption(ctx, kit, f, frame)
   ctx.restore()
 }

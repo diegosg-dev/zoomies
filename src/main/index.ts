@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerSaveBlocker, screen, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
+import { totalmem } from 'node:os'
 import { basename, join, resolve, sep } from 'node:path'
 import { voiceWish, type VoiceWish } from '../shared/audio/voice'
 import { voiceSound } from '../shared/audio/voiceFile'
@@ -39,14 +40,22 @@ import { Aim, Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
 import { RecordingController, type RecordingRequest } from './recording'
 import { SettingsStore } from './settings'
 import { StreamWindow } from './stream/streamWindow'
+import { Updater } from './updater'
 
 // the name Windows knows it by: one taskbar button, shared with the installed shortcut
 app.setAppUserModelId('app.zoomies.desktop')
-// The window for OBS sits behind all others and has to be drawn all the same. And no
-// spare process has to be kept ready for other sites: Zoomies never opens any.
-app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,SpareRendererForSitePerProcess')
+// The window for OBS sits behind all others and has to be drawn all the same. Disable
+// unused browser subsystems, out-of-process audio service, and HTTP cache so Chromium stays light on low-RAM PCs.
+app.commandLine.appendSwitch(
+  'disable-features',
+  'CalculateNativeWinOcclusion,SpareRendererForSitePerProcess,BackForwardCache,MediaRouter,OptimizationHints,Translate,AudioServiceOutOfProcess'
+)
 // Zoomies' windows load nothing from the internet, so networking needs no process of its own.
 app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2')
+app.commandLine.appendSwitch('disable-http-cache')
+app.commandLine.appendSwitch('disable-background-networking')
+app.commandLine.appendSwitch('disable-component-update')
+if (totalmem() <= 8.5 * 1024 ** 3) app.commandLine.appendSwitch('renderer-process-limit', '4')
 
 // a second copy would fight over the shortcut, the microphone and the recordings folder
 if (!app.requestSingleInstanceLock()) app.exit(0)
@@ -70,7 +79,9 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
   webcam: false,
   micId: null,
   webcamId: null,
-  sourceId: null
+  sourceId: null,
+  updateSource: null,
+  autoUpdate: true
 })
 /** videos made since the app was started; windows may ask for these and no other files */
 const exported = new Set<string>()
@@ -344,7 +355,8 @@ app.whenReady().then(() => {
       target: async () => (await resolveTarget(source)).target,
       visible: ({ hwnd }) => !hwnd || !area || area(hwnd) !== null,
       to: sender,
-      first: liveView.owns(sender)
+      first: liveView.owns(sender),
+      preview: !liveView.owns(sender)
     }))
     sender.once('destroyed', () => stopPictures(sender))
   })
@@ -355,8 +367,18 @@ app.whenReady().then(() => {
   const notWhileStreaming = (): void => {
     if (stream.active) throw new Error('Close the window for OBS first.')
   }
+  const probeEncoder = (): void => {
+    try {
+      void captureEncoder(resolveFfmpegPath())
+    } catch (err) {
+      console.error(err)
+    }
+  }
   // opened when the pointer goes for the button; until then, and after a while without work, it would only take memory
-  ipcMain.on('record:soon', () => engine.warmUp())
+  ipcMain.on('record:soon', () => {
+    engine.warmUp()
+    probeEncoder()
+  })
   ipcMain.handle('record:start', (_e, request: RecordingRequest) => {
     // while live, what is shown is what is recorded
     void recording.start(stream.source ? { ...request, source: stream.source } : request)
@@ -419,7 +441,8 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('recording:close', () => {
     assistant.forget(projectFile.openDir)
-    return projectFile.close()
+    projectFile.close()
+    void win?.webContents.session.clearCache()
   })
   let focus: EditorFocus | null = null
   ipcMain.on('editor:focus', (e, now: EditorFocus) => {
@@ -550,7 +573,10 @@ app.whenReady().then(() => {
   ipcMain.handle('settings:save', (_e, change: unknown) => {
     // the folder is only ever set through its dialog, and styles through their own calls
     const { exportsFolder: _, styles: _styles, usualStyle: _usual, ...rest } = (change ?? {}) as Record<string, unknown>
-    return settings.save(rest)
+    const prev = settings.get().updateSource
+    const saved = settings.save(rest)
+    if (saved.updateSource !== prev) updater.syncSource()
+    return saved
   })
   ipcMain.handle('settings:exports-folder', async () => {
     const picked = await dialog.showOpenDialog(win!, {
@@ -559,6 +585,19 @@ app.whenReady().then(() => {
       properties: ['openDirectory', 'createDirectory']
     })
     return picked.filePaths[0] ? settings.save({ exportsFolder: picked.filePaths[0] }) : settings.get()
+  })
+  ipcMain.handle('settings:update-folder', async () => {
+    const cur = settings.get().updateSource
+    const picked = await dialog.showOpenDialog(win!, {
+      title: 'Where should Zoomies look for updates?',
+      ...(cur && /^([A-Za-z]:[\\/]|\\\\|\/)/.test(cur) ? { defaultPath: cur } : {}),
+      properties: ['openDirectory']
+    })
+    if (!picked.filePaths[0]) return settings.get()
+    const saved = settings.save({ updateSource: picked.filePaths[0] })
+    updater.syncSource()
+    void updater.check(false)
+    return saved
   })
 
   // ---------- AI programs ----------
@@ -578,6 +617,27 @@ app.whenReady().then(() => {
   }
   const notWhileFilming = (): string | null =>
     recording.active ? 'The user is recording right now. Wait until that is over.' : stream.active ? 'The user is live right now. Wait until that is over.' : null
+  const updateCacheDir = process.platform === 'win32' && process.env.LOCALAPPDATA
+    ? join(process.env.LOCALAPPDATA, 'zoomies-updater')
+    : join(app.getPath('userData'), 'updater')
+  const automatedRun = process.argv.some((a) => a.startsWith('--remote-debugging-port')) || !!process.env.ZOOMIES_NO_AUTO_UPDATE
+  const updater = new Updater({
+    currentVersion: app.getVersion(),
+    cacheDir: updateCacheDir,
+    getSource: () => process.env.ZOOMIES_UPDATE_SOURCE ?? settings.get().updateSource,
+    canInstall: () => notWhileFilming() ?? (exporting ? 'Wait for the export to finish before updating.' : null),
+    autoInstallOnQuit: () => app.isPackaged && !automatedRun && settings.get().autoUpdate,
+    quit: () => app.quit(),
+    onStatus: (s) => send('update:status', s)
+  })
+  ipcMain.handle('update:status', () => updater.status)
+  ipcMain.handle('update:check', () => updater.check(true))
+  ipcMain.handle('update:install', () => updater.installNow())
+  app.on('will-quit', () => updater.onWillQuit())
+  void updater.cleanCache()
+  if (app.isPackaged && !automatedRun && settings.get().autoUpdate) {
+    setTimeout(() => void updater.check(false), 4000)
+  }
   const agent = new AgentService({
     recordings: () => library(recordingsRoot),
     openDir: () => projectFile.openDir,
@@ -635,12 +695,10 @@ app.whenReady().then(() => {
   globalShortcut.register(STOP_SHORTCUT, () => void recording.stop())
 
   createWindow()
-  // takes a moment the first time; do it now, not when record is pressed
-  try {
-    void captureEncoder(resolveFfmpegPath())
-  } catch (err) {
-    console.error(err)
-  }
+  // Probe hardware capture encoders after the UI is interactive so FFmpeg doesn't contend with app startup on slower CPUs
+  win?.webContents.once('did-finish-load', () => {
+    setTimeout(probeEncoder, 2000).unref()
+  })
 })
 
 app.on('window-all-closed', () => app.quit())
