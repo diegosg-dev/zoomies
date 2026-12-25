@@ -18,6 +18,13 @@ or a link that is not https, the site keeps saying "not on sale yet".
 Nothing on the page takes money, stores data, sets cookies or loads from another server.
 The payment page belongs to the shop (Stripe, Paddle, Lemon Squeezy, ...).
 
+## Put it on the VPS
+
+With VPSAgent, as a new app from GitHub: repository `diegosg-dev/zoomies`, branch `website`,
+Dockerfile path `site/Dockerfile`, port 8080. The path matters: left on "auto", VPSAgent finds the
+desktop app in the top folder and builds that instead. The repository is private, so VPSAgent needs
+a saved GitHub token that can read it.
+
 ## Before it goes public
 
 - [ ] The name: step 5.1 of the roadmap (trademark, domain) is still open.
