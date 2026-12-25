@@ -339,7 +339,7 @@ function CameraThere({ session, part }: P & { part: TimeRange }) {
       </div>
       <Slider label="Closer to your face" value={now?.closer ?? 1} min={1} max={MOST_CLOSER} step={0.05} normal={1} onChange={(closer) => set({ closer }, `closer-${part.start}`)} />
       <Switch on={now?.hidden !== true} label="Small camera in this part" onChange={(on) => set({ hidden: !on })} />
-      {changed && <button type="button" class="button" onClick={() => session.edit((p) => resetCamera(p, part))}><Icon name="restore" />Camera as in the rest of the video</button>}
+      {changed && <button type="button" class="button" onClick={() => session.edit((p) => resetCamera(p, part))}><Icon name="restore" />Reset camera here</button>}
     </>
   )
 }
