@@ -3,6 +3,7 @@ import type { Rect } from '../recording/types'
 import { GLASS_SIZE, type GlassState } from '../planner/magnifier'
 import type { CursorState } from './cursor'
 import type { Layout } from './layout'
+import { inside } from './overlays'
 import { sweep, type Optics, type Shot, type Texture } from './optics'
 import { drawWallpaper, wallpaperOf } from './wallpapers'
 import { gradientOf, type RenderStyle, type Rgb } from './style'
@@ -89,6 +90,17 @@ export class SceneKit {
   }
 }
 
+export interface SceneOverlay {
+  id: string
+  picture: Picture
+  /** pixels of the video; null = it fills all of it */
+  rect: Rect | null
+  alpha: number
+  transparent: boolean
+  /** the small camera is drawn over it */
+  underCamera: boolean
+}
+
 export interface SceneFrame {
   /** output canvas size */
   out: { width: number; height: number }
@@ -113,6 +125,8 @@ export interface SceneFrame {
   caption: CaptionOverlay | null
   /** rect in fractions of the content area */
   webcam: { picture: Picture; rect: Rect } | null
+  /** pictures on top, the lowest first */
+  overlays?: SceneOverlay[]
   /** the user's own background picture; `key` names it */
   backdropImage?: (Picture & { key: string }) | null
 }
@@ -637,6 +651,43 @@ function drawScreen(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
   drawGlass(ctx, kit, f, c)
 }
 
+/** Nothing under it can be seen. */
+const hides = (o: SceneOverlay): boolean => o.rect === null && !o.transparent && o.alpha >= 1
+
+function drawOverlay(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, o: SceneOverlay): void {
+  const { picture: p, transparent } = o
+  if (p.width === 0 || p.height === 0) return
+  const { width: W, height: H } = f.out
+  const { style, uiScale: k } = f
+  const whole: Rect = { x: 0, y: 0, w: W, h: H }
+  const aspect = p.width / p.height
+  let r = o.rect ?? inside(aspect, whole)
+  let radius = 0
+  ctx.save()
+  ctx.globalAlpha = o.alpha
+  if (!o.rect && !transparent) {
+    // a hair of another shape is a rounding of its size
+    if (Math.abs(aspect / (W / H) - 1) < 0.015) r = whole
+    else {
+      ctx.drawImage(bareBackground(kit, f).image, 0, 0)
+      const room = Math.max(style.paddingPx, 24) * k
+      r = inside(aspect, { x: room, y: room, w: W - 2 * room, h: H - 2 * room })
+    }
+  }
+  if (!transparent && r !== whole) {
+    radius = Math.min(style.cornerRadiusPx * k, Math.min(r.w, r.h) / 4)
+    drawShadow(ctx, kit, f, r.x, r.y, r.w, r.h, radius, false)
+  }
+  if (radius > 0) {
+    roundRect(ctx, r.x, r.y, r.w, r.h, radius)
+    ctx.clip()
+  }
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = r.w < p.width / 2 ? 'medium' : 'high'
+  p.draw(ctx, 0, 0, p.width, p.height, r.x, r.y, r.w, r.h)
+  ctx.restore()
+}
+
 /** Draw one finished video frame. */
 export function drawScene(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
   const { style, view, uiScale: k, layout } = f
@@ -647,8 +698,12 @@ export function drawScene(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
   const padded = c.w < f.out.width || c.h < f.out.height
   const blurred = style.backdrop === 'blur'
 
+  const overlays = f.overlays ?? []
+  const covered = overlays.some(hides)
   ctx.save()
-  if (layout && !layout.still) {
+  if (covered) {
+    // the screen under it would be drawn for nothing
+  } else if (layout && !layout.still) {
     if (blurred) drawBlurredFrame(ctx, kit, f)
     else ctx.drawImage(bareBackground(kit, f).image, 0, 0)
     drawMovingShadow(ctx, kit, f, c, radius, 1)
@@ -674,7 +729,11 @@ export function drawScene(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
     if (around && !under) ctx.drawImage(around.image, 0, 0)
   }
 
-  if (!layout?.covered) drawWebcam(ctx, kit, f, frame)
+  // with the camera in another place than its corner there is no small camera to keep
+  const under = (o: SceneOverlay): boolean => o.underCamera && !layout && f.webcam !== null
+  for (const o of overlays) if (under(o)) drawOverlay(ctx, kit, f, o)
+  if (!layout?.covered && !overlays.some((o) => hides(o) && !under(o))) drawWebcam(ctx, kit, f, frame)
+  for (const o of overlays) if (!under(o)) drawOverlay(ctx, kit, f, o)
   drawCaption(ctx, f, frame)
   ctx.restore()
 }

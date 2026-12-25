@@ -2,12 +2,13 @@ import { segmentsToSchedule, splitSegments, type TimelineMap } from '../shared/a
 import { effectiveTimeline, nextStart } from '../shared/edit/cuts'
 import type { RecordingLoad } from '../shared/ipc'
 import type { ProjectFile } from '../shared/recording/types'
-import { loadBackdrop } from '../shared/render/backdropImage'
+import { loadBackdrop, loadOverlayImages } from '../shared/render/backdropImage'
 import { browserKit } from '../shared/render/browserKit'
 import { loadCaptionFont } from '../shared/render/captionFont'
 import { drawScene, type Picture, type SceneFrame } from '../shared/render/scene'
 import { SmoothClock } from '../shared/render/smoothClock'
-import { appOutputSize, planScene, sceneAt, type ScenePlan } from '../shared/render/scenePlan'
+import type { ShownOverlay } from '../shared/render/overlays'
+import { appOutputSize, planScene, sceneAt, shownOverlays, type ScenePlan } from '../shared/render/scenePlan'
 import { CutVideo } from './cutVideo'
 import { openSound, type SoundFile } from './soundFile'
 
@@ -156,6 +157,55 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   let backdropFile: string | undefined
   void audio.suspend()
 
+  // ---------- what lies on top ----------
+  let images: Awaited<ReturnType<typeof loadOverlayImages>> | null = null
+  let imageFiles = ''
+  /** by overlay: the same file can be on top twice. null = still opening, or it cannot be opened */
+  const clips = new Map<string, { file: string; video: CutVideo<HTMLVideoElement> | null; picture: Picture | null }>()
+  const dropClip = (id: string): void => {
+    clips.get(id)?.video?.close().forEach(letGo)
+    clips.delete(id)
+  }
+  const openOverlays = (): void => {
+    const all = project.overlays ?? []
+    const wanted = [...new Set(all.filter((o) => o.kind === 'image').map((o) => o.file))].sort().join()
+    if (wanted !== imageFiles) {
+      imageFiles = wanted
+      void loadOverlayImages(media.folder, all).then((loaded) => {
+        if (destroyed || wanted !== imageFiles) return loaded.dispose()
+        images?.dispose()
+        images = loaded
+        draw()
+      })
+    }
+    for (const id of [...clips.keys()]) if (!all.some((o) => o.id === id && o.file === clips.get(id)!.file)) dropClip(id)
+    for (const o of all) {
+      if (o.kind !== 'video' || clips.has(o.id)) continue
+      const clip: { file: string; video: CutVideo<HTMLVideoElement> | null; picture: Picture | null } = { file: o.file, video: null, picture: null }
+      clips.set(o.id, clip)
+      cutVideo(media.folder + encodeURIComponent(o.file), 'a video on top').then((video) => {
+        if (destroyed || clips.get(o.id) !== clip) return video.close().forEach(letGo)
+        clip.video = video
+        clip.picture = pictureOf(video)
+        steerClips(false)
+        draw()
+      }, (e: unknown) => opts.onError(e instanceof Error ? e.message : String(e)))
+    }
+  }
+  /** Every video on top is where it should be; the others stand still. */
+  const steerClips = (run: boolean): void => {
+    if (clips.size === 0) return
+    const shown = new Map(shownOverlays(plan, toOld(now())).map((s) => [s.overlay.id, s.sec]))
+    for (const [id, { video }] of clips) {
+      const sec = shown.get(id)
+      if (sec === undefined) video?.pause()
+      else if (run) video?.steer(sec)
+      else video?.place(sec)
+    }
+  }
+  const onTop = ({ overlay }: ShownOverlay): Picture | null =>
+    (overlay.kind === 'image' ? images?.pictures.get(overlay.file) : clips.get(overlay.id)?.picture) ?? null
+
   const duration = (): number => timeline?.durationNew ?? recorded
   const toOld = (t: number): number => (timeline ? timeline.toOld(t) : t)
   const heard = (): number => startedFrom + audio.currentTime - startedClock
@@ -203,11 +253,12 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       { ...meta, project },
       { out, aspect: project.aspect, webcam: showWebcam ? webcamPicture : null, timeline }
     )
+    openOverlays()
   }
 
   const draw = (): void => {
     if (destroyed) return
-    drawScene(ctx, kit, sceneAt(plan, toOld(now()), screenPicture, webcamPicture, backdrop))
+    drawScene(ctx, kit, sceneAt(plan, toOld(now()), screenPicture, webcamPicture, backdrop, onTop))
   }
 
   const stopSound = (): void => {
@@ -257,6 +308,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     const moment = toOld(t)
     screen.place(moment)
     webcam?.place(moment - webcamOffset)
+    steerClips(false)
     prepareCut(moment)
   }
 
@@ -275,6 +327,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     const moment = toOld(t)
     screen.steer(moment)
     webcam?.steer(moment - webcamOffset)
+    steerClips(true)
     prepareCut(moment)
     draw()
     tell()
@@ -301,6 +354,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       stopSound()
       screen.pause()
       webcam?.pause()
+      for (const { video } of clips.values()) video?.pause()
       void audio.suspend() // otherwise the sound device keeps running on silence
       opts.onPlayingChange(false)
       tell()
@@ -334,7 +388,10 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       project = next
       applyProject()
       if (before !== JSON.stringify(timeline?.cuts)) player.seekMoment(moment)
-      else draw()
+      else {
+        if (!playing) steerClips(false)
+        draw()
+      }
     },
     destroy() {
       destroyed = true
@@ -342,6 +399,8 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       cancelAnimationFrame(raf)
       stopSound()
       for (const v of [...screen.close(), ...(webcam?.close() ?? [])]) letGo(v)
+      for (const id of [...clips.keys()]) dropClip(id)
+      images?.dispose()
       kit.dispose()
       void audio.close().catch(() => undefined)
     }

@@ -3,7 +3,7 @@ import { effectiveCuts, effectiveTimeline } from '../edit/cuts'
 import { zoomBlocks } from '../planner/projectEdits'
 import { recordedViews } from '../planner/viewPlanner'
 import type { RecordingMeta } from '../recording/io'
-import type { Rect, TimeRange, ViewRange, ZoomEdit } from '../recording/types'
+import type { Chapter, Overlay, Rect, TimeRange, ViewRange, ZoomEdit } from '../recording/types'
 
 /**
  * What the finished video looks like right now, for a program that can read
@@ -23,6 +23,9 @@ export interface Overview {
   zooms: Array<ZoomEdit & { by: 'Zoomies' | 'project.json' }>
   /** null without a camera */
   views: Array<ViewRange & { by: 'Zoomies' | 'project.json' }> | null
+  /** pictures and videos on top, each as it stands in project.json */
+  overlays: Overlay[]
+  chapters: Chapter[]
   clicks: Array<[at: number, x: number, y: number]>
   /** the window, dialog or menu the user works in from that moment on; without titles, which can be private */
   windows: Array<Rect & { at: number; id: string; control?: Rect }>
@@ -82,6 +85,8 @@ export function overviewOf(meta: RecordingMeta, silences: CutRange[]): Overview 
     views: camera
       ? recordedViews(meta, timeline).map((v) => ({ ...span(v), view: v.view, by: v.own ? 'project.json' : 'Zoomies' }))
       : null,
+    overlays: (project.overlays ?? []).map((o) => ({ ...o, ...span(o) })),
+    chapters: (project.chapters ?? []).map((c) => ({ at: sec(c.at), title: c.title })),
     clicks: events.flatMap((e): Array<[number, number, number]> => (e.type === 'click' ? [[sec(e.t), Math.round(e.x), Math.round(e.y)]] : [])),
     windows: events.flatMap((e) => (e.type === 'window' ? [{ at: sec(e.t), id: e.id, ...e.bounds, ...(e.control ? { control: e.control } : {}) }] : [])),
     typing: stretches(events.flatMap((e) => (e.type === 'typing' ? [e.t] : []))),

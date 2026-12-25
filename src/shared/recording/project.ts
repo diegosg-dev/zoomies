@@ -1,6 +1,6 @@
 import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from './types'
 import { addView } from '../edit/views'
-import type { BackgroundStyle, CaptionSegment, CaptionsSettings, CaptionWord, MotionSettings, ProjectFile, TimeRange, ViewRange, WebcamStyle, ZoomEdit } from './types'
+import type { BackgroundStyle, CaptionSegment, Chapter, CaptionsSettings, CaptionWord, MotionSettings, Overlay, ProjectFile, TimeRange, ViewRange, WebcamStyle, ZoomEdit } from './types'
 
 const HEX = /^#?([0-9a-fA-F]{6})$/
 
@@ -121,6 +121,33 @@ const views = (v: unknown): ViewRange[] =>
     return r && view ? addView(all, { ...r, view }) : all
   }, [])
 
+const MOST_OVERLAYS = 200
+const overlays = (v: unknown): Overlay[] =>
+  (Array.isArray(v) ? v : []).flatMap((one): Overlay[] => {
+    const o = (typeof one === 'object' && one !== null ? one : {}) as Partial<Overlay>
+    const r = range(one)
+    const file = fileName(o.file)
+    const [width, height] = [num(o.width, 0, 0, 20000), num(o.height, 0, 0, 20000)]
+    if (!r || !file || !width || !height || typeof o.id !== 'string' || !o.id) return []
+    const p = o.place
+    const lengthSec = num(o.lengthSec, 0, 0, DAY)
+    return [{
+      id: o.id, ...r, file, kind: o.kind === 'video' ? 'video' : 'image', width, height,
+      ...(lengthSec > 0 ? { lengthSec } : {}), ...(o.transparent === true ? { transparent: true } : {}),
+      ...(typeof p === 'object' && p !== null ? { place: { x: num(p.x, 0.5, 0, 1), y: num(p.y, 0.5, 0, 1), w: num(p.w, 0.4, 0.05, 1) } } : {}),
+      ...(o.camera === true ? { camera: true } : {})
+    }]
+  }).slice(0, MOST_OVERLAYS)
+
+const MOST_CHAPTERS = 100
+const chapters = (v: unknown): Chapter[] =>
+  (Array.isArray(v) ? v : []).flatMap((one) => {
+    const c = (typeof one === 'object' && one !== null ? one : {}) as Partial<Chapter>
+    const at = num(c.at, NaN, 0, DAY)
+    const title = typeof c.title === 'string' ? c.title.replace(/\s+/g, ' ').trim().slice(0, 100) : ''
+    return Number.isFinite(at) && title ? [{ at, title }] : []
+  }).sort((a, b) => a.at - b.at).slice(0, MOST_CHAPTERS)
+
 function sanitizeWebcam(v: unknown): WebcamStyle | undefined {
   if (typeof v !== 'object' || v === null) return undefined
   const w = v as Partial<WebcamStyle>
@@ -181,10 +208,13 @@ export function sanitizeProject(input: unknown): ProjectFile {
     ...(strength !== 1 ? { zoomStrength: strength } : {}),
     ...filled('motion', sanitizeMotion(p.motion)),
     ...(captions ? { captions } : {}),
+    ...option('captionSize', p.captionSize, 0.6, 1.8),
     ...(webcamBubble ? { webcamBubble } : {}),
     ...(p.autoViews === true ? { autoViews: true } : {}),
     ...filled('views', views(p.views)),
     ...(title ? { title } : {}),
+    ...filled('overlays', overlays(p.overlays)),
+    ...filled('chapters', chapters(p.chapters)),
     ...(trim ? { trim } : {}),
     ...filled('cuts', ranges(p.cuts)),
     ...filled('keep', ranges(p.keep)),

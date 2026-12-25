@@ -147,6 +147,42 @@ describe('applyEdit', () => {
 
 describe('problemsOf', () => {
   const { inputSchema } = toolOf('edit')!
+  it('puts pictures and videos on top, changes and removes them', () => {
+    const media = [{ file: 'a.png', kind: 'image' as const, width: 800, height: 400 }, { file: 'b.webm', kind: 'video' as const, width: 1920, height: 1080, lengthSec: 6.5, transparent: true }]
+    const ask: EditRequest = { add_overlays: [{ file: 'C:\\a.png', start: 10, x: 0.8 }, { file: 'C:\\b.webm', start: 57 }] }
+    expect(problemsOf(toolOf('edit')!.inputSchema, ask)).toEqual([])
+    const { project, summary } = applyEdit(meta(), silences, ask, { media, style: null })
+    expect(summary).toBe('2 overlays added')
+    expect(project.overlays).toEqual([
+      { id: 'top-1', start: 10, end: 14, ...media[0], place: { x: 0.8, y: 0.5, w: 0.4 } },
+      { id: 'top-2', start: 57, end: 60, ...media[1] }
+    ])
+    // one that is moved keeps its length, and only what is given changes
+    const next = edit({ change_overlays: [{ id: 'top-1', start: 20, width: 0.6, camera: true }], remove_overlays: ['top-2'] }, meta(project)).project
+    expect(next.overlays).toEqual([{ id: 'top-1', start: 20, end: 24, ...media[0], place: { x: 0.8, y: 0.5, w: 0.6 }, camera: true }])
+    const full = edit({ change_overlays: [{ id: 'top-1', fill: true, camera: false }] }, meta(next)).project
+    expect(full.overlays).toEqual([{ id: 'top-1', start: 20, end: 24, ...media[0] }])
+    expect(edit({ remove_overlays: ['top-1'] }, meta(full)).project.overlays).toBeUndefined()
+    expect(refused({ change_overlays: [{ id: 'top-9', start: 2 }] }, meta(next))).toContain('there is no overlay "top-9"; there is top-1')
+    expect(edit({ change_overlays: [{ id: 'top-1', start: 5.5, end: 7.5 }] }, meta(next)).warnings.join()).toContain('is not seen')
+  })
+
+  it('replaces all chapters, and says when YouTube would not show them', () => {
+    const { project, warnings } = edit({ chapters: [{ at: 30, title: 'Second' }, { at: 0, title: 'First' }] })
+    expect(project.chapters!.map((c) => c.title)).toEqual(['First', 'Second'])
+    expect(warnings.join()).toContain('at least 3')
+    expect(edit({ chapters: [{ at: 0, title: 'A' }, { at: 20, title: 'B' }, { at: 35, title: 'C' }] }).warnings).toEqual([])
+    expect(edit({ chapters: [] }, meta(project)).project.chapters).toBeUndefined()
+    expect(refused({ chapters: [{ at: 80, title: 'Late' }] })).toContain('after the end')
+  })
+
+  it('takes a saved style first, so that the rest of the same wish counts more', () => {
+    const style = { background: { color: '#112233', paddingPx: 10, cornerRadiusPx: 5, backdrop: 'solid' as const }, aspect: '1:1' as const, motion: { speed: 'calm' as const } }
+    const { project } = applyEdit(meta({ title: 'Mine', zoomStrength: 0.7, cuts: [{ start: 10, end: 12 }] }), silences, { style: 'Shorts', look: { aspect: '9:16' } }, { media: [], style })
+    expect(project).toMatchObject({ title: 'Mine', aspect: '9:16', motion: { speed: 'calm' }, background: { color: '#112233' }, cuts: [{ start: 10, end: 12 }] })
+    expect(project.zoomStrength).toBeUndefined()
+  })
+
   it('names every wrong place, and what there is instead', () => {
     const found = problemsOf(inputSchema, { cut: [{ start: '1', end: 2, by: 3 }], add_zooms: [{ start: 1, end: 2, x: 1, y: 1, scale: 9 }], look: { aspect: '3:2' }, zoom: 1, views: [] })
     expect(found).toHaveLength(6)

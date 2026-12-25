@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { clock, roughly } from '../shared/edit/timeAxis'
 import { videoBitrate, videoSizes } from '../shared/render/scenePlan'
+import { copyChapters } from './chaptersPanel'
 import type { EditorSession } from './editorSession'
 import { api, editor, exporting, exportOpen, exportPicture, failed, settings, startExport, type ExportState } from './store'
 import { Brackets, Dialog, Icon, IconButton, Segmented } from './ui'
@@ -65,7 +66,7 @@ function Working({ x }: { x: ExportState }) {
 }
 
 function Done({ x }: { x: ExportState }) {
-  const { outPath, srtPath, bytes } = x.result!
+  const { outPath, srtPath, bytes, chapters } = x.result!
   const again = (): void => {
     exporting.value = null
   }
@@ -85,6 +86,7 @@ function Done({ x }: { x: ExportState }) {
       <p class="fine">Drag the picture straight into your browser or a folder.{srtPath ? ' The subtitles are saved next to the video.' : ''}</p>
       <footer>
         {editor.value && <button type="button" class="button quiet" onClick={again}>Export again</button>}
+        {chapters && <button type="button" class="button" title={chapters} onClick={() => copyChapters(chapters)}><Icon name="copy" />Copy chapters</button>}
         <button type="button" class="button primary" autofocus onClick={() => void api.revealInFolder(outPath).catch(failed('Could not open the folder.'))}><Icon name="folder" />Show in folder</button>
       </footer>
     </>

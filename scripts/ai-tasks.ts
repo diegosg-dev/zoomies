@@ -4,6 +4,7 @@ import { effectiveTimeline } from '../src/shared/edit/cuts'
 import type { EditorFocus } from '../src/shared/ipc'
 import { effectiveZoomSegments, zoomBlocks } from '../src/shared/planner/projectEdits'
 import type { RecordingMeta } from '../src/shared/recording/io'
+import type { SavedStyle } from '../src/shared/recording/styles'
 import { defaultProjectFile, type CaptionWord, type ProjectFile, type RecordedEvent, type Rect } from '../src/shared/recording/types'
 import { planScene, viewAt } from '../src/shared/render/scenePlan'
 
@@ -35,6 +36,10 @@ export interface AiTask {
   silences: CutRange[]
   slides: Slide[]
   focus?: EditorFocus
+  /** looks the user has saved */
+  styles?: SavedStyle[]
+  /** a picture that is ready next to the wishes */
+  picture?: { file: string; width: number; height: number; text: string }
   /** everything that is wrong with the result; empty = done */
   judge(after: ProjectFile, doings: Doings): string[]
 }
@@ -288,4 +293,58 @@ function secret(): AiTask {
   }
 }
 
-export const aiTasks = (): AiTask[] => [retake(), edges(), table(), calmer(), thisZoom(), spelling(), short(), pause(), look(), orders(), secret()]
+function chart(): AiTask {
+  const words = talk([1, 'This year we changed a lot of things'], [8, 'and here you can see how the sales went up month after month'], [16, 'next year we want to do even more'])
+  const base = made({ words, durationSec: 22, project: { cutSilences: false } })
+  return {
+    ...base, name: 'chart', wish: 'Show sales.png (it lies next to this list) on the right half of the video while I talk about the sales. Nothing else changes.',
+    picture: { file: 'sales.png', width: 800, height: 600, text: 'Sales' },
+    slides: [{ from: 0, boxes: page('Our year', { x: 120, y: 260, w: 700, h: 500, text: 'What we did', color: '#c9d4ea' }) }],
+    judge: (after) => {
+      const [o, ...more] = after.overlays ?? []
+      if (!o) return ['there is no picture on top']
+      const p = o.place
+      return [
+        ...(more.length > 0 ? ['there is more than one'] : []), ...(o.start > 8.8 || o.end < 11.5 ? ['it is not there while the sales are talked about'] : []),
+        ...(o.start < 6.5 || o.end > 16.2 ? ['it is there while something else is talked about'] : []),
+        ...(!p ? ['it covers the whole video'] : p.x - p.w / 2 < 0.48 || p.x + p.w / 2 > 1.02 ? ['it is not on the right half'] : p.w < 0.25 ? ['it is too small to read'] : []),
+        ...alone(base.meta.project, after, 'overlays')
+      ]
+    }
+  }
+}
+
+function usualLook(): AiTask {
+  const words = talk([1, 'A short tip about the search'])
+  const base = made({ words, durationSec: 12, project: { title: 'Search tip', trim: { start: 0.6, end: 11 } } })
+  const style = (color: string, aspect: '1:1' | '9:16'): SavedStyle['parts'] => ({ background: { color, paddingPx: 90, cornerRadiusPx: 30, backdrop: 'solid' }, aspect, cursor: { size: 1.6 } })
+  return {
+    ...base, name: 'usual-look', wish: 'Make it look like my other shorts.',
+    styles: [{ name: 'Course', parts: style('#0b7285', '1:1') }, { name: 'Shorts', parts: style('#d6336c', '9:16') }],
+    slides: [{ from: 0, boxes: page('Search') }],
+    judge: (after) => [
+      ...(after.background.color === '#d6336c' && after.background.paddingPx === 90 && after.aspect === '9:16' && after.cursor?.size === 1.6 ? [] : ['it does not look like the style "Shorts"']),
+      ...alone(base.meta.project, after, 'background', 'aspect', 'cursor')
+    ]
+  }
+}
+
+function sections(): AiTask {
+  const words = talk([1, 'Welcome to this little course'], [14, 'First we install the program'], [18, 'you download it and double click'], [40, 'Now the settings here you choose your language'], [66, 'And last we publish the page to the internet'], [80, 'That was it goodbye'])
+  const base = made({ words, durationSec: 90, project: { cutSilences: false } })
+  return {
+    ...base, name: 'chapters', wish: 'Make chapters for YouTube: the welcome, installing, the settings, and publishing.',
+    slides: [{ from: 0, boxes: page('Course') }],
+    judge: (after) => {
+      const all = after.chapters ?? []
+      const wanted: Array<[number, number]> = [[0, 1.1], [12, 14.4], [37, 40.4], [63, 66.4]]
+      return [
+        ...(all.length === wanted.length ? [] : [`there are ${all.length} chapters instead of ${wanted.length}`]),
+        ...wanted.flatMap(([from, to], i) => (all[i] && all[i].at >= from && all[i].at <= to ? [] : [`chapter ${i + 1} does not begin where the talk about it does`])),
+        ...(all.some((c) => c.title.length > 60) ? ['a title is too long'] : []), ...alone(base.meta.project, after, 'chapters')
+      ]
+    }
+  }
+}
+
+export const aiTasks = (): AiTask[] => [retake(), edges(), table(), calmer(), thisZoom(), spelling(), short(), pause(), look(), orders(), secret(), chart(), usualLook(), sections()]

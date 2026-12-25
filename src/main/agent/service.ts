@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
-import { applyEdit, type EditRequest } from '../../shared/ai/apply'
+import { applyEdit, type AdoptedOverlay, type EditRequest, type Fetched } from '../../shared/ai/apply'
 import { overviewOf, type Overview } from '../../shared/ai/overview'
 import { problemsOf } from '../../shared/ai/schema'
 import { settingsOf } from '../../shared/ai/settings'
@@ -14,6 +14,8 @@ import { effectiveCameraPath } from '../../shared/planner/projectEdits'
 import { cameraAt } from '../../shared/planner/zoomPlanner'
 import type { RecordingMeta } from '../../shared/recording/io'
 import { sanitizeProject } from '../../shared/recording/project'
+import type { StyleParts } from '../../shared/recording/styles'
+import { withNewCaptions } from '../../shared/captions/captions'
 import type { ProjectFile, ScreenSize, TimeRange } from '../../shared/recording/types'
 import { outputSize, videoSizes } from '../../shared/render/scenePlan'
 
@@ -34,6 +36,12 @@ export interface AgentHost {
   stills(req: StillsRequest): Promise<Uint8Array[]>
   /** why nothing that needs the computer's power can run now; null = it can */
   busy(): string | null
+  /** keep a copy of a picture or video in the recording's folder; `forget` deletes that copy */
+  adopt(dir: string, path: string): Promise<AdoptedOverlay>
+  forget(dir: string, file: string): Promise<void>
+  /** names of the user's saved styles */
+  styles(): string[]
+  style(dir: string, name: string): Promise<StyleParts>
   captionsDownloadBytes(): number
   captions(dir: string, meta: RecordingMeta, onProgress: (p: CaptionProgress) => void, signal: AbortSignal): Promise<ProjectFile>
   cancelExport(): Promise<void>
@@ -186,6 +194,9 @@ export class AgentService {
         ...(z.still ? { still: true } : {}), ...(z.glass ? { glass: true } : {}), ...(z.instant ? { instant: true } : {})
       })),
       views: o.views ? within(o.views) : undefined,
+      overlays: o.overlays.length > 0 ? within(o.overlays).map(({ width: _w, height: _h, place, ...one }) => ({ ...one, ...(place ? { x: place.x, y: place.y, width: place.w } : { fill: true }) })) : undefined,
+      styles: this.host.styles().length > 0 ? this.host.styles() : undefined,
+      chapters: o.chapters.length > 0 ? o.chapters.filter((c) => c.at >= from && c.at <= to) : undefined,
       clicks: o.clicks.filter(([t]) => t >= from && t <= to).map(([t, x, y]) => ({ t, x, y })),
       // the one in use when this part begins counts too
       windows: o.windows.length > 0 ? o.windows.filter((w, i) => w.at <= to && (o.windows[i + 1]?.at ?? Infinity) > from) : undefined,
@@ -249,12 +260,23 @@ export class AgentService {
     let before = meta.project
     let summary = ''
     let warnings: string[] = []
-    const project = await this.host.change(dir, (now) => {
-      before = now
-      const made = applyEdit({ ...meta, project: now }, silences, ask)
-      ;({ summary, warnings } = made)
-      return made.project
-    }, `${who}: ${describe(ask)}`)
+    const fetched: Fetched = { media: [], style: null }
+    let project: ProjectFile
+    try {
+      for (const o of ask.add_overlays ?? []) fetched.media.push(await this.host.adopt(dir, o.file))
+      if (ask.style) fetched.style = await this.host.style(dir, ask.style)
+      project = await this.host.change(dir, (now) => {
+        before = now
+        const made = applyEdit({ ...meta, project: now }, silences, ask, fetched)
+        ;({ summary, warnings } = made)
+        return made.project
+      }, `${who}: ${describe(ask)}`)
+    } catch (e) {
+      // nothing was changed, so nothing needs these copies
+      for (const { file } of fetched.media) await this.host.forget(dir, file).catch(() => undefined)
+      if (fetched.style?.background.image) await this.host.forget(dir, fetched.style.background.image).catch(() => undefined)
+      throw e
+    }
     await this.remember(dir, before, project)
     const now = overviewOf({ ...meta, project }, silences)
     return [text([
@@ -312,7 +334,7 @@ export class AgentService {
       let before = meta.project
       const after = await this.host.change(dir, (now) => {
         before = now
-        return { ...now, captions: { ...made.captions!, ...(now.captions?.size ? { size: now.captions.size } : {}) } }
+        return withNewCaptions(now, made.captions!)
       }, `${who} made captions`)
       await this.remember(dir, before, after)
       const repeats = made.captions!.repeats?.length ?? 0
@@ -330,7 +352,7 @@ export class AgentService {
       this.host.tell(`${who} is exporting the video.`)
       const r = await this.host.export(dir, { size, fps }, (part) => say(`${Math.floor(part * 100)}%`))
       this.host.tell('The video is ready.', r.outPath)
-      return `The video is ready: ${r.outPath} (${(r.bytes / 1e6).toFixed(1)} MB)${r.srtPath ? `, captions: ${r.srtPath}` : ''}`
+      return `The video is ready: ${r.outPath} (${(r.bytes / 1e6).toFixed(1)} MB)${r.srtPath ? `, captions: ${r.srtPath}` : ''}${r.chapters ? `\nChapters for the description:\n${r.chapters}` : ''}`
     })
   }
 
@@ -379,10 +401,11 @@ function pictureSize(screen: ScreenSize, aspect: ProjectFile['aspect'], longer =
 function describe(a: EditRequest): string {
   const n = (all: unknown[] | undefined, what: string): string[] => (all ? [`${all.length} ${what}`] : [])
   const zooms = [...(a.add_zooms ?? []), ...(a.change_zooms ?? []), ...(a.remove_zooms ?? [])]
+  const tops = [...(a.add_overlays ?? []), ...(a.change_overlays ?? []), ...(a.remove_overlays ?? [])]
   return [
     ...n(a.cut, 'cut'), ...n(a.restore, 'brought back'), ...(a.trim ? ['new beginning and end'] : []),
     ...n(zooms.length > 0 ? zooms : undefined, zooms.length === 1 ? 'zoom' : 'zooms'),
-    ...(a.views ? ['face and screen'] : []), ...(a.captions ? ['captions'] : []), ...(a.look ? ['look'] : []), ...(a.behavior ? ['movement and sound'] : [])
+    ...(a.views ? ['face and screen'] : []), ...(a.captions ? ['captions'] : []), ...n(tops.length > 0 ? tops : undefined, tops.length === 1 ? 'picture on top' : 'pictures on top'), ...(a.style ? ['style'] : []), ...(a.chapters ? ['chapters'] : []), ...(a.look ? ['look'] : []), ...(a.behavior ? ['movement and sound'] : [])
   ].join(', ')
 }
 

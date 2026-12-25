@@ -5,6 +5,7 @@ import { browserKit } from '../shared/render/browserKit'
 import { loadCaptionFont } from '../shared/render/captionFont'
 import { drawScene, type SceneKit } from '../shared/render/scene'
 import { planScene, sceneAt } from '../shared/render/scenePlan'
+import { openOverlays, type OpenOverlays } from './overlays'
 import { follow, openSource, type Source } from './render'
 
 /** black between the pictures of a sheet */
@@ -20,6 +21,7 @@ export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
   const { project, manifest } = meta
   const opened: Source[] = []
   let kit: SceneKit | null = null
+  let onTop: OpenOverlays | null = null
   const open = async (url: string): Promise<Source> => {
     const source = await openSource(url, req.software)
     opened.push(source)
@@ -32,6 +34,7 @@ export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
     const picture = image && backdrop === 'image' ? await loadBackdrop(media.folder, image) : null
     const timeline = req.cuts.length > 0 ? makeTimelineMap(req.cuts, manifest.durationSec) : null
     const plan = planScene(meta, { out, aspect: req.aspect, webcam, timeline })
+    onTop = raw ? null : await openOverlays(plan, media.folder, req.software)
     kit = browserKit(req.software)
     const canvas = new OffscreenCanvas(out.width, out.height)
     const ctx = canvas.getContext('2d', { alpha: false })
@@ -42,13 +45,14 @@ export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
     // a little later, so that rounding cannot select the picture before
     const screenFrames = follow(screen, req.at.map((t) => t + 0.004))
     const webcamFrames = webcam ? follow(webcam, req.at.map((t) => Math.max(0, t + 0.004 - (manifest.webcamOffsetSec ?? 0))), true) : null
+    const tops = onTop?.read(req.at) ?? null
     const made: Uint8Array[] = []
     try {
       for (const [i, t] of req.at.entries()) {
-        await Promise.all([screenFrames.next(), webcamFrames?.next()])
+        await Promise.all([screenFrames.next(), webcamFrames?.next(), tops?.next(t)])
         if (!screenFrames.ready()) throw new Error('the recorded video has no picture there')
         if (raw) screenFrames.picture.draw(ctx, 0, 0, screen.width, screen.height, 0, 0, out.width, out.height)
-        else drawScene(ctx, kit, sceneAt(plan, t, screenFrames.picture, webcamFrames?.ready() ? webcamFrames.picture : null, picture))
+        else drawScene(ctx, kit, sceneAt(plan, t, screenFrames.picture, webcamFrames?.ready() ? webcamFrames.picture : null, picture, tops?.picture))
         if (onSheet) {
           const x = (i % req.columns!) * (out.width + GAP)
           const y = Math.floor(i / req.columns!) * (out.height + GAP)
@@ -64,11 +68,12 @@ export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
       }
       if (sheet) made.push(await jpeg(sheet))
     } finally {
-      await Promise.all([screenFrames.close(), webcamFrames?.close()])
+      await Promise.all([screenFrames.close(), webcamFrames?.close(), tops?.close()])
     }
     return made
   } finally {
     kit?.dispose()
+    onTop?.dispose()
     for (const s of opened) s.dispose()
   }
 }

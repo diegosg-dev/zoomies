@@ -43,6 +43,9 @@ const ICONS = {
   face: '<rect width="20" height="16" x="2" y="4" rx="2.5"/><circle cx="12" cy="10.5" r="2.5"/><path d="M7 20c.4-3.4 2.3-5 5-5s4.6 1.6 5 5"/>',
   side: '<rect width="11" height="12" x="1.5" y="6" rx="2"/><rect width="7" height="12" x="15.5" y="6" rx="2"/><circle cx="19" cy="11" r="1"/>',
   screen: '<rect width="20" height="16" x="2" y="4" rx="2.5"/><rect fill="currentColor" width="6" height="4.5" x="13" y="12.5" rx="1"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 12.500 9 5 9-5M3 17l9 5 9-5"/>',
+  chapters: '<path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="2.6"/><path d="M9 6h11M9 12h11M9 18h7"/>',
+  copy: '<rect width="12" height="12" x="9" y="9" rx="2"/><path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/>',
   mirror: '<path d="M12 3v18M8 7l-5 10h5zM16 7l5 10h-5z"/>'
 } as const
 export type IconName = keyof typeof ICONS
@@ -61,6 +64,13 @@ export const Mark = ({ size = 20 }: { size?: number }) => (
     <path d="M4.1 4.1H18.5L5 18h6.2" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
     <circle cx="18.6" cy="18" r="3.5" fill="var(--accent)" />
   </svg>
+)
+
+export const Group = ({ title, children }: { title?: string; children: ComponentChildren }) => (
+  <section class="group">
+    {title && <h3>{title}</h3>}
+    {children}
+  </section>
 )
 
 /** The four corners of a viewfinder around their parent. */

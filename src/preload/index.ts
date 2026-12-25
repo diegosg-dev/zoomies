@@ -46,6 +46,11 @@ const api: ZoomiesApi = {
   copyAgentSetup: call('agent:copy-setup'),
   saveProject: call('project:save'),
   pickBackground: call('project:background'),
+  pickOverlay: call('project:overlay'),
+  saveStyle: call('styles:save'),
+  styleFor: call('styles:for'),
+  removeStyle: call('styles:remove'),
+  setUsualStyle: call('styles:usual'),
   transcribeCaptions: call('captions:transcribe'),
   onCaptionProgress: on('captions:progress'),
 
@@ -54,6 +59,7 @@ const api: ZoomiesApi = {
   cancelExport: call('export:cancel'),
   revealInFolder: call('export:reveal'),
   playFile: call('export:play'),
+  copyText: call('text:copy'),
   dragFile: (path) => ipcRenderer.send('export:drag', path),
   onExportProgress: on('export:progress'),
 

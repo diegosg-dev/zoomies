@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerSaveBlocker, screen, shell } from 'electron'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
@@ -24,6 +24,10 @@ import { Effort } from './effort'
 import { EngineClient, type RenderProgress } from './engineClient'
 import { cutsOf, exportFormat, exportVideo } from './exporter'
 import { adoptBackground, IMAGE_TYPES, library, makePoster, replaceFile, savePoster } from './library'
+import { adoptMedia, OVERLAY_TYPES } from './adoptMedia'
+import { Styles } from './styles'
+import { applyStyle } from '../shared/recording/styles'
+import { withNewCaptions } from '../shared/captions/captions'
 import { ProjectFileWatch, rescueProject } from './projectFile'
 import { mediaFolderUrl, mediaUrlFor, registerMediaScheme, serveMedia } from './media'
 import { Aim, Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
@@ -50,6 +54,8 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
   autoZoom: true,
   autoViews: true,
   motion: {},
+  styles: [],
+  usualStyle: null,
   liveView: true,
   exportsFolder: resolve(process.env.ZOOMIES_EXPORTS_DIR ?? join(app.getPath('videos'), 'Zoomies')),
   mic: true,
@@ -61,6 +67,7 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
 })
 /** videos made since the app was started; windows may ask for these and no other files */
 const exported = new Set<string>()
+const styles = new Styles(settings, join(app.getPath('userData'), 'styles'))
 const STOP_SHORTCUT = 'CommandOrControl+Shift+X'
 
 const isInside = (root: string, abs: string): boolean => abs === root || abs.startsWith(root + sep)
@@ -208,6 +215,14 @@ const recording = new RecordingController({
   leader: () => stream.shown,
   displayOf: (r) => displayOf(r.source),
   countdownSec: () => settings.get().countdown,
+  async finished(dir) {
+    const { usualStyle } = settings.get()
+    if (!usualStyle) return
+    const { project } = await readRecordingMeta(dir)
+    const parts = await styles.for(usualStyle, dir)
+    // a speed chosen for this recording counts more
+    await projectFile.save(dir, applyStyle(project, project.motion ? { ...parts, motion: project.motion } : parts))
+  },
   onEscape: (cb) => {
     if (cb) globalShortcut.register('Escape', cb)
     else globalShortcut.unregister('Escape')
@@ -414,6 +429,27 @@ app.whenReady().then(() => {
     })
     return picked.filePaths[0] ? adoptBackground(r.dir, picked.filePaths[0]) : null
   })
+  ipcMain.handle('project:overlay', async (_e, dir: string) => {
+    const r = await recordingAt(dir)
+    const picked = await dialog.showOpenDialog(win!, {
+      title: 'Choose a picture or video', properties: ['openFile'], filters: [{ name: 'Pictures and videos', extensions: OVERLAY_TYPES }]
+    })
+    return picked.filePaths[0] ? adoptMedia(resolveFfmpegPath(), r.dir, picked.filePaths[0]) : null
+  })
+  ipcMain.handle('styles:save', async (_e, dir: string, name: unknown) => {
+    const r = await recordingAt(dir)
+    await styles.save(String(name), r.dir, r.meta.project)
+    return settings.get()
+  })
+  ipcMain.handle('styles:for', async (_e, dir: string, name: unknown) => styles.for(String(name), (await recordingAt(dir)).dir))
+  ipcMain.handle('styles:remove', async (_e, name: unknown) => {
+    await styles.remove(String(name))
+    return settings.get()
+  })
+  ipcMain.handle('styles:usual', (_e, name: unknown) => {
+    styles.setUsual(name === null ? null : String(name))
+    return settings.get()
+  })
   let listening = false
   /** one at a time: they share files in the recording's folder */
   const captionsFor = async (dir: string, meta: RecordingMeta, report: (p: CaptionProgress) => void, signal?: AbortSignal): Promise<ProjectFile> => {
@@ -433,7 +469,7 @@ app.whenReady().then(() => {
     const made = await captionsFor(r.dir, r.meta, report)
     // edits made in the meantime win over the project the captions started from
     const now = (await readRecordingMeta(r.dir)).project
-    const project = { ...now, captions: { ...made.captions!, ...(now.captions?.size ? { size: now.captions.size } : {}) } }
+    const project = withNewCaptions(now, made.captions!)
     await projectFile.save(r.dir, project)
     return project
   })
@@ -482,14 +518,15 @@ app.whenReady().then(() => {
     const problem = await shell.openPath(exportedFile(path))
     if (problem) throw new Error(problem)
   })
+  ipcMain.handle('text:copy', (_e, text: unknown) => clipboard.writeText(String(text).slice(0, 20000)))
   ipcMain.on('export:drag', (e, path: string) => {
     e.sender.startDrag({ file: exportedFile(path), icon: nativeImage.createFromPath(join(__dirname, '../../assets/icon.png')).resize({ width: 64 }) })
   })
 
   ipcMain.handle('settings:get', () => settings.get())
   ipcMain.handle('settings:save', (_e, change: unknown) => {
-    // the folder is only ever set through its dialog
-    const { exportsFolder: _, ...rest } = (change ?? {}) as Record<string, unknown>
+    // the folder is only ever set through its dialog, and styles through their own calls
+    const { exportsFolder: _, styles: _styles, usualStyle: _usual, ...rest } = (change ?? {}) as Record<string, unknown>
     return settings.save(rest)
   })
   ipcMain.handle('settings:exports-folder', async () => {
@@ -534,6 +571,10 @@ app.whenReady().then(() => {
     media: mediaOf,
     stills: (req) => engine.stills(req),
     busy: notWhileFilming,
+    adopt: (dir, path) => adoptMedia(resolveFfmpegPath(), dir, path),
+    forget: (dir, file) => rm(join(dir, file), { force: true }),
+    styles: () => styles.names,
+    style: (dir, name) => styles.for(name, dir),
     captionsDownloadBytes,
     captions: captionsFor,
     cancelExport: () => engine.cancelRender(),

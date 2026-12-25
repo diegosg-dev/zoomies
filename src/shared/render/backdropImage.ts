@@ -1,4 +1,5 @@
-import type { SceneFrame } from './scene'
+import type { Overlay } from '../recording/types'
+import type { Picture, SceneFrame } from './scene'
 
 const loaded = new Map<string, Promise<SceneFrame['backdropImage']>>()
 
@@ -15,4 +16,21 @@ export function loadBackdrop(folder: string, file: string): Promise<SceneFrame['
     loaded.set(url, one)
   }
   return one
+}
+
+/** The still pictures that lie on top of a video, by file. One that cannot be read is left out. */
+export async function loadOverlayImages(folder: string, overlays: Overlay[]): Promise<{ pictures: Map<string, Picture>; dispose(): void }> {
+  const pictures = new Map<string, Picture>()
+  const bitmaps: ImageBitmap[] = []
+  for (const file of new Set(overlays.filter((o) => o.kind === 'image').map((o) => o.file))) {
+    const r = await fetch(folder + encodeURIComponent(file)).catch(() => null)
+    const b = r?.ok ? await createImageBitmap(await r.blob()).catch(() => null) : null
+    if (!b) {
+      console.error(`${file} cannot be shown`)
+      continue
+    }
+    bitmaps.push(b)
+    pictures.set(file, { width: b.width, height: b.height, draw: (ctx, ...rect) => ctx.drawImage(b, ...rect) })
+  }
+  return { pictures, dispose: () => bitmaps.forEach((b) => b.close()) }
 }

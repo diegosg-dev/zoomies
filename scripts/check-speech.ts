@@ -109,6 +109,6 @@ const main = async (): Promise<void> => {
   await Promise.all([0, 1].map(async () => { for (let next = todo.shift(); next; next = todo.shift()) await next() }))
   const sizes = late.map(Math.abs).sort((x, y) => x - y)
   console.log(`\nrepeats cut: ${total.found} of ${count}, others cut by mistake: ${total.extra}, clipped: ${total.clipped}`)
-  console.log(`words begin off by ${(sizes[Math.floor(sizes.length / 2)]! * 1000).toFixed(0)} ms (half), ${(sizes.at(-1)! * 1000).toFixed(0)} ms (worst); ${total.wrong} of ${total.said} words wrong where the repeat was cut`)
+  console.log(`first words after a pause begin off by ${(sizes[Math.floor(sizes.length / 2)]! * 1000).toFixed(0)} ms (half), ${(sizes.at(-1)! * 1000).toFixed(0)} ms (worst), words inside a sentence are not measured; ${total.wrong} of ${total.said} words wrong where the repeat was cut`)
 }
 void main().catch((e) => { console.error(e); process.exitCode = 1 }).finally(() => rmSync(work, { recursive: true, force: true }))

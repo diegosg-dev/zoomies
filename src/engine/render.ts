@@ -9,6 +9,7 @@ import { loadBackdrop } from '../shared/render/backdropImage'
 import { loadCaptionFont } from '../shared/render/captionFont'
 import { drawScene, type Picture, type SceneFrame, type SceneKit } from '../shared/render/scene'
 import { planScene, sceneAt } from '../shared/render/scenePlan'
+import { openOverlays, type OpenOverlays, type OverlayReader } from './overlays'
 import { KEY_SEC, MOST_IN_A_ROW, planSegments, shareOut } from '../shared/render/segments'
 import { closeEncoders, takeEncoders, type LaneEncoder } from './encoders'
 import { looksSame } from '../shared/render/unchanged'
@@ -156,6 +157,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
   let encoders: LaneEncoder[] = []
   let output: Output | null = null
   let kit: SceneKit | null = null
+  let onTop: OpenOverlays | null = null
   /** the first thing that went wrong stops every lane */
   let failed: Error | null = null
   const check = (): void => {
@@ -176,6 +178,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     const { folder } = media
     const image = meta.project.background.image
     const backdrop = image && meta.project.background.backdrop === 'image' ? await loadBackdrop(folder, image) : null
+    onTop = await openOverlays(plan, folder, req.software)
     kit = browserKit(req.software) // drawing one frame is never interrupted, so all lanes can share its helper canvases
 
     output = new Output({
@@ -285,6 +288,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
       }
       const screenFrames = follow(screen, times(0))
       const webcamFrames = webcam ? follow(webcam, times(meta.manifest.webcamOffsetSec ?? 0), true) : null
+      let tops: OverlayReader | null = null
       try {
         for (const s of parted()) {
           if (s.i >= writing + ahead) {
@@ -294,18 +298,20 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
               await new Promise<void>((r) => wake.push(r))
             }
           }
-          let last: { scene: SceneFrame; screen: number | null; webcam: number | null; j: number } | null = null
+          let last: { scene: SceneFrame; screen: number | null; webcam: number | null; tops: string; j: number } | null = null
+          await tops?.close()
+          tops = onTop!.read(Array.from({ length: s.end - s.start }, (_, i) => sourceTime(s.start + i)))
           let size = 0
           let key = -Infinity
           for (let j = s.start; j < s.end; j++) {
             check()
-            await Promise.all([screenFrames.next(), webcamFrames?.next()])
+            await Promise.all([screenFrames.next(), webcamFrames?.next(), tops.next(sourceTime(j))])
             const face = webcamFrames?.ready() ? webcamFrames.picture : null
-            const scene = sceneAt(plan, sourceTime(j), screenFrames.picture, face, backdrop)
-            const now = { scene, screen: screenFrames.timestamp(), webcam: webcamFrames?.timestamp() ?? null, j }
+            const scene = sceneAt(plan, sourceTime(j), screenFrames.picture, face, backdrop, tops.picture)
+            const now = { scene, screen: screenFrames.timestamp(), webcam: webcamFrames?.timestamp() ?? null, tops: tops.timestamps(), j }
             // the very last picture is always there, so that the video has its full length
             const repeats = last !== null && j < total - 1 && j - last.j < longest &&
-              last.screen === now.screen && last.webcam === now.webcam && looksSame(last.scene, scene)
+              last.screen === now.screen && last.webcam === now.webcam && last.tops === now.tops && looksSame(last.scene, scene)
             if (repeats) {
               report(canvas, s.i === writing)
               continue
@@ -329,7 +335,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
         }
         await encoder.flush()
       } finally {
-        await Promise.all([screenFrames.close(), webcamFrames?.close()])
+        await Promise.all([screenFrames.close(), webcamFrames?.close(), tops?.close()])
       }
     }
     // an encoder that breaks down stops answering, so its lane would wait forever
@@ -345,6 +351,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
   } finally {
     closeEncoders(encoders)
     kit?.dispose()
+    onTop?.dispose()
     for (const s of opened) s.dispose()
   }
 }

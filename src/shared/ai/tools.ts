@@ -50,6 +50,12 @@ const place = {
   scale: number(1, MOST_ZOOM, '1.5 to 2.2 looks calm')
 }
 
+const overlayPlace = {
+  x: number(0, 1, 'its middle, 0 = left edge of the finished picture, 1 = right edge'),
+  y: number(0, 1, 'its middle, 0 = top, 1 = bottom'),
+  width: number(0.05, 1, 'part of the width of the finished picture; the height follows')
+}
+
 /** Every field of `edit` apart from the recording; ai/apply.ts carries them out. */
 export const EDIT_FIELDS: Record<string, Schema> = {
   cut: list(range, 'Parts to leave out. Cut between words: about 0.1 s before the first word that stays, 0.15 s after the last.'),
@@ -70,6 +76,24 @@ export const EDIT_FIELDS: Record<string, Schema> = {
     size: number(0.6, 1.8, '1 = normal'),
     fix: list(object({ id: { type: 'string' }, text: { type: 'string', maxLength: 300 } }, ['id', 'text']), 'Correct misheard text by the id of the sentence. The same number of words keeps each word lit up in time.')
   }),
+  add_overlays: list(
+    object({
+      file: { type: 'string', maxLength: 1000, description: 'full path on this computer: png, jpg, webp, mp4, webm, mov, mkv or gif. Zoomies keeps a copy.' },
+      ...span, ...overlayPlace, camera: flag('the small camera stays on top of it')
+    }, ['file', 'start']),
+    'Pictures or videos on top of the video, for example an animation you made; the voice goes on under them and their own sound is not used. Without x, y and width it fills the picture. A video without end stays for its length, a picture for 4 seconds. Transparent PNG, WebM and MOV work: the video shows through.'
+  ),
+  change_overlays: list(
+    object({ id: { type: 'string' }, ...span, ...overlayPlace, fill: flag('true: it fills the picture again'), camera: flag('the small camera stays on top of it') }, ['id']),
+    'Change overlays from get_recording. Only what is given changes.'
+  ),
+  remove_overlays: list({ type: 'string' }, 'Ids of overlays to remove.'),
+  style: { type: 'string', maxLength: 60, description: 'Name of a saved style of the user, from get_recording. Applied before everything else in this call.' },
+  chapters: {
+    type: 'array', minItems: 0, maxItems: 100,
+    items: object({ at: sec('seconds of the recording'), title: { type: 'string', maxLength: 100, description: 'a few words' } }, ['at', 'title']),
+    description: 'All chapters of the video; they replace the ones that are there, an empty list removes them. They follow cuts by themselves. YouTube wants at least 3, each at least 10 seconds long.'
+  },
   look: object({
     title: { type: 'string', maxLength: 120 },
     aspect: choice(ASPECTS, 'shape of the video'),

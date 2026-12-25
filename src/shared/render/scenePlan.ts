@@ -8,6 +8,7 @@ import { bubbleAt, defaultWebcamBubbleOptions, planWebcamBubble, type BubblePath
 import { cameraAt, visibleRect, type CameraPath } from '../planner/zoomPlanner'
 import type { RecordingMeta } from '../recording/io'
 import type { Rect, ScreenSize, VideoAspect } from '../recording/types'
+import { overlayRect, overlaysAt, planOverlays, type PlannedOverlay, type ShownOverlay } from './overlays'
 import { cursorStateAt, defaultCursorOptions, type CursorState } from './cursor'
 import { layoutFrom, layoutRects, VIEW_MOVE_SEC, viewShares, type Layout, type LayoutRects } from './layout'
 import { contentRect, type Picture, type SceneFrame } from './scene'
@@ -35,6 +36,7 @@ export interface ScenePlan {
   /** who fills the picture when; null = always the screen */
   views: { stretches: ViewStretch[]; rects: LayoutRects; moveSec: number } | null
   glasses: GlassPath[]
+  overlays: PlannedOverlay[]
   /** how long the shutter is open for every picture; 0 = no motion blur */
   shutterSec: number
   captions: boolean
@@ -159,8 +161,9 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
   }
   const captions = opts.captions ?? meta.project.captions?.enabled ?? false
   const glasses = planGlasses(zooms, pointer, { screen, durationSec: duration, instant: project.motion?.speed === 'instant' })
+  const overlays = planOverlays(project.overlays ?? [], timeline, duration)
   const shutterSec = SHUTTER_SEC * (project.motion?.blur ?? 1)
-  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, views, glasses, shutterSec, captions }
+  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, views, glasses, overlays, shutterSec, captions }
 }
 
 /** The moment of the finished video that shows moment t of the recording. */
@@ -205,13 +208,18 @@ function motionAt(plan: ScenePlan, t: number, cursor: CursorState | null, aspect
   return { motion, trail: { from: before.visible ? before : cursor, to: pointer(t + (closes - at)) } }
 }
 
+/** What is on top at original-timeline time t; whoever draws the scene has to have these pictures ready. */
+export const shownOverlays = (plan: ScenePlan, t: number): ShownOverlay[] => (plan.overlays.length > 0 ? overlaysAt(plan.overlays, finishedTime(plan, t)) : [])
+
 /** Describe the video frame at original-timeline time t, ready for drawScene. */
 export function sceneAt(
   plan: ScenePlan,
   t: number,
   picture: Picture,
   webcam: Picture | null = null,
-  backdropImage: SceneFrame['backdropImage'] = null
+  backdropImage: SceneFrame['backdropImage'] = null,
+  /** the picture of something on top; null when it is not there yet */
+  onTop: (shown: ShownOverlay) => Picture | null = () => null
 ): SceneFrame {
   const { meta } = plan
   const { captions } = meta.project
@@ -220,6 +228,11 @@ export function sceneAt(
   const layout = webcam ? layoutAt(plan, finishedTime(plan, t)) : null
   // next to the camera, a reshaped video shows a part of the screen that has the shape of its place there
   const aspect = plan.viewAspect && layout ? layout.screen.w / layout.screen.h : plan.viewAspect
+  const overlays = shownOverlays(plan, t).flatMap((shown) => {
+    const { overlay, alpha } = shown
+    const own = onTop(shown)
+    return own ? [{ id: overlay.id, picture: own, rect: overlayRect(overlay, plan.out), alpha, transparent: overlay.transparent === true, underCamera: overlay.camera === true }] : []
+  })
   return {
     out: plan.out,
     screen: plan.screen,
@@ -234,6 +247,7 @@ export function sceneAt(
     cursor,
     caption: plan.captions && captions ? captionStateAt({ ...captions, enabled: true }, t) : null,
     webcam: webcam && plan.bubble ? { picture: webcam, rect: bubbleAt(plan.bubble, finishedTime(plan, t)) } : null,
-    backdropImage
+    backdropImage,
+    ...(overlays.length > 0 ? { overlays } : {})
   }
 }

@@ -5,7 +5,7 @@ import { clock, tickStep } from '../shared/edit/timeAxis'
 import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
 import { freeSpan, MIN_ZOOM_SEC, type ZoomBlock } from '../shared/planner/projectEdits'
 import type { ViewStretch } from '../shared/planner/viewPlanner'
-import type { SceneView, TimeRange } from '../shared/recording/types'
+import type { Overlay, SceneView, TimeRange } from '../shared/recording/types'
 import type { EditorSession } from './editorSession'
 import { drag, Icon } from './ui'
 
@@ -170,6 +170,83 @@ function ViewPill({ session, view: v, scale }: { session: EditorSession; view: V
   )
 }
 
+const MIN_TOP_SEC = 0.5
+
+function TopPill({ session, overlay: o, scale, row, rows }: { session: EditorSession; overlay: Overlay; scale: Scale; row: number; rows: number }) {
+  const begin = (e: PointerEvent, part: 'move' | 'start' | 'end'): void => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    const key = `top-${Date.now()}`
+    const whole = { start: 0, end: session.duration }
+    drag(e, (dx) => {
+      const edge = part === 'end' ? o.end : o.start
+      const by = snap(edge + dx / scale.px, [session.time.value.moment], SNAP_PX / scale.px) - edge
+      const { start, end } = part === 'move' ? moveRange(o, by, whole) : resizeRange(o, part, by, whole, MIN_TOP_SEC)
+      session.changeOverlay(o, { start, end }, key)
+    }, (moved) => {
+      if (!moved) session.selectOverlay(o.id)
+      else session.selection.value = { kind: 'overlay', id: o.id }
+    })
+  }
+  const name = o.kind === 'image' ? 'Picture' : 'Video'
+  const wide = (o.end - o.start) * scale.px
+  return (
+    <button
+      type="button" class="view-pill top-pill" aria-pressed={session.selectedOverlay.value?.id === o.id}
+      style={{ ...box(scale, o), top: `${(row / rows) * 100}%`, bottom: `${(1 - (row + 1) / rows) * 100}%` }}
+      aria-label={`${name} on top at ${clock(o.start)}`} title="Drag to move, pull an end to change its length"
+      onPointerDown={(e) => begin(e, 'move')} onClick={(e) => e.detail === 0 && session.selectOverlay(o.id)}
+    >
+      <i class="grip start" onPointerDown={(e) => begin(e, 'start')} />
+      {wide > 26 && rows < 3 && <Icon name={o.kind === 'image' ? 'look' : 'camera'} size={rows > 1 ? 11 : 14} />}
+      {wide > 74 && rows === 1 && <span>{name}</span>}
+      <i class="grip end" onPointerDown={(e) => begin(e, 'end')} />
+    </button>
+  )
+}
+
+/** Pictures and videos on top; those at the same time share the height. */
+function TopLane({ session, scale }: { session: EditorSession; scale: Scale }) {
+  const all = session.project.value.overlays!
+  const ends: number[] = []
+  const rows = new Map([...all].sort((a, b) => a.start - b.start).map((o) => {
+    const free = ends.findIndex((e) => e <= o.start + 0.01)
+    const row = free < 0 ? ends.length : free
+    ends[row] = o.end
+    return [o.id, row]
+  }))
+  return (
+    <div class="tl-lane tops" aria-label="On top">
+      {all.map((o) => <TopPill key={o.id} session={session} overlay={o} scale={scale} row={rows.get(o.id)!} rows={ends.length} />)}
+    </div>
+  )
+}
+
+/** Little flags in the ruler. */
+const ChapterFlags = ({ session, scale }: { session: EditorSession; scale: Scale }) => (
+  <>
+    {(session.project.value.chapters ?? []).map((c, i) => {
+      const begin = (e: PointerEvent): void => {
+        if (e.button !== 0) return
+        e.stopPropagation()
+        e.preventDefault()
+        const before = session.project.value
+        const key = `chapter-${Date.now()}`
+        drag(e, (dx) => {
+          const at = Math.max(0, Math.min(session.duration, snap(c.at + dx / scale.px, [session.time.value.moment], SNAP_PX / scale.px)))
+          session.edit(() => ({ ...before, chapters: before.chapters!.map((x, k) => (k === i ? { ...x, at } : x)) }), key)
+        }, (moved) => {
+          if (moved) return
+          session.panel.value = 'chapters'
+          session.player.value?.seekMoment(c.at)
+        })
+      }
+      return <button type="button" key={i} class="tl-flag" style={{ left: `${scale.x(c.at)}px` }} title={c.title} aria-label={`Chapter ${c.title} at ${clock(c.at)}`} onPointerDown={begin} onClick={(e) => e.detail === 0 && session.player.value?.seekMoment(c.at)} />
+    })}
+  </>
+)
+
 /** Who fills the picture: the face, the screen, or both. Only with a camera. */
 const ViewLane = ({ session, scale }: { session: EditorSession; scale: Scale }) => (
   <div class="tl-lane views" aria-label="Face and screen">
@@ -329,15 +406,18 @@ export function Timeline({ session }: { session: EditorSession }) {
   }
 
   const chosen = session.selection.value
+  const tops = (session.project.value.overlays?.length ?? 0) > 0
   return (
     <section class="timeline" aria-label="Timeline">
       <div class="tl-view" ref={view} onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}>
-        <div class="tl-content" data-views={session.views.value !== null} style={{ width: `${total}px` }}>
+        <div class="tl-content" data-views={session.views.value !== null} data-tops={tops} style={{ width: `${total}px` }}>
           <div class="tl-scrub" onPointerDown={scrub}>
             <Ruler scale={scale} duration={duration} from={(scrollLeft - 100) / px} to={(scrollLeft + width) / px} />
+            <ChapterFlags session={session} scale={scale} />
           </div>
           <ZoomLane session={session} scale={scale} timeAt={timeAt} />
           {session.views.value && <ViewLane session={session} scale={scale} />}
+          {tops && <TopLane session={session} scale={scale} />}
           <div class="tl-lane sound" aria-label="Sound" onPointerDown={mark}>
             <Waveform session={session} scale={scale} scrollLeft={scrollLeft} width={width} />
             <Cuts session={session} scale={scale} />

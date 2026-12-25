@@ -1,4 +1,5 @@
 import { computed, signal } from '@preact/signals'
+import { withNewCaptions } from '../shared/captions/captions'
 import { addCut, effectiveCuts, effectiveTimeline, restoreRange, trimOf } from '../shared/edit/cuts'
 import { record, redo, startHistory, undo } from '../shared/edit/history'
 import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
@@ -7,7 +8,8 @@ import { editZoom, freeSpan, MIN_ZOOM_SEC, removeZoom, zoomBlocks, type ZoomBloc
 import { recordedViews, type ViewStretch } from '../shared/planner/viewPlanner'
 import type { RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
-import type { ProjectFile, SceneView, TimeRange } from '../shared/recording/types'
+import { applyStyle } from '../shared/recording/styles'
+import type { Chapter, Overlay, ProjectFile, SceneView, TimeRange } from '../shared/recording/types'
 import type { PlayerTime, PreviewPlayer } from './player'
 import { api, dateOf, failed, toast } from './store'
 
@@ -18,14 +20,17 @@ export type Selection =
   | { kind: 'cut'; range: TimeRange }
   /** the stretch with one view around this moment */
   | { kind: 'view'; at: number }
+  | { kind: 'overlay'; id: string }
   | null
 
-export const PANELS = ['look', 'zoom', 'cursor', 'camera', 'captions', 'audio'] as const
+export const PANELS = ['look', 'zoom', 'cursor', 'camera', 'top', 'captions', 'chapters', 'audio'] as const
 export type Panel = (typeof PANELS)[number]
 
 const SAVE_AFTER_MS = 400
 const NEW_ZOOM_SEC = 2.5
 const NEW_ZOOM_SCALE = 1.8
+/** a new picture on top stays this long */
+const PICTURE_SEC = 4
 
 /** One recording being edited: the project with undo, what is selected, and the player. */
 export class EditorSession {
@@ -54,6 +59,11 @@ export class EditorSession {
   /** who fills the picture when, in recorded time; null without a camera */
   readonly views
   readonly selectedView
+  readonly selectedOverlay
+  /** the finished video against the recording; null = nothing is cut */
+  readonly timeline
+  /** the chapter that was just added, by its time: its title is waiting to be typed */
+  readonly newChapter = signal<number | null>(null)
 
   private saveTimer: number | null = null
   private saving: Promise<void> = Promise.resolve()
@@ -77,10 +87,15 @@ export class EditorSession {
       const s = this.selection.value
       return s?.kind === 'zoom' ? (this.zooms.value.find((z) => z.id === s.id && !z.disabled) ?? null) : null
     })
+    this.timeline = computed(() => effectiveTimeline(load.cuts, this.project.value, this.duration))
+    this.selectedOverlay = computed(() => {
+      const s = this.selection.value
+      return s?.kind === 'overlay' ? (this.project.value.overlays?.find((o) => o.id === s.id) ?? null) : null
+    })
     this.views = computed<ViewStretch[] | null>(() => {
       const project = this.project.value
       if (!load.media.webcam || project.webcamBubble?.enabled === false) return null
-      return recordedViews(this.current.value, effectiveTimeline(load.cuts, project, this.duration))
+      return recordedViews(this.current.value, this.timeline.value)
     })
     this.selectedView = computed(() => {
       const s = this.selection.value
@@ -93,6 +108,7 @@ export class EditorSession {
     const s = this.selection.value
     const zoom = this.selectedZoom.value
     const view = this.selectedView.value
+    const top = this.selectedOverlay.value
     return {
       dir: this.dir, at: this.time.value.moment, playing: this.playing.value,
       selected:
@@ -100,6 +116,7 @@ export class EditorSession {
         : s?.kind === 'cut' ? { kind: 'cut', ...s.range }
         : zoom ? { kind: 'zoom', id: zoom.id, start: zoom.startSec, end: zoom.endSec }
         : view ? { kind: 'view', start: view.start, end: view.end, view: view.view }
+        : top ? { kind: 'overlay', id: top.id, start: top.start, end: top.end }
         : null
     }
   }
@@ -275,6 +292,65 @@ export class EditorSession {
     if (v && !this.playing.value && (moment < v.start || moment > v.end)) this.player.value?.seekMoment((v.start + v.end) / 2)
   }
 
+  // ---------- on top ----------
+
+  async addOverlay(): Promise<void> {
+    try {
+      const made = await api.pickOverlay(this.dir)
+      if (!made) return
+      const id = `own-${Date.now().toString(36)}`
+      const start = Math.max(0, Math.min(this.time.value.moment, this.duration - 1))
+      const end = Math.min(this.duration, start + (made.lengthSec ?? PICTURE_SEC))
+      this.edit((p) => ({ ...p, overlays: [...(p.overlays ?? []), { id, start, end, ...made }] }))
+      this.selectOverlay(id)
+    } catch (e) {
+      failed('Could not use this file.')(e)
+    }
+  }
+  changeOverlay(o: Overlay, change: Partial<Overlay>, key: string | null = null): void {
+    this.edit((p) => ({ ...p, overlays: p.overlays?.map((x) => (x.id === o.id ? { ...x, ...change } : x)) }), key && `${key}:${o.id}`)
+  }
+  deleteOverlay(o: Overlay): void {
+    // its file stays in the folder, so that this can be undone
+    this.edit((p) => ({ ...p, overlays: p.overlays?.filter((x) => x.id !== o.id) }))
+    this.selection.value = null
+  }
+  selectOverlay(id: string): void {
+    this.selection.value = { kind: 'overlay', id }
+    this.panel.value = 'top'
+    const o = this.selectedOverlay.value
+    const { moment } = this.time.value
+    if (o && !this.playing.value && (moment < o.start + 0.2 || moment >= o.end)) this.player.value?.seekMoment(Math.min(o.start + 0.4, (o.start + o.end) / 2))
+  }
+
+  // ---------- chapters ----------
+
+  addChapter(): void {
+    const at = Math.max(0, this.time.value.moment)
+    const all = this.project.value.chapters ?? []
+    this.panel.value = 'chapters'
+    const there = all.find((c) => Math.abs(c.at - at) < 0.5)
+    if (!there) this.edit((p) => ({ ...p, chapters: [...all, { at, title: `Chapter ${all.length + 1}` }] }))
+    this.newChapter.value = there?.at ?? at
+  }
+  changeChapter(c: Chapter, change: Partial<Chapter>): void {
+    this.edit((p) => ({ ...p, chapters: p.chapters?.map((x) => (x.at === c.at ? { ...x, ...change } : x)) }))
+  }
+  deleteChapter(c: Chapter): void {
+    this.edit((p) => ({ ...p, chapters: p.chapters?.filter((x) => x.at !== c.at) }))
+  }
+
+  // ---------- saved styles ----------
+
+  async useStyle(name: string): Promise<void> {
+    try {
+      const parts = await api.styleFor(this.dir, name)
+      this.edit((p) => applyStyle(p, parts))
+    } catch (e) {
+      failed('Could not use this style.')(e)
+    }
+  }
+
   // ---------- captions ----------
 
   async makeCaptions(): Promise<void> {
@@ -284,7 +360,7 @@ export class EditorSession {
     try {
       const made = await api.transcribeCaptions(this.dir)
       this.modelBytes.value = 0
-      this.edit((p) => ({ ...p, captions: made.captions! }))
+      this.edit((p) => withNewCaptions(p, made.captions!))
       const repeats = made.captions!.repeats?.length ?? 0
       if (repeats > 0 && this.project.value.cutRepeats !== false) toast('info', `Also cut out: ${repeats === 1 ? 'one sentence' : `${repeats} sentences`} you began and said again.`)
     } catch (e) {

@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { CutRange } from '../shared/audio/silence'
 import { CUT_GRID_FPS, effectiveTimeline } from '../shared/edit/cuts'
+import { chapterLines, finishedChapters } from '../shared/edit/chapters'
 import type { ExportOptions, ExportResult, RecordingMedia } from '../shared/ipc'
 import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
 import type { VideoAspect } from '../shared/recording/types'
@@ -124,7 +125,8 @@ export async function exportVideo(job: ExportJob): Promise<ExportResult> {
       ffmpeg: job.ffmpeg, recordingDir: job.dir, meta, videoPath: picture, outPath, timeline,
       captions: project.captions?.enabled ?? false, sound: await sound
     })
-    return { outPath, srtPath, bytes: (await stat(outPath)).size }
+    const chapters = chapterLines(finishedChapters(project.chapters ?? [], timeline, manifest.durationSec)) || null
+    return { outPath, srtPath, chapters, bytes: (await stat(outPath)).size }
   } finally {
     giveUp.abort()
     await sound.catch(() => undefined)

@@ -28,6 +28,8 @@ let focus: EditorFocus | null
 let cancelExport: () => void
 /** the file in the recording's folder */
 let steps: string
+/** what was copied into the recording's folder for an edit */
+let copies: string[]
 const meta = (): RecordingMeta => ({
   manifest: {
     version: 1, app: 'zoomies', createdAt: '2026-12-24T10:00:00Z', durationSec: 60, screen: { width: 2880, height: 1800, scaleFactor: 1.5 },
@@ -43,6 +45,7 @@ const said = async (made: Promise<AgentContent[]>): Promise<string> => (await ma
 beforeEach(() => {
   project = defaultProjectFile()
   notes = []
+  copies = []
   told = []
   asked = []
   focus = null
@@ -74,6 +77,18 @@ beforeEach(() => {
     },
     busy: () => null,
     captionsDownloadBytes: () => 0,
+    adopt: async (_dir, path) => {
+      if (!path.endsWith('.png')) throw new Error(`There is no file "${path}".`)
+      copies.push('overlay-1.png')
+      return { file: 'overlay-1.png', kind: 'image', width: 800, height: 400 }
+    },
+    forget: async (_dir, file) => void (copies = copies.filter((c) => c !== file)),
+    styles: () => ['Tutorials'],
+    style: async (_dir, name) => {
+      if (name !== 'Tutorials') throw new Error(`There is no style "${name}"; there is "Tutorials".`)
+      copies.push('background-1.png')
+      return { background: { color: '#112233', paddingPx: 10, cornerRadiusPx: 5, backdrop: 'image', image: 'background-1.png' }, aspect: '1:1' }
+    },
     captions: async (_d, m) => sanitizeProject({ ...m.project, captions: { enabled: true, segments: [{ id: 'cap-0', startSec: 1, endSec: 2, text: 'Hi', words: null }] } }),
     export: (_d, _o, onProgress) => new Promise((ok, no) => {
       onProgress(0.4)
@@ -199,6 +214,27 @@ describe('AgentService', () => {
     expect(behavior).toMatchObject({ cut_silences: true, zoom_stay: 2.5, speed: 'normal' })
   })
 
+  it('puts files on top and uses saved styles, and keeps no copy when an edit is refused', async () => {
+    const read = JSON.parse(await said(call('get_recording'))) as Record<string, unknown>
+    expect(read.styles).toEqual(['Tutorials'])
+    expect(read.overlays).toBeUndefined()
+
+    await expect(call('edit', { add_overlays: [{ file: '/home/me/chart.png', start: 4 }], remove_zooms: ['nothing'] })).rejects.toThrow('there is no zoom')
+    await expect(call('edit', { style: 'Tutorials', add_overlays: [{ file: '/home/me/none.gif', start: 4 }] })).rejects.toThrow('There is no file')
+    await expect(call('edit', { style: 'Mine', add_overlays: [{ file: '/home/me/chart.png', start: 4 }] })).rejects.toThrow('there is "Tutorials"')
+    expect(copies).toEqual([])
+    expect(project).toEqual(defaultProjectFile())
+
+    await call('edit', { style: 'Tutorials', add_overlays: [{ file: '/home/me/chart.png', start: 4, x: 0.7, width: 0.5 }] })
+    expect(notes.at(-1)).toContain('1 picture on top, style')
+    expect(project).toMatchObject({ aspect: '1:1', background: { image: 'background-1.png' }, overlays: [{ id: 'top-1', start: 4, end: 8, file: 'overlay-1.png' }] })
+    expect(copies).toEqual(['overlay-1.png', 'background-1.png'])
+    expect((JSON.parse(await said(call('get_recording'))) as { overlays: unknown }).overlays).toEqual([
+      { id: 'top-1', start: 4, end: 8, file: 'overlay-1.png', kind: 'image', x: 0.7, y: 0.5, width: 0.5 }
+    ])
+    await call('undo')
+    expect(project).toEqual(defaultProjectFile())
+  })
   it('stops an export or captions, and says so', async () => {
     expect(await said(call('cancel_job'))).toBe('Nothing is running.')
     await call('export')
@@ -229,8 +265,8 @@ describe('AgentService', () => {
     await expect(call('export', { size: 999 })).rejects.toThrow('720, 1080, 1440')
     expect(await said(call('export'))).toContain('Still working on the export of rec-1: 40%')
     await expect(call('make_captions')).rejects.toThrow('still busy with the export')
-    finish({ outPath: 'C:\\v.mp4', srtPath: null, bytes: 5e6 })
-    expect(await said(call('check_job'))).toBe('The video is ready: C:\\v.mp4 (5.0 MB)')
+    finish({ outPath: 'C:\\v.mp4', srtPath: null, chapters: '0:00 Hello', bytes: 5e6 })
+    expect(await said(call('check_job'))).toBe('The video is ready: C:\\v.mp4 (5.0 MB)\nChapters for the description:\n0:00 Hello')
     expect(told).toEqual(['Claude Code is exporting the video.', 'The video is ready.'])
   })
 

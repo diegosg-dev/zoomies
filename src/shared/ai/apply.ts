@@ -1,10 +1,13 @@
 import type { CutRange } from '../audio/silence'
+import { chapterProblem, finishedChapters } from '../edit/chapters'
 import { activeCuts, addCut, automaticCuts, effectiveTimeline, mergeRanges, MIN_VIDEO_SEC, trimOf } from '../edit/cuts'
 import { MIN_VIEW_SEC, setView } from '../edit/views'
 import { editZoom, MIN_ZOOM_SEC, removeZoom, zoomBlocks, zoomGapSec } from '../planner/projectEdits'
 import type { RecordingMeta } from '../recording/io'
+import { planOverlays } from '../render/overlays'
 import { sanitizeProject } from '../recording/project'
-import type { CaptionSegment, ProjectFile, SceneView, TimeRange, VideoAspect, ZoomEdit, ZoomSpeed } from '../recording/types'
+import { applyStyle, type StyleParts } from '../recording/styles'
+import type { CaptionSegment, Chapter, Overlay, ProjectFile, SceneView, TimeRange, VideoAspect, ZoomEdit, ZoomSpeed } from '../recording/types'
 
 interface ZoomChange {
   start?: number
@@ -17,6 +20,26 @@ interface ZoomChange {
   instant?: boolean
 }
 
+interface OverlayChange {
+  start?: number
+  end?: number
+  x?: number
+  y?: number
+  width?: number
+  camera?: boolean
+}
+
+/** What had to be fetched before the edit could be carried out. */
+export interface Fetched {
+  /** the files of `add_overlays` in their order, already in the recording's folder */
+  media: AdoptedOverlay[]
+  style: StyleParts | null
+}
+export type AdoptedOverlay = Pick<Overlay, 'file' | 'kind' | 'width' | 'height' | 'lengthSec' | 'transparent'>
+
+/** a picture that nobody gave a length for stays this long */
+const PICTURE_SEC = 4
+
 /** What `edit` takes (tools.ts has the limits, already checked by schema.ts). */
 export interface EditRequest {
   cut?: TimeRange[]
@@ -27,6 +50,11 @@ export interface EditRequest {
   remove_zooms?: string[]
   views?: Array<TimeRange & { view: SceneView | 'auto' }>
   captions?: { show?: boolean; size?: number; fix?: Array<{ id: string; text: string }> }
+  add_overlays?: Array<OverlayChange & { file: string; start: number }>
+  change_overlays?: Array<OverlayChange & { id: string; fill?: boolean }>
+  remove_overlays?: string[]
+  style?: string
+  chapters?: Chapter[]
   look?: {
     title?: string; aspect?: VideoAspect; backdrop?: 'wallpaper' | 'gradient' | 'solid' | 'blur'; wallpaper?: string; color?: string
     padding?: number; corners?: number; pointer_size?: number; pointer?: boolean
@@ -128,7 +156,7 @@ function badCuts(meta: RecordingMeta, project: ProjectFile, silences: CutRange[]
  * silently repairs what it does not like; a program that cannot watch the video
  * has to be told instead.
  */
-export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRequest): Edited {
+export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRequest, fetched: Fetched = { media: [], style: null }): Edited {
   const { durationSec, screen, files } = meta.manifest
   const problems: string[] = []
   const warnings: string[] = []
@@ -149,6 +177,11 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
       const r = fit(one, where)
       if (r) act(r, one, where)
     })
+
+  if (fetched.style) {
+    project = applyStyle(project, fetched.style)
+    done.push(`style ${ask.style}`)
+  }
 
   // ---------- what Zoomies does by itself comes first: it decides which zooms there are ----------
   const b = ask.behavior
@@ -299,6 +332,59 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
     }
   }
 
+  // ---------- on top ----------
+  const placeOf = (o: OverlayChange, now?: Overlay['place']): Overlay['place'] =>
+    o.x === undefined && o.y === undefined && o.width === undefined ? now
+      : { x: o.x ?? now?.x ?? 0.5, y: o.y ?? now?.y ?? 0.5, w: o.width ?? now?.w ?? 0.4 }
+  const overlayOf = (id: string, where: string): Overlay | undefined => {
+    const all = project.overlays ?? []
+    const found = all.find((o) => o.id === id)
+    if (!found) problems.push(`${where}: there is no overlay "${id}"; there is ${all.map((o) => o.id).join(', ') || 'none'}`)
+    return found
+  }
+  ask.remove_overlays?.forEach((id, i) => {
+    if (overlayOf(id, `remove_overlays[${i}]`)) project = { ...project, overlays: project.overlays!.filter((o) => o.id !== id) }
+  })
+  if (ask.remove_overlays) done.push(`${count(ask.remove_overlays.length, 'overlay')} removed`)
+  ask.change_overlays?.forEach((c, i) => {
+    const where = `change_overlays[${i}]`
+    const o = overlayOf(c.id, where)
+    const r = o && fit({ start: c.start ?? o.start, end: c.end ?? (c.start === undefined ? o.end : c.start + o.end - o.start) }, where)
+    if (!r) return
+    const { place, camera, ...rest } = o
+    const next = c.fill ? undefined : placeOf(c, place)
+    const over: Overlay = { ...rest, ...r, ...(next ? { place: next } : {}), ...((c.camera ?? camera) ? { camera: true } : {}) }
+    project = { ...project, overlays: project.overlays!.map((x) => (x.id === c.id ? over : x)) }
+  })
+  if (ask.change_overlays) done.push(`${count(ask.change_overlays.length, 'overlay')} changed`)
+  ask.add_overlays?.forEach((o, i) => {
+    const where = `add_overlays[${i}]`
+    const file = fetched.media[i]
+    if (!file) return void problems.push(`${where}: the file could not be used`)
+    const r = fit({ start: o.start, end: o.end ?? o.start + (file.lengthSec ?? PICTURE_SEC) }, where)
+    if (!r) return
+    let n = 1
+    while (project.overlays?.some((x) => x.id === `top-${n}`)) n++
+    const place = placeOf(o)
+    project = { ...project, overlays: [...(project.overlays ?? []), { id: `top-${n}`, ...r, ...file, ...(place ? { place } : {}), ...(o.camera ? { camera: true } : {}) }] }
+  })
+  if (ask.add_overlays) done.push(`${count(ask.add_overlays.length, 'overlay')} added`)
+  if (ask.add_overlays || ask.change_overlays) {
+    const timeline = effectiveTimeline(silences, project, durationSec)
+    const seen = new Set(planOverlays(project.overlays ?? [], timeline, durationSec).map((o) => o.overlay.id))
+    for (const o of project.overlays ?? []) if (!seen.has(o.id)) warnings.push(`overlay ${o.id} (${span(o)}) is not seen: that part is cut out of the video`)
+  }
+
+  // ---------- chapters ----------
+  if (ask.chapters) {
+    ask.chapters.forEach((one, i) => {
+      if (one.at >= durationSec) problems.push(`chapters[${i}]: begins after the end of the recording (${t(durationSec)})`)
+      if (!one.title.trim()) problems.push(`chapters[${i}]: needs a title`)
+    })
+    project = { ...project, chapters: ask.chapters }
+    done.push(ask.chapters.length > 0 ? count(ask.chapters.length, 'chapter') : 'chapters removed')
+  }
+
   // ---------- look ----------
   const l = ask.look
   if (l) {
@@ -321,8 +407,13 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
   if (problems.length > 0) throw new EditRefused(problems)
   const clean = sanitizeProject(project)
   if (ask.cut || ask.restore || ask.trim || ask.behavior?.cut_silences !== undefined || ask.behavior?.cut_repeats !== undefined) warnings.push(...badCuts(meta, clean, silences, ask.cut ?? []))
+  if (clean.chapters && (ask.chapters || ask.cut || ask.trim)) {
+    const timeline = effectiveTimeline(silences, clean, durationSec)
+    const problem = chapterProblem(finishedChapters(clean.chapters, timeline, durationSec), timeline?.durationNew ?? durationSec)
+    if (problem) warnings.push(problem)
+  }
   if (JSON.stringify(clean) === JSON.stringify(sanitizeProject(meta.project))) {
-    throw new EditRefused([done.length > 0 ? 'the video is already like that' : 'say what to change: cut, restore, trim, add_zooms, change_zooms, remove_zooms, views, captions, look or behavior'])
+    throw new EditRefused([done.length > 0 ? 'the video is already like that' : 'say what to change: cut, restore, trim, add_zooms, change_zooms, remove_zooms, views, captions, overlays, style, chapters, look or behavior'])
   }
   return { project: clean, summary: done.join(', '), warnings }
 }

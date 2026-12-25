@@ -29,6 +29,8 @@ export interface ControllerDeps {
   leader?(): { zoom: HeldZoom | null; view: SceneView | null } | null
   displayOf(settings: RecordingRequest): Display
   countdownSec(): number
+  /** a recording is complete, and nobody has seen it yet */
+  finished?(dir: string): Promise<void>
   /** Escape gives up while the numbers are showing */
   onEscape(cb: (() => void) | null): void
   /** tells the main window what happened */
@@ -294,6 +296,7 @@ export class RecordingController {
     try {
       const dir = deps.session.activeDir!
       await deps.session.stop(endAtMs)
+      await deps.finished?.(dir).catch((e) => console.error('finishing touches:', e)) // the recording is fine without them
       this.end({ type: 'stopped', dir })
     } catch (e) {
       this.end({ type: 'fail', message: e instanceof Error ? e.message : String(e) })

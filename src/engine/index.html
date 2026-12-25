@@ -2,7 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: zoomies-media:; media-src 'self' blob: zoomies-media:; connect-src 'self' ws: zoomies-media:; font-src 'self' data:; object-src 'none'; base-uri 'none'" />
+    <!-- worker-src: mediabunny merges the transparency of videos on top in a worker it makes itself -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' data: blob: zoomies-media:; media-src 'self' blob: zoomies-media:; connect-src 'self' ws: zoomies-media:; font-src 'self' data:; object-src 'none'; base-uri 'none'" />
     <title>Zoomies engine</title>
   </head>
   <body>

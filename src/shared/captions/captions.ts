@@ -265,3 +265,10 @@ export function applyTranscription(project: ProjectFile, words: CaptionWord[], d
     }
   }
 }
+
+/** New captions in the place of the old ones, in the size that was chosen. */
+export function withNewCaptions(now: ProjectFile, made: CaptionsSettings): ProjectFile {
+  const { captionSize, ...rest } = now
+  const size = now.captions ? now.captions.size : captionSize
+  return { ...rest, captions: { ...made, ...(size ? { size } : {}) } }
+}

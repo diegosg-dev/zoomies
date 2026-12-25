@@ -12,6 +12,13 @@ export const EXAMPLES = {
   zoomOff: { zooms: [{ id: 'auto-2', startSec: 55.1, endSec: 60.3, center: { x: 300, y: 200 }, scale: 2, disabled: true }] },
   zoomMoved: { zooms: [{ id: 'auto-3', startSec: 70, endSec: 78, center: { x: 1200, y: 640 }, scale: 1.6, moved: true }] },
   views: { views: [{ start: 0, end: 9.5, view: 'face' }, { start: 20, end: 34, view: 'side' }] },
+  chapters: { chapters: [{ at: 0, title: 'What we build' }, { at: 95, title: 'Setting it up' }] },
+  overlays: {
+    overlays: [
+      { id: 'top-1', start: 12, end: 18, file: 'chart.png', kind: 'image', width: 1200, height: 800, place: { x: 0.7, y: 0.4, w: 0.45 } },
+      { id: 'top-2', start: 30, end: 36.5, file: 'intro.webm', kind: 'video', width: 1920, height: 1080, lengthSec: 6.5, transparent: true }
+    ]
+  },
   look: {
     title: 'A better title', aspect: '9:16', motion: { speed: 'calm', blur: 0.5 }, zoomStrength: 0.8,
     background: { color: '#5b5fd9', paddingPx: 48, cornerRadiusPx: 20, backdrop: 'gradient', wallpaper: 'ember' },
@@ -46,7 +53,7 @@ undo and export. The rest of this page is only for programs that can read and wr
 Change how the finished video looks by editing **\`project.json\`**, and nothing else. While the recording is open in
 Zoomies, it takes over a change within a second, and the user sees it and can undo it with Ctrl+Z.
 
-- Never change, move or delete any other file here: the recording cannot be made again.
+- Never change, move or delete a file that is here: the recording cannot be made again.
 - Read \`project.json\` right before every change, keep what you do not mean to change, and write all of it.
   The user may be editing at the same time.
 - After a change wait two seconds and read \`${AI_FILES.overview}\` again: it shows what Zoomies made of it. Zoomies drops
@@ -128,6 +135,25 @@ Only with a camera. \`face\` = only the camera, \`side\` = both next to each oth
 ${json(EXAMPLES.views)}
 
 Where nothing is chosen, \`"autoViews": true\` lets Zoomies decide; otherwise it is the screen.
+
+## Chapters
+
+They follow cuts by themselves, are written into the video, and come as lines for its description:
+
+${json(EXAMPLES.chapters)}
+
+YouTube wants at least three, each at least ten seconds long.
+
+## Pictures and videos on top
+
+Put a copy of the file into this folder (PNG, JPG, WebP, MP4 or WebM; transparent ones work) and name it here. \`width\`
+and \`height\` are its own size, \`lengthSec\` how long its video is:
+
+${json(EXAMPLES.overlays)}
+
+\`place\`: its middle and its width as parts (0 to 1) of the finished picture; without it, it fills the picture. The
+voice goes on under it, and its own sound is not used. \`"camera": true\` keeps the small camera on top of it.
+For a file that is transparent add \`"transparent": true\`, or it gets a shadow like a window.
 
 ## Look and sound
 

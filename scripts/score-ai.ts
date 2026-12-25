@@ -1,9 +1,12 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { createCanvas, type Canvas } from '@napi-rs/canvas'
+import { execFileSync } from 'node:child_process'
+import { createCanvas, loadImage, type Canvas, type Image } from '@napi-rs/canvas'
+import { adoptMedia } from '../src/main/adoptMedia'
 import { AgentService, type AgentHost, type UndoStep } from '../src/main/agent/service'
 import { help } from '../src/shared/ai/commandLine'
 import type { ToolName } from '../src/shared/ai/tools'
+import { resolveFfmpegPath } from '../src/shared/ffmpeg'
 import { makeTimelineMap } from '../src/shared/audio/silence'
 import type { StillsRequest } from '../src/shared/engineApi'
 import { nodeKit } from '../src/shared/render/frameRenderer'
@@ -45,7 +48,7 @@ function paint(slide: Slide): Canvas {
   }
   return canvas
 }
-const canvasPicture = (c: Canvas): Picture => ({ width: c.width, height: c.height, draw: (ctx, ...rect) => ctx.drawImage(c as unknown as CanvasImageSource, ...rect) })
+const canvasPicture = (c: Canvas | Image): Picture => ({ width: c.width, height: c.height, draw: (ctx, ...rect) => ctx.drawImage(c as unknown as CanvasImageSource, ...rect) })
 
 /** The same as src/engine/stills.ts, without a browser. */
 async function stills(task: AiTask, req: StillsRequest): Promise<Uint8Array[]> {
@@ -61,12 +64,18 @@ async function stills(task: AiTask, req: StillsRequest): Promise<Uint8Array[]> {
   const webcam = !req.raw && meta.manifest.files.webcam && meta.project.webcamBubble?.enabled !== false ? canvasPicture(face) : null
   const plan = planScene(meta, { out, aspect: req.aspect, webcam, timeline: req.cuts.length > 0 ? makeTimelineMap(req.cuts, meta.manifest.durationSec) : null })
   const kit = nodeKit()
+  // of a video on top only its first picture is shown here
+  const onTop = new Map<string, Picture>()
+  for (const { file, kind } of plan.overlays.map((o) => o.overlay)) {
+    const path = join(folder(task), file)
+    onTop.set(file, canvasPicture(await loadImage(kind === 'image' ? path : execFileSync(resolveFfmpegPath(), ['-loglevel', 'error', '-i', path, '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'], { maxBuffer: 64e6 }))))
+  }
   const one = (t: number): Canvas => {
     const canvas = createCanvas(out.width, out.height)
     const ctx = canvas.getContext('2d')
     const screen = canvasPicture(paint(task.slides.filter((s) => s.from <= t).at(-1) ?? task.slides[0]!))
     if (req.raw) screen.draw(ctx as unknown as Ctx2D, 0, 0, W, H, 0, 0, out.width, out.height)
-    else drawScene(ctx as unknown as Ctx2D, kit, sceneAt(plan, t, screen, webcam))
+    else drawScene(ctx as unknown as Ctx2D, kit, sceneAt(plan, t, screen, webcam, null, ({ overlay }) => onTop.get(overlay.file) ?? null))
     return canvas
   }
   const jpeg = (c: Canvas): Uint8Array => c.toBuffer('image/jpeg', 85)
@@ -102,6 +111,9 @@ function hostOf(task: AiTask): AgentHost {
       return after
     },
     media: () => ({ folder: dir }) as unknown as ReturnType<AgentHost['media']>, stills: (req) => stills(task, req), busy: () => null,
+    adopt: (to, path) => adoptMedia(resolveFfmpegPath(), to, path), forget: async (from, file) => rmSync(join(from, file), { force: true }),
+    styles: () => task.styles?.map((s) => s.name) ?? [],
+    style: async (_dir, name) => task.styles?.find((s) => s.name === name)?.parts ?? none(),
     captionsDownloadBytes: () => 0, captions: none, cancelExport: async () => undefined,
     undoSteps: async (d) => (existsSync(undoFile(d)) ? JSON.parse(readFileSync(undoFile(d), 'utf8')) as unknown : []),
     saveUndoSteps: async (d, steps: UndoStep[]) => writeFileSync(undoFile(d), JSON.stringify(steps)),
@@ -115,6 +127,17 @@ async function start(): Promise<void> {
   for (const task of aiTasks()) {
     await writeRecordingMeta(folder(task), task.meta)
     writeFileSync(calls(task), '')
+    if (!task.picture) continue
+    const { file, width, height, text } = task.picture
+    const canvas = createCanvas(width, height)
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, width, height)
+    ctx.fillStyle = '#2f6fed'
+    for (let i = 0; i < 6; i++) ctx.fillRect(60 + i * 118, height - 60 - i * 70 - 60, 80, i * 70 + 60)
+    ctx.font = 'bold 48px sans-serif'
+    ctx.fillText(text, 60, 80)
+    writeFileSync(join(root, file), canvas.toBuffer('image/png'))
   }
   writeFileSync(join(root, 'WISHES.md'), `# Wishes\n\nEach has its own recording, which is open in Zoomies. Fulfil it with the tools, called like this:\n\n    npm run -s score:ai -- <name> <tool> '<JSON>'\n\nBegin with: npm run -s score:ai -- help\n\n${aiTasks().map((t) => `- **${t.name}**: ${t.wish}`).join('\n')}\n`)
   console.log(`${readFileSync(join(root, 'WISHES.md'), 'utf8')}\n(${root})`)

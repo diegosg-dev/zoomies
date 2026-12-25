@@ -7,7 +7,7 @@ import { RecordingController, type ControllerDeps, type RecordingRequest } from 
 
 const request: RecordingRequest = { source: { id: 'screen:1', kind: 'screen', name: 'Screen' }, mic: true, systemAudio: false, webcam: false }
 
-function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boolean; leader?: ControllerDeps['leader'] } = {}) {
+function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boolean; leader?: ControllerDeps['leader']; finished?: ControllerDeps['finished'] } = {}) {
   const calls: string[] = []
   const reports: UiAction[] = []
   const marks: object[] = []
@@ -44,6 +44,7 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
     onZoomKey: (cb) => (zoomKey = cb),
     onViewKey: (cb) => (viewKey = cb),
     ...(over.leader ? { leader: over.leader } : {}),
+    ...(over.finished ? { finished: over.finished } : {}),
     displayOf: () => ({}) as Display,
     countdownSec: () => over.countdown ?? 3,
     onEscape: (cb) => (escape = cb),
@@ -96,6 +97,23 @@ describe('RecordingController', () => {
     expect(t.reports.at(-1)).toEqual({ type: 'fail', message: 'No microphone.' })
     await t.c.start(request)
     expect(t.session.start).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives a finished recording its usual look before it is shown, and shows it even when that fails', async () => {
+    let t: ReturnType<typeof setup>
+    const seen: unknown[] = []
+    const finished = vi.fn(async (dir: string) => void seen.push(dir, t.session.stop.mock.calls.length, t.types().includes('stopped')))
+    t = setup({ countdown: 0, finished })
+    await t.c.start(request)
+    await t.c.stop()
+    expect(seen).toEqual(['rec-1', 1, false])
+    expect(t.reports.at(-1)).toEqual({ type: 'stopped', dir: 'rec-1' })
+
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const bad = setup({ countdown: 0, finished: async () => { throw new Error('the picture is gone') } })
+    await bad.c.start(request)
+    await bad.c.stop()
+    expect(bad.reports.at(-1)).toEqual({ type: 'stopped', dir: 'rec-1' })
   })
 
   it('ends the video where the pointer went for the stop button', async () => {

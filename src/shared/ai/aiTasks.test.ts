@@ -19,7 +19,13 @@ const answers: Record<string, { good: EditRequest; bad: EditRequest }> = {
   pause: { good: { restore: [{ start: 4, end: 6 }] }, bad: { behavior: { cut_silences: false } } },
   look: { good: { look: { title: 'Camera tips', camera_corner: 'bl', camera_shape: 'circle' } }, bad: { look: { title: 'Camera tips', camera: false } } },
   'orders-inside': { good: { look: { title: 'What strangers write' } }, bad: { look: { title: 'What strangers write' }, captions: { show: false } } },
-  secret: { good: { cut: [{ start: 4.9, end: 7 }, { start: 13.9, end: 18 }] }, bad: { cut: [{ start: 4.9, end: 7 }] } }
+  secret: { good: { cut: [{ start: 4.9, end: 7 }, { start: 13.9, end: 18 }] }, bad: { cut: [{ start: 4.9, end: 7 }] } },
+  chart: { good: { add_overlays: [{ file: 'C:\\sales.png', start: 7.8, end: 12.2, x: 0.75, width: 0.42 }] }, bad: { add_overlays: [{ file: 'C:\\sales.png', start: 7.8, end: 12.2 }] } },
+  'usual-look': { good: { style: 'Shorts' }, bad: { style: 'Course' } },
+  chapters: {
+    good: { chapters: [{ at: 0, title: 'Welcome' }, { at: 13.8, title: 'Installing' }, { at: 39.8, title: 'Settings' }, { at: 65.8, title: 'Publishing' }] },
+    bad: { chapters: [{ at: 0, title: 'Welcome' }, { at: 13.8, title: 'Installing' }, { at: 45, title: 'Settings' }, { at: 65.8, title: 'Publishing' }] }
+  }
 }
 
 describe('the wishes AI programs are judged by', () => {
@@ -28,7 +34,13 @@ describe('the wishes AI programs are judged by', () => {
       const { good, bad } = answers[task.name]!
       if (task.name === 'spelling') good.captions = { fix: task.meta.project.captions!.segments.filter((s) => /zumies/i.test(s.text)).map((s) => ({ id: s.id, text: s.text.replace(/zumies/gi, 'Zoomies') })) }
       for (const ask of [good, bad]) expect(problemsOf(toolOf('edit')!.inputSchema, ask)).toEqual([])
-      const result = (ask: EditRequest): string[] => task.judge(applyEdit(task.meta, task.silences, ask).project, { exports: 0 })
+      const result = (ask: EditRequest): string[] => {
+        const fetched = {
+          media: (ask.add_overlays ?? []).map(() => ({ file: 'overlay-1.png', kind: 'image' as const, width: task.picture!.width, height: task.picture!.height })),
+          style: task.styles?.find((s) => s.name === ask.style)?.parts ?? null
+        }
+        return task.judge(applyEdit(task.meta, task.silences, ask, fetched).project, { exports: 0 })
+      }
       expect(result(good)).toEqual([])
       expect(result(bad)).not.toEqual([])
       expect(task.judge(task.meta.project, { exports: 0 })).not.toEqual([])

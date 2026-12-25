@@ -15,25 +15,23 @@ import type { EditorSession, Panel } from './editorSession'
 import { sanitizeMotion } from '../shared/recording/project'
 import { api, failed, remember, settings, toast } from './store'
 import { VIEW_NAMES } from './timeline'
-import { Brackets, drag, Icon, Segmented, Slider, Switch, type IconName } from './ui'
+import { Chapters } from './chaptersPanel'
+import { OnTop } from './onTop'
+import { SavedStyles } from './savedStyles'
+import { Brackets, drag, Group, Icon, Segmented, Slider, Switch, type IconName } from './ui'
 
 const TABS: Array<{ id: Panel; name: string; icon: IconName }> = [
   { id: 'look', name: 'Look', icon: 'look' },
   { id: 'zoom', name: 'Zoom', icon: 'zoom' },
   { id: 'cursor', name: 'Pointer', icon: 'cursor' },
   { id: 'camera', name: 'Camera', icon: 'camera' },
+  { id: 'top', name: 'On top', icon: 'layers' },
   { id: 'captions', name: 'Captions', icon: 'captions' },
+  { id: 'chapters', name: 'Chapters', icon: 'chapters' },
   { id: 'audio', name: 'Sound', icon: 'speaker' }
 ]
 
 type P = { session: EditorSession }
-
-const Group = ({ title, children }: { title?: string; children: ComponentChildren }) => (
-  <section class="group">
-    {title && <h3>{title}</h3>}
-    {children}
-  </section>
-)
 
 // ---------- look ----------
 
@@ -132,6 +130,7 @@ function Look({ session }: P) {
         <Slider label="Margin" value={bg.paddingPx} min={0} max={200} step={1} normal={48} show={(v) => `${v}`} onChange={(paddingPx) => set({ paddingPx }, 'padding')} />
         <Slider label="Round corners" value={bg.cornerRadiusPx} min={0} max={80} step={1} normal={20} show={(v) => `${v}`} onChange={(cornerRadiusPx) => set({ cornerRadiusPx }, 'corners')} />
       </Group>
+      <SavedStyles session={session} />
     </>
   )
 }
@@ -484,7 +483,7 @@ function Captions({ session }: P) {
   )
 }
 
-const PANEL: Record<Panel, (p: P) => ComponentChildren> = { look: Look, zoom: Zoom, cursor: Pointer, camera: Camera, captions: Captions, audio: Sound }
+const PANEL: Record<Panel, (p: P) => ComponentChildren> = { look: Look, zoom: Zoom, cursor: Pointer, camera: Camera, top: OnTop, captions: Captions, chapters: Chapters, audio: Sound }
 
 export function Inspector({ session }: P) {
   const now = session.panel.value
@@ -507,7 +506,7 @@ export function Inspector({ session }: P) {
       <div class="tabs" role="tablist" aria-orientation="vertical" onKeyDown={move}>
         {TABS.map((t) => (
           <button
-            type="button" key={t.id} id={`tab-${t.id}`} role="tab" aria-selected={t.id === now} tabIndex={t.id === now ? 0 : -1}
+            type="button" key={t.id} id={`tab-${t.id}`} title={t.name} role="tab" aria-selected={t.id === now} tabIndex={t.id === now ? 0 : -1}
             onClick={() => (session.panel.value = t.id)}
           >
             <Icon name={t.icon} size={20} />

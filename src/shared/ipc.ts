@@ -1,7 +1,9 @@
 import type { CaptureSettings, CaptureSource } from './capture/capture'
+import type { AdoptedOverlay } from './ai/apply'
 import type { CutRange } from './audio/silence'
 import type { RecordingMeta } from './recording/io'
 import type { MotionSettings, ProjectFile, RecordingManifest, SceneView, ScreenSize, TimeRange, ZoomSpeed } from './recording/types'
+import type { SavedStyle, StyleParts } from './recording/styles'
 import type { UiAction } from './recorder/uiState'
 import type { HeldZoom, LiveInput } from './planner/liveCamera'
 import type { StreamInput } from './stream/director'
@@ -39,6 +41,8 @@ export interface ExportProgress {
 export interface ExportResult {
   outPath: string
   srtPath: string | null
+  /** lines for the description of the video; null = it has no chapters */
+  chapters: string | null
   bytes: number
 }
 
@@ -78,6 +82,9 @@ export interface AppSettings {
   autoViews: boolean
   /** how the camera moves in new recordings */
   motion: MotionSettings
+  styles: SavedStyle[]
+  /** the style new recordings begin with; null = Zoomies' own look */
+  usualStyle: string | null
   /** show what is filmed on another screen while recording */
   liveView: boolean
   exportsFolder: string
@@ -95,7 +102,7 @@ export interface EditorFocus {
   /** the playhead */
   at: number
   playing: boolean
-  selected: (TimeRange & { kind: 'zoom'; id: string }) | (TimeRange & { kind: 'part' | 'cut' }) | (TimeRange & { kind: 'view'; view: SceneView }) | null
+  selected: (TimeRange & { kind: 'zoom' | 'overlay'; id: string }) | (TimeRange & { kind: 'part' | 'cut' }) | (TimeRange & { kind: 'view'; view: SceneView }) | null
 }
 
 /** What the floating recorder bar shows. */
@@ -250,6 +257,15 @@ export interface ZoomiesApi {
   saveProject(dir: string, project: ProjectFile): Promise<ProjectFile>
   /** let the user choose a background picture; returns its file name in the recording folder */
   pickBackground(dir: string): Promise<string | null>
+  /** let the user choose a picture or video for the top; it is copied into the recording folder */
+  pickOverlay(dir: string): Promise<AdoptedOverlay | null>
+  /** keep the look of this recording under a name */
+  saveStyle(dir: string, name: string): Promise<AppSettings>
+  /** what a saved style changes in this recording */
+  styleFor(dir: string, name: string): Promise<StyleParts>
+  removeStyle(name: string): Promise<AppSettings>
+  /** new recordings begin with it; null = with Zoomies' own look */
+  setUsualStyle(name: string | null): Promise<AppSettings>
   /** transcribe the recording's audio into captions (local engine only) */
   transcribeCaptions(dir: string): Promise<ProjectFile>
   onCaptionProgress(cb: (p: CaptionProgress) => void): void
@@ -260,6 +276,7 @@ export interface ZoomiesApi {
   cancelExport(): Promise<void>
   revealInFolder(path: string): Promise<void>
   playFile(path: string): Promise<void>
+  copyText(text: string): Promise<void>
   /** hand a finished video to whatever the user drags it onto */
   dragFile(path: string): void
   onExportProgress(cb: (p: ExportProgress) => void): void

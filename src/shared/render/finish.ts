@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import { measureLoudness } from '../audio/decode'
 import { activityTimes, timelineFromLoudness, type TimelineMap } from '../audio/silence'
 import { captionsToSrt } from '../captions/captions'
+import { chapterMetadata, finishedChapters } from '../edit/chapters'
 import type { RecordingMeta } from '../recording/io'
 import { audioMixGraph, MIX_RATE, PcmCutter } from './audioMix'
 
@@ -116,15 +117,19 @@ export async function finishExport(o: FinishOptions): Promise<{ srtPath: string 
   const { meta } = o
   const partial = `${o.outPath}.partial.mp4`
   const ownSound = `${o.videoPath}.sound.m4a`
+  const about = `${o.videoPath}.chapters.txt`
+  const chapters = finishedChapters(meta.project.chapters ?? [], o.timeline, meta.manifest.durationSec)
   try {
     const sound = o.sound === undefined ? await makeSound(o, ownSound) : o.sound
+    if (chapters.length > 0) await writeFile(about, chapterMetadata(chapters, Number(lengthOf(o))), 'utf8')
     await finished(spawn(o.ffmpeg, [
-      '-y', '-hide_banner', '-loglevel', 'error', '-i', o.videoPath, ...(sound ? ['-i', sound, '-map', '0:v', '-map', '1:a'] : ['-map', '0:v']),
+      '-y', '-hide_banner', '-loglevel', 'error', '-i', o.videoPath, ...(sound ? ['-i', sound] : []), ...(chapters.length > 0 ? ['-f', 'ffmetadata', '-i', about] : []),
+      '-map', '0:v', ...(sound ? ['-map', '1:a'] : []), ...(chapters.length > 0 ? ['-map_chapters', sound ? '2' : '1'] : []),
       '-c', 'copy', '-t', lengthOf(o), '-movflags', '+faststart', partial
     ], { windowsHide: true }), 'saving the video')
     await rename(partial, o.outPath)
   } finally {
-    await Promise.all([rm(partial, { force: true }), rm(ownSound, { force: true })])
+    await Promise.all([rm(partial, { force: true }), rm(ownSound, { force: true }), rm(about, { force: true })])
   }
 
   if (!o.captions) return { srtPath: null }

@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute } from 'node:path'
 import { sanitizeMotion } from '../shared/recording/project'
+import { sanitizeStyles } from '../shared/recording/styles'
 import { COUNTDOWNS, type AppSettings } from '../shared/ipc'
 
 /** Accept only what has the right type; everything else keeps its value. */
@@ -9,12 +10,16 @@ export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
   const flag = (k: 'mic' | 'systemAudio' | 'webcam' | 'autoZoom' | 'autoViews' | 'liveView'): boolean => (typeof r[k] === 'boolean' ? r[k] : base[k])
   const id = (k: 'micId' | 'webcamId' | 'sourceId'): string | null =>
     r[k] === null || (typeof r[k] === 'string' && r[k].length < 1000) ? (r[k] as string | null) : base[k]
+  const styles = r.styles === undefined ? base.styles : sanitizeStyles(r.styles)
+  const usual = r.usualStyle === null || typeof r.usualStyle === 'string' ? r.usualStyle : base.usualStyle
   return {
     countdown: COUNTDOWNS.find((c) => c === r.countdown) ?? base.countdown,
     exportsFolder: typeof r.exportsFolder === 'string' && isAbsolute(r.exportsFolder) ? r.exportsFolder : base.exportsFolder,
     autoZoom: flag('autoZoom'),
     autoViews: flag('autoViews'),
     motion: r.motion === undefined ? base.motion : sanitizeMotion(r.motion),
+    styles,
+    usualStyle: usual !== null && styles.some((s) => s.name === usual) ? usual : null,
     liveView: flag('liveView'),
     mic: flag('mic'),
     systemAudio: flag('systemAudio'),
