@@ -1,6 +1,6 @@
 # Licenses of dependencies
 
-All dependencies of PunchIn, with their license as declared in their package.json.
+All dependencies of Zoomies, with their license as declared in their package.json.
 
 | Package | License |
 |---|---|

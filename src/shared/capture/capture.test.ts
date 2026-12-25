@@ -20,7 +20,7 @@ describe('fake capture backend', () => {
   })
 
   it('writes a recoverable partial on start and a complete recording on stop', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-capture-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-capture-'))
     const backend = createFakeBackend(5)
     const source = (await backend.listSources())[1]! // the 1280x720 fake window
     const recorder = backend.createRecorder()
@@ -47,7 +47,7 @@ describe('windows backend (labeled demo mode until real capture lands)', () => {
       expect(s.name).toMatch(/DEMO/)
       expect(s.name).toMatch(/not your actual screen/)
     }
-    dir = await mkdtemp(join(tmpdir(), 'punchin-win-demo-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-win-demo-'))
     const recorder = backend.createRecorder()
     await recorder.start({ source: sources[1]!, mic: true, systemAudio: false, webcam: false, outDir: dir, durationSec: 2, seed: 5 })
     const meta = await recorder.stop()

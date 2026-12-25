@@ -1,9 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { CaptureSettings, CaptureSource } from '../shared/capture/capture'
-import type { ExportProgress, PunchinApi, RecordingInfo, RecordingLoad } from '../shared/ipc'
+import type { ExportProgress, ZoomiesApi, RecordingInfo, RecordingLoad } from '../shared/ipc'
 import type { ProjectFile } from '../shared/recording/types'
 
-const api: PunchinApi = {
+const api: ZoomiesApi = {
   version: '0.1.0',
   listSources: () => ipcRenderer.invoke('sources:list') as Promise<CaptureSource[]>,
   startRecording: (settings: Omit<CaptureSettings, 'outDir'>) =>
@@ -25,4 +25,4 @@ const api: PunchinApi = {
   }
 }
 
-contextBridge.exposeInMainWorld('punchin', api)
+contextBridge.exposeInMainWorld('zoomies', api)

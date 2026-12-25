@@ -1,6 +1,6 @@
 # Try on Windows
 
-PunchIn targets Windows 10/11. This dev machine is Linux with no screen, so
+Zoomies targets Windows 10/11. This dev machine is Linux with no screen, so
 everything except live capture was built and tested here with made-up
 recordings. **Live Windows capture is not implemented yet** — the backend sits
 behind `src/shared/capture/capture.ts`. Windows builds (v0.2.0+) run in clearly

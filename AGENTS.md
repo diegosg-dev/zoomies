@@ -1,4 +1,4 @@
-# Working on PunchIn
+# Working on Zoomies
 
 When Diego says "continue" or similar, read `PLAN.md` and `PROGRESS.md`, then do the next unfinished milestone. If Diego asks for something specific, do that instead.
 

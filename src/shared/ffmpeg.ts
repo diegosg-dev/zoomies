@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 /**
- * PunchIn calls FFmpeg as a separate program (never a library). For development
+ * Zoomies calls FFmpeg as a separate program (never a library). For development
  * and tests on machines whose `ffmpeg` on PATH is too limited, run
  * `node scripts/ensure-ffmpeg.mjs` once (also runs automatically before
  * `npm test`); it places a full static build at `.tools/ffmpeg`.
@@ -32,7 +32,7 @@ export function isCapableFfmpeg(bin: string): boolean {
 }
 
 export function resolveFfmpegPath(projectRoot = resolve(__dirname, '../..')): string {
-  const candidates = [process.env.PUNCHIN_FFMPEG, 'ffmpeg', resolve(projectRoot, '.tools/ffmpeg')].filter(
+  const candidates = [process.env.ZOOMIES_FFMPEG, 'ffmpeg', resolve(projectRoot, '.tools/ffmpeg')].filter(
     (c): c is string => typeof c === 'string' && c.length > 0
   )
   for (const c of candidates) {
@@ -40,7 +40,7 @@ export function resolveFfmpegPath(projectRoot = resolve(__dirname, '../..')): st
   }
   throw new Error(
     'No capable ffmpeg found (need mp4+wav muxers, libx264, pcm_s16le, lavfi). ' +
-      'Run `node scripts/ensure-ffmpeg.mjs` or set PUNCHIN_FFMPEG.'
+      'Run `node scripts/ensure-ffmpeg.mjs` or set ZOOMIES_FFMPEG.'
   )
 }
 

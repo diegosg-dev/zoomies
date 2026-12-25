@@ -12,7 +12,7 @@ const move = (t: number, x: number, y: number): RecordedEvent => ({ t, type: 'mo
 const meta = (events: RecordedEvent[], project: Partial<ProjectFile> = {}, durationSec = 12): RecordingMeta => ({
   manifest: {
     version: 1,
-    app: 'punchin',
+    app: 'zoomies',
     createdAt: new Date(0).toISOString(),
     durationSec,
     screen: { width: 1920, height: 1080, scaleFactor: 1 },

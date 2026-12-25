@@ -17,7 +17,7 @@ afterEach(async () => {
 
 describe('generateTestRecording (integration, real ffmpeg)', () => {
   it('writes a complete recording folder with playable media, valid events and a valid camera path', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'punchin-gen-'))
+    dir = await mkdtemp(join(tmpdir(), 'zoomies-gen-'))
     const screen = { width: 640, height: 360 }
     const { manifest } = await generateTestRecording({ outDir: dir, screen, durationSec: 3, fps: 10, seed: 3, webcam: true })
 
@@ -46,7 +46,7 @@ describe('generateTestRecording (integration, real ffmpeg)', () => {
     expect(cam.width).toBe(320)
 
     const meta = await readRecordingMeta(dir)
-    expect(meta.manifest).toMatchObject({ version: 1, app: 'punchin' })
+    expect(meta.manifest).toMatchObject({ version: 1, app: 'zoomies' })
 
     const path = planRecording(meta)
     for (let t = 0; t <= manifest.durationSec; t += 1 / 30) {

@@ -14,7 +14,7 @@ afterEach(async () => {
 })
 
 const setup = async (): Promise<{ session: RecorderSession; source: CaptureSource }> => {
-  root = await mkdtemp(join(tmpdir(), 'punchin-session-'))
+  root = await mkdtemp(join(tmpdir(), 'zoomies-session-'))
   const backend = createFakeBackend(3)
   const session = new RecorderSession({
     recorderFactory: () => backend.createRecorder(),

@@ -1,8 +1,8 @@
 {
-  "name": "punchin",
+  "name": "zoomies",
   "version": "0.2.0",
   "private": true,
-  "description": "PunchIn - a Windows screen recorder for YouTubers. Press record, use the computer, press stop, get a finished video. No editing required.",
+  "description": "Zoomies - a Windows screen recorder for YouTubers. Press record, use the computer, press stop, get a finished video. No editing required.",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -16,8 +16,8 @@
     "dist:win": "electron-vite build && electron-builder --win --x64"
   },
   "build": {
-    "appId": "app.punchin.desktop",
-    "productName": "PunchIn",
+    "appId": "app.zoomies.desktop",
+    "productName": "Zoomies",
     "files": [
       "out/**/*",
       "package.json"

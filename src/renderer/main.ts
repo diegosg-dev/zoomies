@@ -1,6 +1,6 @@
 import './styles.css'
 import type { CaptureSource } from '../shared/capture/capture'
-import type { PunchinApi, RecordingInfo, RecordingLoad } from '../shared/ipc'
+import type { ZoomiesApi, RecordingInfo, RecordingLoad } from '../shared/ipc'
 import { autoZoomSegments, type AutoZoom } from '../shared/planner/projectEdits'
 import { sanitizeProject } from '../shared/recording/project'
 import { defaultProjectFile } from '../shared/recording/types'
@@ -11,7 +11,7 @@ import { createPreviewPlayer, type PreviewPlayer } from './player'
 
 declare global {
   interface Window {
-    punchin?: PunchinApi
+    zoomies?: ZoomiesApi
   }
 }
 
@@ -23,7 +23,7 @@ interface ExportState {
   error?: string
 }
 
-const api = window.punchin
+const api = window.zoomies
 const root = document.querySelector<HTMLElement>('#app')!
 
 let state: RecordUiState = initialUiState()
@@ -788,7 +788,7 @@ const template = (): string => {
       : `<div class="rows">${recordings.map(recordingRow).join('')}</div>`
 
   return `<header class="header">
-      <div class="wordmark"><span class="mark"></span>PunchIn</div>
+      <div class="wordmark"><span class="mark"></span>Zoomies</div>
       <span class="version">v${esc(api?.version ?? 'dev')}</span>
     </header>
     <p class="tagline">Record, stop, upload — no editing needed</p>

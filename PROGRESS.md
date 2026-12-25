@@ -1,14 +1,14 @@
-# PunchIn — progress log
+# Zoomies — progress log
 
-Nightly job file: `/home/dev/.local/share/nightly/PUNCHIN.md` (with `COMMON.md`).
+Nightly job file: `/home/dev/.local/share/nightly/ZOOMIES.md` (with `COMMON.md`).
 Repo: this folder. Remote added 2026-12-23 at Diego's explicit request
 ("init a repo push to main", overriding the local-only rule for this push):
-`origin` = https://github.com/diegosg-dev/punchin (PRIVATE). All history was
+`origin` = https://github.com/diegosg-dev/zoomies (PRIVATE). All history was
 rewritten to the account noreply email (234304475+diegosg-dev@users.noreply.github.com)
 because GitHub blocked the push under email-privacy restrictions; commit hashes
 changed accordingly. Repo-local `user.email` is set to the noreply address so
 future commits (including nightly runs) push cleanly. Nightly runs still commit
-locally only per PUNCHIN.md — they do NOT auto-push unless the job file changes.
+locally only per ZOOMIES.md — they do NOT auto-push unless the job file changes.
 
 ## Run 1 — 2026-12-23 (first run)
 
@@ -96,8 +96,8 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
 ## Run 1 (continued) — milestone 4
 
 - Windows portable zip built ON THIS LINUX MACHINE with electron-builder 26
-  (`npm run dist:win`): `dist/PunchIn-0.1.0-win.zip` (153 MB, gitignored).
-  Verified structurally: `PunchIn.exe` is a PE32+ x86-64 Windows GUI binary and
+  (`npm run dist:win`): `dist/Zoomies-0.1.0-win.zip` (153 MB, gitignored).
+  Verified structurally: `Zoomies.exe` is a PE32+ x86-64 Windows GUI binary and
   `resources/app.asar` contains exactly the built app (out/main, out/preload,
   out/renderer). No wine was needed (electron-builder 26 edits exe resources in
   pure JS); the Windows Electron binary downloaded fine from GitHub.
@@ -136,7 +136,7 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
 
 - User directive: keep iterating for hours while he sleeps; subagents allowed
   (max 2 at a time), "Neon" for advice. Setup: added a second scheduled task
-  "PunchIn overnight iteration (Mistral)" every 2 h (bound to this thread, fresh
+  "Zoomies overnight iteration (Mistral)" every 2 h (bound to this thread, fresh
   session) alongside the daily 23:00 run; spawned 2 children (M9 vertical
   planner implementation on mistral-large-4-0; Neon = Antigravity gemini-4-neon
   design/reliability review for M5/M6 — Neon exists as an Antigravity model).
@@ -197,8 +197,8 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
 
 ## Release v0.2.0 — 2026-12-23 (user request: "cut a release so i can install it")
 
-- GitHub release published: https://github.com/diegosg-dev/punchin/releases/tag/v0.2.0
-  (tag v0.2.0, asset `PunchIn-0.2.0-win.zip`, 146 MB, verified ZIP_OK, asar contains
+- GitHub release published: https://github.com/diegosg-dev/zoomies/releases/tag/v0.2.0
+  (tag v0.2.0, asset `Zoomies-0.2.0-win.zip`, 146 MB, verified ZIP_OK, asar contains
   version 0.2.0 + demo-mode code). Repo is PRIVATE (flip to public on Diego's word).
 - Windows build runs in clearly labeled DEMO mode (sources "DEMO — generated, not your
   actual screen", UI banner + DEMO tag) because real capture is not implemented —
@@ -207,7 +207,7 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
   ENOENT` — wine not installed, and installing it is a system change not authorized).
   build config reverted to zip-only; a true .exe installer is deferred until a
   wine-equipped build machine exists.
-- Export on the user's Windows machine needs FFmpeg on PATH (or PUNCHIN_FFMPEG) —
+- Export on the user's Windows machine needs FFmpeg on PATH (or ZOOMIES_FFMPEG) —
   stated in the release notes. Installer is unsigned (SmartScreen warning) — also noted.
 - 77/77 tests pass (new: windows demo backend test), typecheck/build clean.
 
@@ -233,7 +233,7 @@ locally only per PUNCHIN.md — they do NOT auto-push unless the job file change
   `renderFrame`; full-res export output unchanged), audio tracks
   scheduled on the WebAudio clock with the shared cut map
   (`segmentsToSchedule`), master clock with drift correction. New
-  `punchin-media://` privileged scheme in main serves recording files to
+  `zoomies-media://` privileged scheme in main serves recording files to
   the renderer (CORS-enabled, confined to the recordings root) so media
   plays and canvas readback stays untainted. New IPC `recording:load` /
   `project:save`; all renderer-supplied paths are now validated against

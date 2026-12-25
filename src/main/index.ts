@@ -15,8 +15,8 @@ import {
 } from '../shared/recorder/session'
 import { createWindowsBackend } from './windowsBackend'
 
-// Recordings live outside the repo. PUNCHIN_RECORDINGS_DIR overrides the location (dev/tests).
-const recordingsRoot = resolve(process.env.PUNCHIN_RECORDINGS_DIR ?? join(app.getPath('userData'), 'recordings'))
+// Recordings live outside the repo. ZOOMIES_RECORDINGS_DIR overrides the location (dev/tests).
+const recordingsRoot = resolve(process.env.ZOOMIES_RECORDINGS_DIR ?? join(app.getPath('userData'), 'recordings'))
 
 // Windows builds currently run in clearly-labeled DEMO mode (generated
 // recordings) until real capture lands — see TRY-ON-WINDOWS.md and
@@ -27,12 +27,12 @@ const session = new RecorderSession({ recorderFactory: () => backend.createRecor
 
 const STOP_SHORTCUT = 'CommandOrControl+Shift+X'
 
-// punchin-media:// serves recording files to the renderer (preview player).
+// zoomies-media:// serves recording files to the renderer (preview player).
 // Registered as a secure, standard scheme with fetch + streaming so media
 // elements can play it and canvas readback stays untainted. Requests are
 // confined to the recordings root — this must never become a general file
 // server.
-const MEDIA_SCHEME = 'punchin-media'
+const MEDIA_SCHEME = 'zoomies-media'
 protocol.registerSchemesAsPrivileged([
   {
     scheme: MEDIA_SCHEME,
@@ -61,7 +61,7 @@ const createWindow = (): void => {
     minWidth: 600,
     minHeight: 640,
     backgroundColor: '#0b0d10',
-    title: 'PunchIn',
+    title: 'Zoomies',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

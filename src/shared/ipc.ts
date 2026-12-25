@@ -13,7 +13,7 @@ export interface ExportProgress {
   total: number
 }
 
-/** Playable media URLs (punchin-media:// scheme) for a recording's files. */
+/** Playable media URLs (zoomies-media:// scheme) for a recording's files. */
 export interface RecordingMedia {
   video: string
   micAudio: string | null
@@ -27,7 +27,7 @@ export interface RecordingLoad {
 }
 
 /** Typed API exposed by the preload bridge and consumed by the renderer. */
-export interface PunchinApi {
+export interface ZoomiesApi {
   version: string
   listSources(): Promise<CaptureSource[]>
   startRecording(settings: Omit<CaptureSettings, 'outDir'>): Promise<string>

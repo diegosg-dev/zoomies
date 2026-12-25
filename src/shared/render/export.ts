@@ -93,7 +93,7 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
   const effectiveDuration = timeline ? timeline.durationNew : durationSec
   const timeSavedSec = timeline ? timeline.timeSaved : 0
 
-  const tmpDir = await mkdtemp(join(tmpdir(), 'punchin-export-'))
+  const tmpDir = await mkdtemp(join(tmpdir(), 'zoomies-export-'))
   const rawPath = join(tmpDir, 'in.rgba')
   try {
     await execFileAsync(
