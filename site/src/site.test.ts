@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { WORD_TALL, WORD_WIDE, track } from './art'
 import {
-  REQUESTS, SENTENCES, SILENCES, TAKE, UNTOUCHED, ZOOMS, bringBack, cutsOf, lengthOf, pathOf, shownFrom, toggleZoom, type Edits
+  REPEATS, REQUESTS, SENTENCES, SILENCES, TAKE, UNTOUCHED, ZOOMS, bringBack, cutsOf, lengthOf, pathOf, shownFrom, toggleZoom, type Edits
 } from './changes'
 import { saleOf, shop } from './config'
 import { INSANE, planTake, summary } from './demo'
@@ -114,17 +114,17 @@ it('the dog’s lap closes without a kink', () => {
 })
 
 describe('changing the video', () => {
-  const [retake, closer, upright] = REQUESTS
+  const [coffee, closer, upright] = REQUESTS
   const said = (e: Edits): string => SENTENCES.flat().filter((w) => !cutsOf(e).some((c) => c.start < w.end && c.end > w.start)).map((w) => w.text).join(' ')
-  it('cuts pauses, but no word, and nothing the mouse shows', () => {
+  it('cuts pauses and the slip by itself, and nothing the mouse shows', () => {
     expect(SILENCES.length).toBeGreaterThan(1)
-    expect(said(UNTOUCHED)).toBe(SENTENCES.flat().map((w) => w.text).join(' '))
+    expect(REPEATS).toHaveLength(1)
+    expect(said(UNTOUCHED)).toBe('This button throws the ball. Good dog. Yes please, two sugars. And this one makes him longer. Much longer.')
     for (const e of TAKE.events) expect(e.t > 0 && shownFrom(UNTOUCHED, e.t) !== e.t).toBe(false)
   })
-  it('keeps only the good take, whole', () => {
-    expect(said(retake!.apply(UNTOUCHED))).toBe('This button throws the ball. Good dog. And this one makes him longer. Much longer.')
-    expect(lengthOf(retake!.apply(UNTOUCHED))).toBeLessThan(lengthOf(UNTOUCHED))
-    expect(retake!.before[0]!.text).toContain('0.6 s and 4.5 s')
+  it('takes the coffee out, and nothing else', () => {
+    expect(said(coffee!.apply(UNTOUCHED))).toBe('This button throws the ball. Good dog. And this one makes him longer. Much longer.')
+    expect(lengthOf(coffee!.apply(UNTOUCHED))).toBeLessThan(lengthOf(UNTOUCHED))
   })
   it('makes only the asked zoom stronger', () => {
     const [a, b] = [pathOf(UNTOUCHED), pathOf(closer!.apply(UNTOUCHED))]
@@ -137,17 +137,20 @@ describe('changing the video', () => {
     expect([r.x < 820, r.y < 158, r.x + r.w > 1210, r.y + r.h > 338]).toEqual([true, true, true, true])
   })
   it('shows in its edits exactly what it does', () => {
-    const args = (r: typeof retake): unknown => r!.after.find((s) => s.tool === 'edit')!.args
-    expect(args(retake)).toEqual({ cut: retake!.apply(UNTOUCHED).cuts })
+    const args = (r: typeof coffee): unknown => r!.after.find((s) => s.tool === 'edit')!.args
+    expect(args(coffee)).toEqual({ cut: coffee!.apply(UNTOUCHED).cuts })
     const done = closer!.apply(UNTOUCHED)
     expect(args(closer)).toEqual({ change_zooms: Object.entries(done.scale).map(([i, scale]) => ({ id: `auto-${i}`, scale })) })
     expect(args(upright)).toEqual({ look: { aspect: '9:16' } })
   })
   it('brings a cut back whole, and switches zooms off and on', () => {
-    const e = retake!.apply(UNTOUCHED)
-    const back = bringBack(e, cutsOf(e)[0]!)
+    const e = coffee!.apply(UNTOUCHED)
+    const slip = cutsOf(e).find((c) => c.why === 'said twice')!
+    const back = bringBack(e, slip)
+    expect(said(back)).toMatch(/^This button throws the… No, wait. This button throws the ball/)
     expect(cutsOf(back)).toHaveLength(cutsOf(e).length - 1)
     expect(shownFrom(back, 1)).toBe(1)
+    expect(said(bringBack(e, cutsOf(e).find((c) => c.why === 'your wish')!))).toContain('two sugars')
     const off = toggleZoom(UNTOUCHED, 0)
     expect(cameraAt(pathOf(off), ZOOMS[0]!.actionT0).zoom).toBeCloseTo(1, 1)
     expect(toggleZoom(off, 0)).toEqual(UNTOUCHED)

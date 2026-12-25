@@ -41,6 +41,8 @@ a saved GitHub token that can read it.
 | captions word by word, SRT, 190 MB download | 0.8.1 | never tried with real speech (2.3) |
 | webcam moves away, steering with Ctrl+Alt | 0.8.0 | with a real camera and hand (2.1) |
 | face, both, screen; changes by itself | 0.11.0 | a real five minutes (3b.1) |
+| sentences said twice are cut, once there are captions | 0.14.0 | with Diego's own voice, on Windows (3b.2) |
+| pictures and videos on top, chapters | 0.14.0 | on Windows (3b.5) |
 | Go live for OBS, one second late, with the face | 0.10.0, 0.12.0 | in OBS itself (1.2, 3b.1b) |
 | Record while live, edit it afterwards | 0.12.0 | one real stream (3b.1b) |
 | AI programs read, look, edit, undo, caption, export | 0.13.0 | one real video with Claude Code (3c.1b) |
@@ -48,8 +50,13 @@ a saved GitHub token that can read it.
 | Windows 11 and recent Windows 10 | README of `main` | Windows 10 never tried (4.3) |
 | "Install it" | 0.9.0 | not signed: Windows warns (5.3) |
 
-Not promised on purpose: cutting repeated sentences by itself (3b.2). The page says that it takes you or
-an AI program to do it. When 3b.2 is built, change that answer under "Questions".
+Not on the page on purpose: zooms that show the whole window that was clicked (0.14.0). Never tried on Windows (3.2).
+
+## Words
+
+One word for one thing, because testers got lost: **zoom** is what moves the picture, **webcam** is your face (never "camera" for
+either), **recording** is the original, **video** is what comes out, **pretend PC** is what the demos play on. OBS, Claude Code and MCP are
+explained where they first matter. The page goes: what it does by itself, change it afterwards, steer it meanwhile.
 
 ## How it works
 
@@ -60,7 +67,7 @@ an AI program to do it. When 3b.2 is built, change that answer under "Questions"
 - `live.ts` is the section about steering and OBS; `onair.ts` connects the app's steering, delay and face views.
   Until somebody touches it, it plays `CUES`.
 - `film.ts` draws one picture of a finished video, for all three demos.
-- `engine/` is the app's own code, copied unchanged from `main` (c281774), with the same folders as `src/shared/`. Only `ipc.ts`,
+- `engine/` is the app's own code, copied unchanged from `main` (0.14.0, af5eef4), with the same folders as `src/shared/`. Only `ipc.ts`,
   `planner/viewPlanner.ts` and `render/scene.ts` are cut down to what the others need.
   To refresh one: `git show main:src/shared/planner/zoomPlanner.ts > src/engine/planner/zoomPlanner.ts`
 - `art.ts` the lettering, the dog, the ball. No pictures are loaded.

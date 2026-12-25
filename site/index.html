@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Zoomies: the Windows screen recorder that zooms for you</title>
-<meta name="description" content="Press record, use your PC, press stop. Zoomies zooms in where you clicked, cuts the silences and hands you a finished video. Change it by hand, let Claude Code do it, or go live with it in OBS.">
+<meta name="description" content="Press record, use your PC, press stop. Zoomies zooms in where you clicked, cuts the pauses and gives you a finished video. Change it yourself, or let an AI program do it. Works for live streams, too.">
 <meta name="theme-color" content="#ff5b2e">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Zoomies: the Windows screen recorder that zooms for you">
-<meta property="og:description" content="Press record, use your PC, press stop. The video is finished. Works live in OBS, and with Claude Code.">
+<meta property="og:description" content="Press record, use your PC, press stop. The video is finished.">
 <meta property="og:image" content="./share.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
@@ -22,7 +22,8 @@
   <nav aria-label="Main">
     <a class="logo" href="#top" aria-label="Zoomies, to the top" data-wordmark>Zoomies</a>
     <a href="#try">Try it</a>
-    <a class="wide" href="#edit">Edit</a>
+    <a class="wide" href="#work">What it does</a>
+    <a class="wide" href="#edit">Change it</a>
     <a class="wide" href="#live">Go live</a>
     <a class="wide" href="#questions">Questions</a>
     <a class="button small" href="#price" data-buy>Price</a>
@@ -36,25 +37,25 @@
     <div class="hero" data-stop="0">
       <h1>The Windows screen recorder that zooms in for you.</h1>
       <div>
-        <p>Press record, use your PC, press stop. Zoomies goes in where you clicked, cuts the silences and hands you a finished video. Want it different? Tell Claude Code. Want it live? It works in OBS, too.</p>
+        <p>Press record, use your PC, press stop. Zoomies zooms in where you clicked, cuts the pauses and gives you a finished video. You can still change everything. And it works live.</p>
         <p class="actions"><a class="button" href="#try">Record something now</a> <a class="button plain" href="#price" data-buy>When can I buy it?</a></p>
       </div>
     </div>
     <div class="words" data-stop="1">
       <h2>Press record. Then just use your PC.</h2>
-      <p>Pick a screen or a single window. Add your microphone, the computer’s sound and your camera if you want them. Then get on with it.</p>
+      <p>Pick a screen or a single window. Add your microphone, the computer’s sound and your webcam if you want them. Then get on with it.</p>
     </div>
     <div class="words" data-stop="2">
       <h2>You click. It’s already there.</h2>
-      <p>The camera sets off before the click and arrives with it. It holds still while you work, moves when you move on, and leaves when you’re done.</p>
+      <p>The zoom starts just before your click, so it’s there in time. It holds still while you work, moves when you move on, and zooms out when you’re done.</p>
     </div>
     <div class="words light" data-stop="3">
       <h2>Your long pauses never happened.</h2>
-      <p>Silences come out by themselves, with a little air left around every word. Picture and sound stay together.</p>
+      <p>They’re cut out by themselves, with a little air left around every word. Picture and sound stay together.</p>
     </div>
     <div class="words" data-stop="4">
       <h2>Press stop. That’s the video.</h2>
-      <p>Background, big smooth pointer, captions, you in the corner. Wide for YouTube, upright for Shorts, out as an MP4.</p>
+      <p>With a background, a big smooth pointer, captions, and your webcam in the corner. Wide for YouTube or upright for Shorts, saved as an MP4.</p>
     </div>
   </div>
 </section>
@@ -62,17 +63,19 @@
 <section id="try" class="band try">
   <div class="intro">
     <h2>Go on, make a mess.</h2>
-    <p>Press record and click around this pretend PC for up to ten seconds. Then watch what Zoomies makes of it. This is the app’s own camera, running in your browser. Nothing is uploaded.</p>
+    <p>Below is a pretend PC. Press Record, click around on it for up to ten seconds, and watch the video Zoomies makes of it. The zooming is the app’s own, running in your browser. Nothing is uploaded.</p>
   </div>
   <div class="player">
+    <p id="demo-title" class="label" role="status">An example of a finished video</p>
     <canvas id="pc" role="img" aria-label="A pretend PC with a button that throws a ball for a sausage dog, a settings window and a paint window. The replay zooms in on every click."></canvas>
     <canvas id="curve" aria-hidden="true"></canvas>
+    <p class="legend">The dark hill shows how far it’s zoomed in. Every ball is a click.</p>
     <div class="controls">
       <button id="record" class="button" type="button">Record</button>
       <button id="replay" class="button plain" type="button">Play again</button>
       <button id="example" class="button plain" type="button" hidden>Show the example</button>
       <fieldset>
-        <legend>Camera</legend>
+        <legend>Zoom speed</legend><span class="what" aria-hidden="true">Zoom speed</span>
         <label><input type="radio" name="speed" value="calm"><span>Calm</span></label>
         <label><input type="radio" name="speed" value="normal" checked><span>Normal</span></label>
         <label><input type="radio" name="speed" value="quick"><span>Quick</span></label>
@@ -80,99 +83,6 @@
       </fieldset>
       <label class="insane"><input id="insane" type="checkbox"><span>Insane zoomies</span></label>
       <p id="demo-status" role="status"></p>
-    </div>
-  </div>
-</section>
-
-<section id="edit" class="band edit">
-  <div class="intro">
-    <h2>Not quite right? Just say so.</h2>
-    <p>Zoomies opens itself up to Claude Code and other AI programs. They read what you said, look at the finished picture, change it and check their own work. You watch it happen, and one press takes it back.</p>
-  </div>
-  <div class="bench">
-    <div class="talk">
-      <h3>Tell it what bothers you</h3>
-      <div id="asks"></div>
-      <div id="talk-log" role="log" aria-label="Conversation"><p class="reply">Pick one. The conversation is an example written for this page. The changes are real, and so is the camera.</p></div>
-    </div>
-    <div class="cutting">
-      <canvas id="film" role="img" aria-label="The finished video: somebody shows the pretend PC and talks about it. It changes with every edit."></canvas>
-      <div id="timeline">
-        <div class="lane sound"><canvas id="wave" aria-hidden="true"></canvas><div id="cuts" role="group" aria-label="Cuts"></div></div>
-        <div class="lane" id="zooms" role="group" aria-label="Zooms"></div>
-        <i id="playhead" aria-hidden="true"></i>
-      </div>
-      <div class="controls">
-        <button id="film-play" class="button plain" type="button">Play</button>
-        <button id="film-undo" class="button ball" type="button" disabled>Undo</button>
-        <p id="film-status" role="status"></p>
-      </div>
-      <p class="hand"><b>Or do it by hand.</b> Click a striped cut and it comes back. Click a zoom and it’s off.</p>
-    </div>
-  </div>
-  <div class="rights">
-    <div>
-      <h3>What the AI can do</h3>
-      <ul>
-        <li><b>Read</b> every word, click, cut and zoom, to the second</li>
-        <li><b>Look</b> at any moment of the finished video, before and after a change</li>
-        <li><b>Edit</b> cuts, zooms, captions, sound, background, and who fills the picture</li>
-        <li><b>Hear no.</b> If an edit is wrong, nothing changes and Zoomies tells it why</li>
-        <li><b>Caption and export,</b> when you ask for it</li>
-      </ul>
-    </div>
-    <div class="never">
-      <h3>What it can’t</h3>
-      <ul>
-        <li>Start a recording</li>
-        <li>Delete one</li>
-        <li>Alter the original</li>
-        <li>Export while you record or are live</li>
-      </ul>
-    </div>
-  </div>
-  <p class="aside">Claude Code connects with one button in Settings. Any other program that speaks MCP gets a setup to copy. Or connect nothing at all: press “Edit with AI” and paste.</p>
-</section>
-
-<section id="live" class="band live">
-  <div class="intro">
-    <h2>Take the wheel. Even live.</h2>
-    <p>Zoomies finds the spot by itself. When you want to show something in particular, hold Ctrl and Alt and point the camera with your mouse. It works while you record, and while you stream with OBS.</p>
-  </div>
-  <div class="screens">
-    <figure>
-      <figcaption>Your screen</figcaption>
-      <canvas id="mine" role="img" aria-label="The pretend PC. Click on it, or hold Ctrl and Alt and drag, to direct the picture next to it."></canvas>
-    </figure>
-    <figure class="air">
-      <figcaption>What OBS gets, one second later</figcaption>
-      <canvas id="theirs" role="img" aria-label="The clean window for OBS: the same PC with zooms, a big pointer, a background and the streamer’s face."></canvas>
-    </figure>
-  </div>
-  <div class="controls">
-    <button id="hold" class="button" type="button" aria-pressed="false">Hold Ctrl + Alt</button>
-    <button id="closer" class="button plain" type="button">Closer</button>
-    <button id="wider" class="button plain" type="button">Wider</button>
-    <fieldset>
-      <legend>Who fills the picture</legend>
-      <label><input type="radio" name="view" value="face"><span>Face</span></label>
-      <label><input type="radio" name="view" value="side"><span>Both</span></label>
-      <label><input type="radio" name="view" value="screen" checked><span>Screen</span></label>
-    </fieldset>
-    <p id="live-status" role="status"></p>
-  </div>
-  <div class="moves">
-    <dl>
-      <div><dt><kbd>Ctrl</kbd><kbd>Alt</kbd> and the wheel</dt><dd>Closer or wider</dd></div>
-      <div><dt><kbd>Ctrl</kbd><kbd>Alt</kbd> and drag</dt><dd>Show exactly this area</dd></div>
-      <div><dt><kbd>Ctrl</kbd><kbd>Alt</kbd> and click</dt><dd>Zoom in here, click again to go back</dd></div>
-      <div><dt><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>X</kbd></dt><dd>Stay put, or follow the mouse again</dd></div>
-      <div><dt><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>←</kbd><kbd>→</kbd></dt><dd>More of your face, or more of the screen</dd></div>
-    </dl>
-    <div>
-      <p><b>Press Go live</b> and a clean window opens for OBS to capture. No controls in it, no borders. You see the orange frame, your viewers don’t.</p>
-      <p><b>It runs one second late on purpose,</b> so the zoom is there when you click. Give your sound the same second in OBS, once.</p>
-      <p><b>Press Record as well</b> and the stream becomes a video you can edit, with every zoom and view you chose live.</p>
     </div>
   </div>
 </section>
@@ -189,29 +99,144 @@
       <h3>Zoomies</h3>
       <ul>
         <li><b>Zooms in</b> on every click, right on time</li>
-        <li><b>Keeps calm</b> when clicks come close together, instead of bouncing in and out</li>
-        <li><b>Follows</b> your pointer when it leaves the picture</li>
+        <li><b>Stays calm</b> when clicks come close together, and follows your pointer when it moves away</li>
         <li><b>Smooths</b> your pointer and makes it big enough to see</li>
-        <li><b>Blurs</b> fast moves like a real camera, and keeps text sharp when it’s close</li>
-        <li><b>Cuts</b> the long silences</li>
-        <li><b>Writes captions</b> that light up word by word</li>
-        <li><b>Shows your face</b> while the screen stands still, and the screen once something happens there</li>
-        <li><b>Moves you</b> out of the way when it zooms</li>
+        <li><b>Cuts</b> the long pauses</li>
+        <li><b>Switches</b> to your webcam while nothing happens on the screen, and back when something does</li>
+        <li><b>Moves your webcam</b> out of the way when it zooms</li>
         <li><b>Frames it</b> with a background, rounded corners and a shadow</li>
+      </ul>
+      <h3 class="asked">And when you ask</h3>
+      <ul>
+        <li><b>Writes captions</b> that light up word by word</li>
+        <li><b>Cuts your slips.</b> Say a sentence again, and with captions only the last try stays</li>
         <li><b>Turns it upright</b> for Shorts, from the same recording</li>
       </ul>
     </div>
   </div>
-  <p class="aside">Fluffed a line? Say it again and keep going, and <a href="#edit">take the bad one out</a> afterwards. If it went completely wrong, the recorder bar has a button to start over.</p>
+</section>
+
+<section id="edit" class="band edit">
+  <div class="intro">
+    <h2>Want something changed?</h2>
+    <p>Do it yourself on the timeline, or tell an AI program like Claude Code what bothers you and let it do the work. Either way you see it at once, and Undo takes it back.</p>
+  </div>
+  <div class="bench">
+    <div class="cutting">
+      <p class="label">A finished video. Someone explains the pretend PC</p>
+      <canvas id="film" role="img" aria-label="The finished video: somebody shows the pretend PC and talks about it. It changes with every edit."></canvas>
+      <div class="head">
+        <h3>Do it yourself</h3>
+        <p>Striped parts were cut out: pauses, and a line that was said twice. Click one to bring it back. Click a zoom to switch it off.</p>
+      </div>
+      <div id="timeline">
+        <div class="names" aria-hidden="true"><span>Voice</span><span>Zooms</span></div>
+        <div id="lanes">
+          <div class="lane"><canvas id="wave" aria-hidden="true"></canvas><div id="cuts" role="group" aria-label="Cuts"></div></div>
+          <div class="lane" id="zooms" role="group" aria-label="Zooms"></div>
+          <i id="playhead" aria-hidden="true"></i>
+        </div>
+      </div>
+      <div class="controls">
+        <button id="film-play" class="button plain" type="button">Play</button>
+        <button id="film-undo" class="button ball" type="button" disabled>Undo</button>
+        <p id="film-status" role="status"></p>
+      </div>
+    </div>
+    <div class="talk">
+      <h3>Tell the AI</h3>
+      <p>Pick something to say:</p>
+      <div id="asks"></div>
+      <div id="talk-log" role="log" aria-label="Conversation"><p class="note">You’ll see each step it takes here, and the result in the video. The conversation is an example written for this page. The changes to the video are real.</p></div>
+    </div>
+  </div>
+  <div class="rights">
+    <div>
+      <h3>You and the AI can</h3>
+      <ul>
+        <li>Cut parts out and bring them back</li>
+        <li>Add, change and remove zooms</li>
+        <li>Correct captions and mark chapters</li>
+        <li>Put pictures and videos on top</li>
+        <li>Choose the shape, background and sound</li>
+        <li>Undo, and export the video</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Only you can</h3>
+      <ul>
+        <li>Start a recording</li>
+        <li>Delete one</li>
+        <li>Let an AI program in</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Nobody can</h3>
+      <ul>
+        <li>Change the original recording. Every edit is kept apart from it</li>
+      </ul>
+    </div>
+  </div>
+  <p class="aside"><b>How to let an AI in:</b> press “Edit with AI” in Zoomies, then paste into Claude Code and say what you want. If you do it often, connect it once in Settings.</p>
+</section>
+
+<section id="live" class="band live">
+  <div class="intro">
+    <h2>Steer the zoom, even live.</h2>
+    <p>Want to show one particular thing? Hold Ctrl and Alt, and your mouse moves the zoom instead of clicking. That works while you record, and while you stream.</p>
+  </div>
+  <p id="live-status" role="status"></p>
+  <div class="screens">
+    <figure>
+      <figcaption>Your screen. Click around here</figcaption>
+      <canvas id="mine" role="img" aria-label="The pretend PC. Click on it, or hold Ctrl and Alt and drag, to direct the picture next to it."></canvas>
+    </figure>
+    <figure>
+      <figcaption>What viewers see, a second later</figcaption>
+      <canvas id="theirs" role="img" aria-label="What viewers of the stream see: the same PC with zooms, a big pointer, a background and the webcam."></canvas>
+    </figure>
+  </div>
+  <div class="controls">
+    <button id="hold" class="button" type="button" aria-pressed="false">Hold Ctrl + Alt</button>
+    <button id="closer" class="button plain" type="button">Closer</button>
+    <button id="wider" class="button plain" type="button">Wider</button>
+    <fieldset>
+      <legend>What viewers see</legend><span class="what" aria-hidden="true">Show</span>
+      <label><input type="radio" name="view" value="face"><span>Webcam</span></label>
+      <label><input type="radio" name="view" value="side"><span>Both</span></label>
+      <label><input type="radio" name="view" value="screen" checked><span>Screen</span></label>
+    </fieldset>
+  </div>
+  <div class="moves">
+    <div>
+      <h3>While you record or stream</h3>
+      <dl>
+        <div><dt><kbd>Ctrl</kbd><kbd>Alt</kbd> + wheel</dt><dd>Closer or wider</dd></div>
+        <div><dt><kbd>Ctrl</kbd><kbd>Alt</kbd> + drag</dt><dd>Show exactly this part</dd></div>
+        <div><dt><kbd>Ctrl</kbd><kbd>Alt</kbd> + click</dt><dd>Zoom in here, or back out</dd></div>
+        <div><dt><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>←</kbd></dt><dd>More of your webcam</dd></div>
+        <div><dt><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>→</kbd></dt><dd>More of the screen</dd></div>
+      </dl>
+    </div>
+    <div>
+      <h3>To stream with it</h3>
+      <ol>
+        <li><b>Press Go live in Zoomies.</b> A window opens with just the picture your viewers should see.</li>
+        <li><b>Add that window in OBS,</b> the free program that sends your stream to Twitch or YouTube.</li>
+        <li><b>Delay your sound in OBS by one second.</b> The picture runs a second late, so that it can zoom before you click.</li>
+      </ol>
+      <p>Press Record as well, and you can edit the stream afterwards, with all the zooms you made live.</p>
+    </div>
+  </div>
 </section>
 
 <section class="band private">
   <h2>Your screen is nobody’s business.</h2>
   <ul>
     <li><b>No account</b>Install it and record. There is nothing to sign up for.</li>
-    <li><b>No cloud</b>Recordings, captions and exports are all made on your PC, and stay there. An AI program only reads them if you connect one.</li>
+    <li><b>No cloud</b>Recordings, captions and exports are all made on your PC, and stay there. Only if you let an AI program in, it reads what it needs.</li>
     <li><b>No tracking</b>Not in the app, and not on this page either.</li>
-    <li><b>No keylogging</b>It may note that you typed, so the camera waits. It never records what you typed.</li>
+    <li><b>No keylogging</b>It may note that you typed, so the zoom stays. It never records what you typed.</li>
   </ul>
 </section>
 
@@ -224,7 +249,7 @@
       <li>For Windows 11, and recent versions of Windows 10</li>
       <li>No account, no cloud, no watermark</li>
     </ul>
-    <p class="actions"><a class="button dark" href="#try" data-buy>Try the camera meanwhile</a></p>
+    <p class="actions"><a class="button dark" href="#try" data-buy>Try the zoom meanwhile</a></p>
   </div>
   <div class="tag">
     <svg viewBox="0 0 520 470" aria-hidden="true">
@@ -241,15 +266,15 @@
 <section id="questions" class="band questions">
   <h2>Questions people ask</h2>
   <div>
-    <details open><summary>Do I really not have to edit?</summary><p>That’s the idea: the video that opens after you press stop should be good enough to upload. If a zoom bothers you, change it on the timeline, or tell your AI program to. Your original recording is never altered.</p></details>
-    <details><summary>I said something wrong. Do I start over?</summary><p>No. Say the sentence again and carry on. Afterwards, mark the bad one on the timeline and delete it, or ask Claude Code to keep the good one. Zoomies doesn’t spot repeated sentences by itself yet.</p></details>
-    <details><summary>Which AI programs work with it?</summary><p>Claude Code connects with one button. Other programs that speak MCP work with a setup you copy from Settings. You bring your own: Zoomies has no AI chat built in, and is complete without one.</p></details>
-    <details><summary>What does the AI get to see?</summary><p>Nothing, until you connect it or paste it a request. After that it can read your recordings: the words, the clicks and pictures of the video. What it reads goes to the company behind it, like anything else you show it. It never learns which keys you typed, because Zoomies doesn’t know either.</p></details>
-    <details><summary>Does Zoomies stream by itself?</summary><p>No, OBS does that. Zoomies opens a clean window called Zoomies Live, and you add it in OBS as a Window Capture. Set the Sync Offset of your sound to 1000 ms, and you’re done.</p></details>
-    <details><summary>Does it run on a Mac?</summary><p>No. Zoomies is made for Windows 11 and recent versions of Windows 10, and only for those.</p></details>
-    <details><summary>Can I decide where it zooms?</summary><p>Yes. While recording, hold Ctrl and the left Alt key, then turn the wheel to go closer or drag around the area you want. In a recording, the automatic zooms step aside from your first one by hand. Live, they carry on once you let go.</p></details>
+    <details open><summary>Do I really not have to edit?</summary><p>That’s the idea: the video that opens after you press stop should be good enough to upload. If something bothers you, <a href="#edit">change it</a>. Your original recording is never altered.</p></details>
+    <details><summary>I said something wrong. Do I start over?</summary><p>No. Say the sentence again and carry on. Once you’ve asked for captions, Zoomies finds sentences you started twice and keeps the last try. You can bring the others back. And if everything went wrong, the recorder bar has a button to start over.</p></details>
+    <details><summary>Can I decide where it zooms?</summary><p>Yes, afterwards on the timeline or while you record: hold Ctrl and the left Alt key, then turn the wheel, or drag around what you want to show. In a recording, the automatic zooms stop once you make your first one yourself. In a stream, they carry on when you let go.</p></details>
     <details><summary>What comes out at the end?</summary><p>An MP4: wide, upright for Shorts, square, or 4:5. Captions can also be saved as an SRT file.</p></details>
-    <details><summary>Does it need the internet?</summary><p>Not for recording, editing or exporting. The first time you ask for captions it downloads a speech model of about 190 MB. After that, captions work offline too. Streaming and AI programs need it, of course.</p></details>
+    <details><summary>Can I stream with Zoomies alone?</summary><p>No, you need OBS, which is free. Zoomies makes the picture, OBS sends it to Twitch, YouTube or wherever you stream.</p></details>
+    <details><summary>Do I need an AI program?</summary><p>No. Zoomies zooms, cuts and captions without one, and everything can be changed by hand. If you have one, Claude Code is the easiest to connect. Others work too if they support MCP, the usual way to connect AI programs to tools.</p></details>
+    <details><summary>What does the AI get to see?</summary><p>Nothing until you let it in. After that it can read your recordings: what was said, where you clicked, and pictures from the video. What it reads goes to the company that makes it, like anything else you show it.</p></details>
+    <details><summary>Does it need the internet?</summary><p>Not for recording, editing or exporting. The first time you ask for captions it downloads a speech model of about 190 MB, and then captions work offline too. Streaming and AI programs do need it.</p></details>
+    <details><summary>Does it run on a Mac?</summary><p>No. Zoomies is made for Windows 11 and recent versions of Windows 10, and only for those.</p></details>
     <details><summary>Why is it called Zoomies?</summary><p>It’s what dog people call the sudden mad laps around the living room. This is that, but for your screen, and it stops when you do.</p></details>
   </div>
 </section>

@@ -4,6 +4,7 @@
  * changes, and all times are seconds of the recording, also after cuts.
  */
 import { DESK } from './desktop'
+import { findRepeats } from './engine/captions/repeats'
 import {
   buildPathFromSegments, collectClickActions, defaultPlannerOptions, planZoomSegments, type CameraPath, type ZoomSegment
 } from './engine/planner/zoomPlanner'
@@ -20,12 +21,13 @@ export interface Word {
 const say = (start: number, line: string, each = 0.27): Word[] =>
   line.split(' ').map((text, i) => ({ start: start + i * each, end: start + (i + 1) * each - 0.04, text }))
 
-/** The first line goes wrong and is said again. */
+/** The first line goes wrong and is said again. Later somebody comes in with coffee. */
 export const SENTENCES: Word[][] = [
-  say(0.6, 'This button throws the cat.'),
-  say(2.2, 'No, wait.'),
+  say(0.6, 'This button throws the…'),
+  say(2, 'No, wait.'),
   say(4.5, 'This button throws the ball.'),
   say(6.8, 'Good dog.'),
+  say(8.5, 'Yes please, two sugars.'),
   say(11.4, 'And this one makes him longer.'),
   say(14.3, 'Much longer.')
 ]
@@ -57,7 +59,7 @@ export const TAKE: Take = {
 export interface Edits {
   /** parts left out by hand */
   cuts: TimeRange[]
-  /** silences that were brought back */
+  /** what Zoomies cut by itself and was brought back, by its place in AUTO */
   kept: number[]
   /** automatic zooms that are switched off */
   off: number[]
@@ -86,13 +88,27 @@ export const SILENCES: TimeRange[] = (() => {
   return out
 })()
 
-export function cutsOf(e: Edits): TimeRange[] {
-  const all = [...SILENCES.filter((_, i) => !e.kept.includes(i)), ...e.cuts].sort((a, b) => a.start - b.start)
-  const out: TimeRange[] = []
+/** Sentences that were begun, dropped and said again, found by the app's own code. */
+export const REPEATS: TimeRange[] = findRepeats(WORDS.map((w) => ({ text: w.text, startSec: w.start, endSec: w.end })))
+
+export interface Cut extends TimeRange {
+  why: 'pause' | 'said twice' | 'your wish'
+}
+/** what Zoomies leaves out by itself */
+export const AUTO: Cut[] = [...SILENCES.map((r): Cut => ({ ...r, why: 'pause' })), ...REPEATS.map((r): Cut => ({ ...r, why: 'said twice' }))]
+const WEIGHT: Record<Cut['why'], number> = { pause: 0, 'said twice': 1, 'your wish': 2 }
+
+/** All cuts; those that touch are one, named after the weightiest reason. */
+export function cutsOf(e: Edits): Cut[] {
+  const own = e.cuts.map((r): Cut => ({ ...r, why: 'your wish' }))
+  const all = [...AUTO.filter((_, i) => !e.kept.includes(i)), ...own].sort((a, b) => a.start - b.start)
+  const out: Cut[] = []
   for (const r of all) {
     const last = out.at(-1)
-    if (last && r.start <= last.end + 0.05) last.end = Math.max(last.end, r.end)
-    else out.push({ ...r })
+    if (last && r.start <= last.end + 0.25) {
+      last.end = Math.max(last.end, r.end)
+      if (WEIGHT[r.why] > WEIGHT[last.why]) last.why = r.why
+    } else out.push({ ...r })
   }
   return out
 }
@@ -108,7 +124,7 @@ export function shownFrom(e: Edits, t: number): number {
 /** Everything in this part comes back, whoever cut it. */
 export function bringBack(e: Edits, r: TimeRange): Edits {
   const touches = (c: TimeRange): boolean => c.start < r.end && c.end > r.start
-  return { ...e, cuts: e.cuts.filter((c) => !touches(c)), kept: [...new Set([...e.kept, ...SILENCES.flatMap((s, i) => (touches(s) ? [i] : []))])] }
+  return { ...e, cuts: e.cuts.filter((c) => !touches(c)), kept: [...new Set([...e.kept, ...AUTO.flatMap((s, i) => (touches(s) ? [i] : []))])] }
 }
 
 /* ---------- zooms ---------- */
@@ -165,31 +181,31 @@ export interface Request {
 }
 
 const sec = (v: number): string => `${v.toFixed(1)} s`
-const again = SENTENCES[2]![0]!.start
 const LAST = ZOOMS.length - 1
-const RETAKE: TimeRange = { start: 0, end: Number((again - 0.1).toFixed(1)) }
+const COFFEE = SENTENCES[4]!
+const ASIDE: TimeRange = { start: Number((COFFEE[0]!.start - 0.2).toFixed(1)), end: Number((COFFEE.at(-1)!.end + 0.2).toFixed(1)) }
 const CLOSER = 2.8
 
 export const REQUESTS: Request[] = [
   {
-    id: 'retake',
-    ask: 'I said the first line wrong, then said it again. Keep the good one.',
-    before: [{ tool: 'get_recording', text: `“This button throws the” comes twice, at ${sec(SENTENCES[0]![0]!.start)} and ${sec(again)}.` }],
+    id: 'coffee',
+    ask: 'Somebody offered me a coffee in the middle. Take that out.',
+    before: [{ tool: 'get_recording', text: `Reads what was said, and finds “${COFFEE.map((w) => w.text).join(' ')}” at ${sec(COFFEE[0]!.start)}.` }],
     after: [
-      { tool: 'edit', text: 'Leaves out the first try.', args: { cut: [RETAKE] } },
-      { tool: 'look', text: 'Starts clean now.', pictures: [again + 0.5] }
+      { tool: 'edit', text: 'Cuts it.', args: { cut: [ASIDE] } },
+      { tool: 'look', text: 'Looks at the picture right after the cut.', pictures: [SENTENCES[5]![0]!.start] }
     ],
-    apply: (e) => ({ ...e, cuts: [...e.cuts, RETAKE] }),
-    reply: (e) => `Done. The cat is out, the ball stays. The video is ${sec(lengthOf(e))} long now.`,
-    from: 0
+    apply: (e) => ({ ...e, cuts: [...e.cuts, ASIDE] }),
+    reply: (e) => `Done. The coffee is gone, and the video is ${sec(lengthOf(e))} long now.`,
+    from: SENTENCES[3]![0]!.start - 0.5
   },
   {
     id: 'closer',
     ask: 'Get closer when I flip the switches.',
-    before: [{ tool: 'look', text: 'Finds the switches, and where the camera is.', pictures: [ZOOMS[LAST]!.actionT0 + 0.4] }],
+    before: [{ tool: 'look', text: 'Looks at that moment of the video.', pictures: [ZOOMS[LAST]!.actionT0 + 0.4] }],
     after: [
       { tool: 'edit', text: 'Makes that one zoom stronger.', args: { change_zooms: [{ id: `auto-${LAST}`, scale: CLOSER }] } },
-      { tool: 'look', text: 'All three switches are in the picture.', pictures: [ZOOMS[LAST]!.actionT0 + 0.4] }
+      { tool: 'look', text: 'Checks: all three switches are in the picture.', pictures: [ZOOMS[LAST]!.actionT0 + 0.4] }
     ],
     apply: (e) => ({ ...e, off: e.off.filter((n) => n !== LAST), scale: { ...e.scale, [LAST]: CLOSER } }),
     reply: () => `Done. That zoom went from ${ZOOMS[LAST]!.zoom.toFixed(1)}× to ${CLOSER.toFixed(1)}×. The others are as they were.`,
@@ -201,10 +217,10 @@ export const REQUESTS: Request[] = [
     before: [],
     after: [
       { tool: 'edit', text: 'Changes the shape.', args: { look: { aspect: '9:16' } } },
-      { tool: 'look', text: 'Checks where the camera goes now.', pictures: [5.9, ZOOMS[LAST]!.actionT0 + 0.6] }
+      { tool: 'look', text: 'Checks what the picture shows now.', pictures: [5.9, ZOOMS[LAST]!.actionT0 + 0.6] }
     ],
     apply: (e) => ({ ...e, upright: true }),
-    reply: () => 'Done. It’s 9:16 now, and the camera follows your pointer from side to side.',
-    from: again - 0.1
+    reply: () => 'Done. It’s 9:16 now, and the picture follows your pointer from side to side.',
+    from: SENTENCES[2]![0]!.start - 0.1
   }
 ]

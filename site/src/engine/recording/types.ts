@@ -61,7 +61,11 @@ export type RecordedEvent =
   | { t: number; type: 'click'; x: number; y: number; button: MouseButton }
   | { t: number; type: 'scroll'; x: number; y: number; dx: number; dy: number }
   | { t: number; type: 'typing' }
-  | { t: number; type: 'window'; id: string; title: string; bounds: Rect }
+  /**
+   * The window the user works in from now on, and the control in it that was clicked. A real recording never
+   * has a title: titles can be private. Only made-up recordings do.
+   */
+  | { t: number; type: 'window'; id: string; title?: string; bounds: Rect; control?: Rect }
 
 export interface EventsFile {
   version: 1
@@ -143,6 +147,30 @@ export interface ViewRange extends TimeRange {
   view: SceneView
 }
 
+/** Where a new part of the video begins, in original time. */
+export interface Chapter {
+  at: number
+  title: string
+}
+
+/** A picture or video on top of the video for a while, from a file in the recording's folder. Times are original times. */
+export interface Overlay extends TimeRange {
+  id: string
+  file: string
+  kind: 'image' | 'video'
+  /** size of the file's own picture */
+  width: number
+  height: number
+  /** length of its video */
+  lengthSec?: number
+  /** parts of it can be seen through, so it gets no frame and no shadow */
+  transparent?: boolean
+  /** its middle and its width as parts (0..1) of the finished picture; absent = it fills all of it */
+  place?: { x: number; y: number; w: number }
+  /** the small camera stays on top of it */
+  camera?: boolean
+}
+
 export interface WebcamStyle {
   enabled: boolean
   /** 1 = normal */
@@ -179,6 +207,8 @@ export interface CaptionSegment {
 export interface CaptionsSettings {
   enabled: boolean
   segments: CaptionSegment[]
+  /** attempts at a sentence that was then said again (captions/repeats.ts); found while listening */
+  repeats?: TimeRange[]
   /** 1 = normal */
   size?: number
 }
@@ -195,6 +225,8 @@ export interface ProjectFile {
   autoZoom?: boolean
   /** automatic silence cutting at export (default true) */
   cutSilences?: boolean
+  /** leave out what was said again right after (default true); only known once there are captions */
+  cutRepeats?: boolean
   /**
    * Global multiplier on the automatic zoom level (default 1). Applies only
    * to zooms without an explicit per-zoom scale override.
@@ -203,6 +235,8 @@ export interface ProjectFile {
   motion?: MotionSettings
   /** burned-in captions + SRT export; absent means no captions */
   captions?: CaptionsSettings
+  /** size for captions that are still to be made */
+  captionSize?: number
   /** shape of the exported video (default '16:9', the whole screen) */
   aspect?: VideoAspect
   /** webcam bubble overlay (default enabled when a webcam track exists) */
@@ -213,6 +247,10 @@ export interface ProjectFile {
   views?: ViewRange[]
   /** name given by the user */
   title?: string
+  /** the later ones lie on top */
+  overlays?: Overlay[]
+  /** in order of time; written into the video, and ready for its description */
+  chapters?: Chapter[]
   /** the part of the recording that is used, in original time */
   trim?: TimeRange
   /** ranges removed by hand, in original time */

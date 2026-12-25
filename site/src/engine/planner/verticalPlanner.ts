@@ -1,4 +1,5 @@
 import type { RecordedEvent, Rect, ScreenSize } from '../recording/types'
+import { fitting, showAll, shows, surroundings } from './frames'
 import { smooth } from './smooth'
 import { cameraAt, type CameraKeyframe, type CameraPath } from './zoomPlanner'
 
@@ -62,15 +63,23 @@ export function followVertically(path: CameraPath, events: RecordedEvent[], aspe
     const h = screen.height / zoom
     return { t, zoom, w: h * aspect, cy: Math.min(Math.max(base.cy, h / 2), screen.height - h / 2) }
   })
+  const around = surroundings(events)
   const xs = new Float64Array(n)
   let i = 0
   let cx = pts[0]?.x ?? screen.width / 2
-  view.forEach(({ t, w }, k) => {
+  view.forEach(({ t, w, cy }, k) => {
     while (i + 1 < pts.length && pts[i + 1]!.t <= t) i++
     const p = pts[i]
     const dead = w * DEAD_ZONE
+    // a dialog or field that fits is shown whole, in time for the click that names it, and then the camera stands still
+    const area = p ? fitting(around(t + 2 * FOLLOW_SMOOTH_SEC, p), w, screen.height) : null
+    if (area && shows({ x: cx, y: cy }, { ...area, y: cy, h: 0 }, w, 1)) {
+      xs[k] = cx
+      return
+    }
     if (p && p.x > cx + dead) cx = p.x - dead
     else if (p && p.x < cx - dead) cx = p.x + dead
+    if (area) cx = showAll({ x: cx, y: cy }, area, w, screen.height).x
     cx = Math.min(Math.max(cx, w / 2), screen.width - w / 2)
     xs[k] = cx
   })

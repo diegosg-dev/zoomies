@@ -60,14 +60,14 @@ const press = (p: Spot) => (g: Ghost): void => {
 }
 const SQUARES = [[1038, 547], [1146, 547], [984, 601], [1092, 655]].map(([x, y]) => ({ x: x!, y: y! }))
 export const CUES: Cue[] = [
-  { t: 0, say: 'A click, and it goes there by itself.' },
+  { t: 0, say: 'You click, and it zooms in by itself.' },
   { t: 1.4, to: THROW, act: press(THROW) },
   { t: 4, to: THROW },
-  { t: 5, to: CORNER_A, act: (g) => { g.keys(true); g.area(CORNER_A, null) }, say: 'Ctrl + Alt, then drag: show exactly this.' },
+  { t: 5, to: CORNER_A, act: (g) => { g.keys(true); g.area(CORNER_A, null) }, say: 'You hold Ctrl + Alt and drag: it shows exactly that part.' },
   { t: 6.4, to: CORNER_B, act: (g) => { g.area(CORNER_A, CORNER_B); g.keys(false) } },
   ...SQUARES.map((p, i): Cue => ({ t: 7.6 + i * 0.7, to: p, act: press(p) })),
-  { t: 11, act: (g) => g.live.show('side'), say: 'Ctrl + Alt + Left: a bit more of your face.' },
-  { t: 13.6, act: (g) => g.live.whole(), say: 'And back to the whole picture.' },
+  { t: 11, act: (g) => g.live.show('side'), say: 'You press Ctrl + Alt + Left: your face gets more room.' },
+  { t: 13.6, act: (g) => g.live.whole(), say: 'You hold Ctrl + Alt and click: back to the whole screen.' },
   { t: 14.6, act: (g) => g.live.show('screen') },
   { t: 17, to: { x: 800, y: 560 } }
 ]
@@ -133,6 +133,7 @@ export function startLive(root: HTMLElement, calm: MediaQueryList): void {
     drawOnAir(o, live, onAir)
   }
   const labels = (): void => {
+    keysBtn.textContent = steering() ? 'Holding Ctrl + Alt' : 'Hold Ctrl + Alt'
     keysBtn.setAttribute('aria-pressed', String(steering()))
     mine.dataset.steering = String(steering())
     for (const v of views) v.checked = v.value === live.view
@@ -168,7 +169,7 @@ export function startLive(root: HTMLElement, calm: MediaQueryList): void {
       if (dragFrom) drawing = areaOf(dragFrom, live.pointer)
     }
     if (t < next.t) return
-    if (next.say) tell(next.say)
+    if (next.say) tell(`Example: ${next.say}`)
     next.act?.(g)
     labels()
     if (next.to) from = { ...next.to }
@@ -202,7 +203,7 @@ export function startLive(root: HTMLElement, calm: MediaQueryList): void {
     if (live.held) live.whole()
     if (live.view !== 'screen') live.show('screen')
     labels()
-    tell('You’re on. Click anything, or hold Ctrl + Alt and drag.')
+    tell('Your turn. Click anything on your screen, or hold Ctrl + Alt and drag.')
     last = performance.now()
     wake()
   }
@@ -212,7 +213,7 @@ export function startLive(root: HTMLElement, calm: MediaQueryList): void {
     return { x: part((e.clientX - r.left) / r.width) * DESK.width, y: part((e.clientY - r.top) / r.height) * DESK.height }
   }
   const part = (p: Spot): Spot => ({ x: p.x / DESK.width, y: p.y / DESK.height })
-  const level = (): void => tell(live.held ? `You hold it at ${live.aim.zoom.toFixed(1)}×. OBS sees it a second later.` : 'Back to the whole picture. Clicks zoom by themselves again.')
+  const level = (): void => tell(live.held ? `You set the zoom to ${live.aim.zoom.toFixed(1)}×. Viewers see it a second later.` : 'Back to the whole screen. From here it zooms by itself again.')
 
   let start: { x: number; y: number; at: Spot; far: boolean; aiming: boolean } | null = null
   mine.addEventListener('pointerdown', (e) => {
@@ -223,7 +224,7 @@ export function startLive(root: HTMLElement, calm: MediaQueryList): void {
     mine.setPointerCapture(e.pointerId)
     if (start.aiming) return e.preventDefault()
     live.down(at)
-    tell(live.held ? 'You hold the camera, so this click doesn’t move it. Ctrl + Alt and a click lets go.' : 'A click, and it goes there by itself.')
+    tell(live.held ? 'You’re holding the zoom, so a click doesn’t move it. Hold Ctrl + Alt and click to let go.' : 'You clicked, and it zooms in by itself. Viewers see it a second later.')
   })
   mine.addEventListener('pointermove', (e) => {
     // scrolling past is not taking part
@@ -275,7 +276,7 @@ export function startLive(root: HTMLElement, calm: MediaQueryList): void {
     takeOver()
     latched = on
     labels()
-    tell(on ? 'Held. Now drag around something on your screen, or turn the wheel.' : 'Let go. Clicks belong to the PC again.')
+    tell(on ? 'The mouse steers the zoom now. Drag around something on your screen, or turn the wheel.' : 'The mouse clicks on the PC again.')
   })
   for (const [id, steps] of [['closer', 1], ['wider', -1]] as const) {
     $(id).addEventListener('click', () => {
@@ -289,7 +290,7 @@ export function startLive(root: HTMLElement, calm: MediaQueryList): void {
       takeOver()
       live.show(v.value as SceneView)
       labels()
-      tell({ face: 'Just you. The screen waits.', side: 'You and the screen, next to each other.', screen: 'The screen, with you in the corner.' }[live.view])
+      tell({ face: 'Only your webcam.', side: 'Your webcam and the screen, next to each other.', screen: 'The screen, with your webcam in the corner.' }[live.view])
     })
   }
 

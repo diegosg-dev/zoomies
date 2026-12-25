@@ -61,6 +61,7 @@ export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
   const exampleBtn = $<HTMLButtonElement>('example')
   const insane = $<HTMLInputElement>('insane')
   const status = $('demo-status')
+  const title = $('demo-title')
   const speeds = [...root.querySelectorAll<HTMLInputElement>('input[name=speed]')]
   const c = canvas.getContext('2d')!
 
@@ -143,6 +144,7 @@ export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
 
   const labels = (): void => {
     root.dataset.mode = mode
+    title.textContent = mode === 'recording' ? 'You’re recording this pretend PC. Click anything on it' : own ? 'Your finished video' : 'An example of a finished video'
     recordBtn.textContent = mode === 'recording' ? 'Stop' : own ? 'Record again' : 'Record'
     replayBtn.disabled = mode === 'recording'
     exampleBtn.disabled = mode === 'recording'
@@ -151,7 +153,7 @@ export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
   }
   const play = (): void => {
     plan = planTake(take, speed, insane.checked ? INSANE : 1)
-    status.textContent = own ? summary(plan) : `An example: ${summary(plan)}`
+    status.textContent = summary(plan)
     mode = 'playing'
     started = performance.now()
     labels()
@@ -168,7 +170,7 @@ export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
     take = { events: [], durationSec: RECORD_SEC }
     mode = 'recording'
     started = performance.now()
-    status.textContent = 'Recording. Click anything on the pretend PC.'
+    status.textContent = ''
     labels()
     wake()
     canvas.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' })
@@ -219,7 +221,7 @@ export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
     play()
   })
 
-  status.textContent = `An example: ${summary(plan)}`
+  status.textContent = summary(plan)
   labels()
   new ResizeObserver(() => {
     size(canvas)

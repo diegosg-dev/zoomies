@@ -12,7 +12,7 @@ export function startEdit(root: HTMLElement, calm: MediaQueryList): void {
   const $ = <T extends HTMLElement>(id: string): T => root.querySelector<T>(`#${id}`)!
   const canvas = $<HTMLCanvasElement>('film')
   const wave = $<HTMLCanvasElement>('wave')
-  const line = $('timeline')
+  const line = $('lanes')
   const cutLane = $('cuts')
   const zoomLane = $('zooms')
   const head = $('playhead')
@@ -113,7 +113,9 @@ export function startEdit(root: HTMLElement, calm: MediaQueryList): void {
     b.className = kind
     b.style.left = share(start)
     b.style.width = share(end - start)
-    b.textContent = text
+    const name = document.createElement('span')
+    name.textContent = text
+    b.append(name)
     b.setAttribute('aria-label', label)
     b.title = label
     b.addEventListener('click', () => {
@@ -125,14 +127,14 @@ export function startEdit(root: HTMLElement, calm: MediaQueryList): void {
   const show = (): void => {
     path = pathOf(edits)
     cutLane.replaceChildren(...cutsOf(edits).map((r) =>
-      block('cut', r.start, r.end, '', `Cut, ${(r.end - r.start).toFixed(1)} seconds. Click to bring it back.`, () => {
+      block('cut', r.start, r.end, r.why, `Cut out: ${r.why}, ${(r.end - r.start).toFixed(1)} seconds. Click to bring it back.`, () => {
         change(bringBack(edits, r))
         play(r.start - 0.6)
       })))
     zoomLane.replaceChildren(...ZOOMS.map((z, i) => {
       const on = !edits.off.includes(i)
       const size = `${scaleOf(edits, i).toFixed(1)}×`
-      const b = block('zoom', z.start, z.end, on ? `Zoom ${size}` : 'Off', `Zoom ${i + 1}, ${size}. Click to switch it ${on ? 'off' : 'on'}.`, () => {
+      const b = block('zoom', z.start, z.end, on ? size : 'Off', `Zoom ${i + 1}, ${size}. Click to switch it ${on ? 'off' : 'on'}.`, () => {
         change(toggleZoom(edits, i))
         play(z.start - 0.6)
         zoomLane.querySelectorAll('button')[i]?.focus({ preventScroll: true })
@@ -142,7 +144,7 @@ export function startEdit(root: HTMLElement, calm: MediaQueryList): void {
     }))
     undoBtn.disabled = history.length === 0 || busy
     for (const [i, b] of [...asks.querySelectorAll('button')].entries()) b.disabled = busy || same(REQUESTS[i]!.apply(edits), edits)
-    status.textContent = `${TAKE.durationSec.toFixed(1)} s recorded, ${lengthOf(edits).toFixed(1)} s in the video`
+    status.textContent = `Recorded ${TAKE.durationSec.toFixed(0)} s, the video is ${lengthOf(edits).toFixed(1)} s`
     draw()
   }
   const change = (next: Edits): void => {
@@ -234,7 +236,7 @@ export function startEdit(root: HTMLElement, calm: MediaQueryList): void {
     edits = before
     at = shownFrom(edits, at)
     log.replaceChildren()
-    add('p', 'reply', 'Taken back. The recording itself was never touched, so nothing is ever lost.')
+    add('p', 'reply', 'Taken back.')
     show()
   })
   line.addEventListener('pointerdown', (e) => {
