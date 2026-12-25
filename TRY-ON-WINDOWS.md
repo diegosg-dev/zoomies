@@ -31,9 +31,11 @@ app is not signed: "More info", "Run anyway".
 
 ## 0c. Let Claude edit (5 minutes)
 
-1. Open a recording with your voice, make captions (Captions panel), press **Edit with AI**.
-2. Paste into Claude Code and add what you want, for example "cut the part where I start over, and zoom less".
-   *Expected:* the changes appear in the open editor by themselves, with **Undo**. Tell me what Claude got wrong or could not do.
+1. Settings, AI programs, **Connect Claude Code**. Then start Claude Code again.
+2. Open a recording with your voice and tell Claude Code, for example: "In my open Zoomies recording, cut the part where
+   I start over, zoom less, and show me the result". Without connecting, **Edit with AI** and pasting does the same.
+   *Expected:* the changes appear in the open editor by themselves, with **Undo**, and a line that says who did what.
+   Tell me what Claude got wrong or could not do.
 
 ## 0b. Face and screen (10 minutes)
 

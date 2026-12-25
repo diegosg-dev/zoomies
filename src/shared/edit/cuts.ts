@@ -4,7 +4,7 @@ import type { ProjectFile, TimeRange } from '../recording/types'
 /** Cuts snap to this grid, which is a whole number of frames at 30 and 60 fps. */
 export const CUT_GRID_FPS = 30
 /** Whatever is edited, at least this much video is left. */
-const MIN_VIDEO_SEC = 0.5
+export const MIN_VIDEO_SEC = 0.5
 
 const overlaps = (a: TimeRange, b: TimeRange): boolean => a.start < b.end && b.start < a.end
 

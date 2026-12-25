@@ -1,7 +1,7 @@
 import { BrowserWindow, desktopCapturer, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { appendFile, open, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { EncoderFormat, EngineMethods, EngineSink, RenderRequest, StartedTracks, TrackName, TrackRequest } from '../shared/engineApi'
+import type { EncoderFormat, EngineMethods, EngineSink, RenderRequest, StartedTracks, StillsRequest, TrackName, TrackRequest } from '../shared/engineApi'
 import { cameraPiece } from '../shared/recorder/cameraPieces'
 import type { CapturedTrack } from '../shared/recorder/finalize'
 
@@ -182,6 +182,10 @@ export class EngineClient {
   /** An export of this format will probably come soon. */
   async prepare(format: EncoderFormat): Promise<void> {
     await this.call('prepare', format)
+  }
+
+  stills(req: StillsRequest): Promise<Uint8Array[]> {
+    return this.call('stills', req)
   }
 
   cancelRender(): Promise<void> {

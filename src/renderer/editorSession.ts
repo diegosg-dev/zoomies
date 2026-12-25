@@ -111,8 +111,7 @@ export class EditorSession {
     await this.flush()
     try {
       await api.askAi(this.dir)
-      const deaf = this.project.value.captions ? '' : ' It cannot read what you say yet: make captions first if that matters.'
-      toast('info', `Copied. Paste it into Claude Code and say what you want changed.${deaf}`)
+      toast('info', 'Copied. Paste it into Claude Code and say what you want changed.')
     } catch (e) {
       failed('Could not prepare the recording.')(e)
     }

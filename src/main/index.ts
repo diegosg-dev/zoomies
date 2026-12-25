@@ -1,22 +1,26 @@
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerSaveBlocker, screen, shell } from 'electron'
+import { existsSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
-import { VIEW_KEYS, ZOOM_KEYS, type CaptionProgress, type ExportOptions, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
+import { VIEW_KEYS, ZOOM_KEYS, type CaptionProgress, type ExportOptions, type ExportResult, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
 import type { LiveInput } from '../shared/planner/liveCamera'
-import { VIEWS, type SceneView } from '../shared/recording/types'
+import { VIEWS, type ProjectFile, type SceneView } from '../shared/recording/types'
 import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
-import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
+import { readRecordingMeta, RECORDING_FILES, type RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
 import { requestFor } from '../shared/ai/guide'
 import { overviewOf } from '../shared/ai/overview'
+import { AgentPipe } from './agent/pipe'
+import { AgentService } from './agent/service'
+import { commandPath, connectClaude, mcpConfig, writeCommand, type Launch } from './agent/setup'
 import { captionsDownloadBytes, makeCaptions } from './captions'
 import { capturable, createCaptureBackend, displayOf, placeOf, resolveTarget, sourcePicture } from './capture/backend'
 import { LivePictures } from './capture/livePictures'
 import { captureEncoder } from './capture/screenRecorder'
 import { windowsApi } from './capture/windowsApi'
 import { Effort } from './effort'
-import { EngineClient } from './engineClient'
+import { EngineClient, type RenderProgress } from './engineClient'
 import { cutsOf, exportFormat, exportVideo } from './exporter'
 import { adoptBackground, IMAGE_TYPES, library, makePoster, savePoster } from './library'
 import { ProjectFileWatch, rescueProject } from './projectFile'
@@ -387,8 +391,8 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('project:ask-ai', async (_e, dir: string) => {
     const r = await recordingAt(dir)
-    await projectFile.prepare(r.dir, r.meta.project, resolveFfmpegPath())
-    clipboard.writeText(requestFor(r.dir))
+    await projectFile.prepare(r.dir, r.meta.project, resolveFfmpegPath(), command)
+    clipboard.writeText(requestFor(r.dir, command))
   })
   ipcMain.handle('project:save', async (_e, dir: string, project: unknown) => {
     const r = await recordingAt(dir)
@@ -405,12 +409,23 @@ app.whenReady().then(() => {
     })
     return picked.filePaths[0] ? adoptBackground(r.dir, picked.filePaths[0]) : null
   })
+  let listening = false
+  /** one at a time: they share files in the recording's folder */
+  const captionsFor = async (...[dir, meta, report]: [string, RecordingMeta, (p: CaptionProgress) => void]): Promise<ProjectFile> => {
+    if (listening) throw new Error('Captions are already being made.')
+    listening = true
+    try {
+      return await makeCaptions(resolveFfmpegPath(), dir, meta, report)
+    } finally {
+      listening = false
+    }
+  }
   ipcMain.handle('captions:transcribe', async (e, dir: string) => {
     const r = await recordingAt(dir)
     const report = (p: CaptionProgress): void => {
       if (!e.sender.isDestroyed()) e.sender.send('captions:progress', p)
     }
-    const made = await makeCaptions(resolveFfmpegPath(), r.dir, r.meta, report)
+    const made = await captionsFor(r.dir, r.meta, report)
     // edits made in the meantime win over the project the captions started from
     const now = (await readRecordingMeta(r.dir)).project
     const project = { ...now, captions: { ...now.captions, ...made.captions! } }
@@ -419,7 +434,7 @@ app.whenReady().then(() => {
   })
 
   let exporting = false
-  ipcMain.handle('export:start', async (e, dir: string, options: ExportOptions) => {
+  const makeVideo = async (dir: string, options: ExportOptions, onProgress: RenderProgress): Promise<ExportResult> => {
     if (exporting) throw new Error('Another export is still running.')
     notWhileStreaming()
     exporting = true
@@ -433,7 +448,7 @@ app.whenReady().then(() => {
         media: mediaOf(r.dir, r.meta),
         options,
         onProgress: (done, total, picture) => {
-          if (!e.sender.isDestroyed()) e.sender.send('export:progress', { dir, done, total, picture })
+          onProgress(done, total, picture)
           win?.setProgressBar(done / total)
         }
       })
@@ -444,7 +459,12 @@ app.whenReady().then(() => {
       exporting = false
       win?.setProgressBar(-1)
     }
-  })
+  }
+  ipcMain.handle('export:start', (e, dir: string, options: ExportOptions) =>
+    makeVideo(dir, options, (done, total, picture) => {
+      if (!e.sender.isDestroyed()) e.sender.send('export:progress', { dir, done, total, picture })
+    })
+  )
   ipcMain.handle('export:prepare', async (_e, dir: string, options: ExportOptions) => {
     // encoders would take computing power away from a recording
     if (exporting || session.recording || stream.active) return
@@ -475,6 +495,54 @@ app.whenReady().then(() => {
     })
     return picked.filePaths[0] ? settings.save({ exportsFolder: picked.filePaths[0] }) : settings.get()
   })
+
+  // ---------- AI programs ----------
+  const launch: Launch = { exe: process.execPath, script: join(__dirname, 'cli.js'), home: app.getPath('userData') }
+  const command = commandPath(launch.home)
+  const named = async (name: string): Promise<{ dir: string; meta: RecordingMeta }> => {
+    // a plain name: nothing that leads anywhere else
+    const dir = join(recordingsRoot, name)
+    if (!/^[\w-]+$/.test(name) || !existsSync(join(dir, RECORDING_FILES.manifest))) throw new Error(`There is no recording "${name}". list_recordings has them all.`)
+    if (dir === session.activeDir) throw new Error('This one is still being recorded.')
+    await rescueProject(dir)
+    return recordingAt(dir)
+  }
+  const send = (channel: string, value: unknown): void => {
+    if (win && !win.isDestroyed()) win.webContents.send(channel, value)
+  }
+  const notWhileFilming = (): string | null =>
+    recording.active ? 'The user is recording right now. Wait until that is over.' : stream.active ? 'The user is live right now. Wait until that is over.' : null
+  const agent = new AgentService({
+    recordings: () => library(recordingsRoot),
+    openDir: () => projectFile.openDir,
+    read: named,
+    async show(dir) {
+      const why = notWhileFilming()
+      if (why) throw new Error(why)
+      send('agent:show', dir)
+      for (let i = 0; i < 100 && projectFile.openDir !== dir; i++) await new Promise((r) => setTimeout(r, 100))
+      if (projectFile.openDir !== dir) throw new Error('Zoomies could not open it.')
+    },
+    silences: (dir, meta) => cutsOf(resolveFfmpegPath(), dir, meta),
+    change: (dir, act, note) => projectFile.change(dir, act, note),
+    media: mediaOf,
+    stills: (req) => engine.stills(req),
+    busy: notWhileFilming,
+    captionsDownloadBytes,
+    captions: captionsFor,
+    export: (dir, options, onProgress) => makeVideo(dir, options, (done, total) => onProgress(total > 0 ? done / total : 0)),
+    tell: (message, file) => send('agent:note', { message, file })
+  })
+  const pipe = new AgentPipe(launch.home, (r) => agent.call(r))
+  app.on('will-quit', () => pipe.close())
+  void pipe.listen()
+    .then(() => writeCommand(launch, {
+      pipe: pipe.path, exe: launch.exe,
+      args: [...(app.isPackaged ? [] : [app.getAppPath()]), ...(app.commandLine.hasSwitch('user-data-dir') ? [`--user-data-dir=${launch.home}`] : [])]
+    }))
+    .catch((e) => console.error('AI programs cannot reach Zoomies:', e))
+  ipcMain.handle('agent:connect-claude', () => connectClaude(launch))
+  ipcMain.handle('agent:copy-setup', () => clipboard.writeText(mcpConfig(launch)))
 
   globalShortcut.register(STOP_SHORTCUT, () => void recording.stop())
 

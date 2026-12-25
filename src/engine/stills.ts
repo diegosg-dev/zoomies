@@ -1,0 +1,54 @@
+import { makeTimelineMap } from '../shared/audio/silence'
+import type { StillsRequest } from '../shared/engineApi'
+import { loadBackdrop } from '../shared/render/backdropImage'
+import { browserKit } from '../shared/render/browserKit'
+import { loadCaptionFont } from '../shared/render/captionFont'
+import { drawScene, type SceneKit } from '../shared/render/scene'
+import { planScene, sceneAt } from '../shared/render/scenePlan'
+import { follow, openSource, type Source } from './render'
+
+/** Single pictures of a video, drawn by the same code as the export. */
+export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
+  await loadCaptionFont()
+  const { meta, media, out, raw } = req
+  const { project, manifest } = meta
+  const opened: Source[] = []
+  let kit: SceneKit | null = null
+  const open = async (url: string): Promise<Source> => {
+    const source = await openSource(url, req.software)
+    opened.push(source)
+    return source
+  }
+  try {
+    const screen = await open(media.video)
+    const webcam = !raw && media.webcam && project.webcamBubble?.enabled !== false ? await open(media.webcam) : null
+    const { image, backdrop } = project.background
+    const picture = image && backdrop === 'image' ? await loadBackdrop(media.folder, image) : null
+    const timeline = req.cuts.length > 0 ? makeTimelineMap(req.cuts, manifest.durationSec) : null
+    const plan = planScene(meta, { out, aspect: req.aspect, webcam, timeline })
+    kit = browserKit(req.software)
+    const canvas = new OffscreenCanvas(out.width, out.height)
+    const ctx = canvas.getContext('2d', { alpha: false })
+    if (!ctx) throw new Error('canvas is not available')
+    // a little later, so that rounding cannot select the picture before
+    const screenFrames = follow(screen, req.at.map((t) => t + 0.004))
+    const webcamFrames = webcam ? follow(webcam, req.at.map((t) => Math.max(0, t + 0.004 - (manifest.webcamOffsetSec ?? 0))), true) : null
+    const made: Uint8Array[] = []
+    try {
+      for (const t of req.at) {
+        await Promise.all([screenFrames.next(), webcamFrames?.next()])
+        if (!screenFrames.ready()) throw new Error('the recorded video has no picture there')
+        if (raw) screenFrames.picture.draw(ctx, 0, 0, screen.width, screen.height, 0, 0, out.width, out.height)
+        else drawScene(ctx, kit, sceneAt(plan, t, screenFrames.picture, webcamFrames?.ready() ? webcamFrames.picture : null, picture))
+        const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })
+        made.push(new Uint8Array(await blob.arrayBuffer()))
+      }
+    } finally {
+      await Promise.all([screenFrames.close(), webcamFrames?.close()])
+    }
+    return made
+  } finally {
+    kit?.dispose()
+    for (const s of opened) s.dispose()
+  }
+}

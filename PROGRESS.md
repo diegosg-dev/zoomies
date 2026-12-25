@@ -1011,3 +1011,25 @@ the effect on the preview's smoothness.
 **Tried and not used:** the camera straight from the decoder instead of over a canvas: slower (14.5-14.8 s).
 **What limits the export now:** one thread in Chromium's graphics process is 100 % busy while the chip itself is about half idle. Each picture
 goes there in about three separate drawings. See roadmap 4.2.
+
+## Tools for AI programs — 2026-12-25 (Diego: "my friend says the agentic features are not up to par ... if he's right tell me and fix it") — version 0.13.0
+
+Made on branch `zoomies-agent`, on top of 0.12.1, because another session was working on 0.12.2 in the `zoomies` checkout.
+
+- **He was right.** "Edit with AI" copied a text; the program then had to rewrite `project.json` by hand. It could not see the
+  finished picture, was not told when Zoomies dropped a change, and could not make captions, undo or export.
+- **Nine tools** (`shared/ai/tools.ts`): list, open and read recordings, look, edit, undo, captions, export, check a job. `look` draws
+  single pictures with the code of the export (`engine/stills.ts`). `edit` does everything or nothing and names every mistake, such as
+  zooms too close to each other, which used to be shortened without a word; it warns when a cut goes through a word.
+- **Two ways in:** the command `zoomies.cmd` in the app's data folder, written at every start, which the pasted text names, so nothing has to
+  be set up; and MCP, connected in Settings (Claude Code with one press, others by copying). Both are Zoomies' own program file started as
+  Node, reach the app through a named pipe with a new name at every start, and start Zoomies when it is closed. No network port, no new package.
+- **What they may not do:** record, delete, or work while Diego records or is live. A model is only downloaded after asking. The toast says who did what, with Undo.
+- Long recordings are read in parts of 50,000 letters. Editing `project.json` directly still works.
+- **Found by the new tests:** a change saved in another order of its fields was reported twice. Fixed.
+- **Checked:** all tests, typecheck; `npm run check:agent` with the built and the packaged app: a wrong edit refused, pictures, captions, edit, export
+  (length as announced), undo, starting a closed Zoomies. Claude Code 2.1.358 itself added it through the button in Settings, into a throwaway
+  configuration, and its own check says "Connected". The command was also used from the pasted text's instructions alone, with one wrong edit and
+  the corrected one, and the pictures were looked at.
+- **Not checked:** a whole conversation in Claude Code with a real recording of Diego's (3c.1b), real speech, an hour-long recording,
+  other programs than Claude Code, installing or updating Zoomies while an AI program is connected.

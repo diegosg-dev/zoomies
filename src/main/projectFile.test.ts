@@ -41,7 +41,7 @@ describe('ProjectFileWatch', () => {
   })
 
   it('writes back what it understood, and keeps the overview true', async () => {
-    await watch.prepare(dir, defaultProjectFile(), 'ffmpeg')
+    await watch.prepare(dir, defaultProjectFile(), 'ffmpeg', 'zoomies.cmd')
     expect(readFileSync(at('FOR-AI.md'), 'utf8')).toContain('project.json')
     write({ ...cut(3), nonsense: true, zoomStrength: 99 })
     await vi.waitFor(() => expect(changes).toHaveLength(1), 3000)
@@ -50,6 +50,19 @@ describe('ProjectFileWatch', () => {
     expect(onDisk('project.before-ai.json')).toEqual(defaultProjectFile())
     await watch.save(dir, cut(8))
     expect(onDisk('overview.json')).toEqual({ cuts: [{ start: 8, end: 9 }] })
+  })
+
+  it('changes what is there at that moment, tells the editor once, and nothing when it is refused', async () => {
+    await watch.save(dir, cut(1))
+    const saving = watch.save(dir, cut(2))
+    await watch.change(dir, (now) => ({ ...now, title: `begins at ${now.cuts![0]!.start}` }), 'Claude Code: title')
+    await saving
+    const after = { ...cut(2), title: 'begins at 2' }
+    expect(onDisk()).toEqual(after)
+    await expect(watch.change(dir, () => { throw new Error('no') }, '')).rejects.toThrow('no')
+    await settled()
+    expect(changes).toEqual([{ dir, project: after, note: 'Claude Code: title' }])
+    expect(onDisk()).toEqual(after)
   })
 
   it('waits while a file is half written, and reads it when it is whole', async () => {
@@ -76,7 +89,7 @@ describe('ProjectFileWatch', () => {
   })
 
   it('opens a recording whose edits were broken while Zoomies was closed', async () => {
-    await watch.prepare(dir, defaultProjectFile(), 'ffmpeg')
+    await watch.prepare(dir, defaultProjectFile(), 'ffmpeg', 'zoomies.cmd')
     await watch.close()
     write('oops')
     await rescueProject(dir)

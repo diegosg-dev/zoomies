@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-24)
 
-Work goes on in **this branch, `zoomies`** (0.12.2): the redesign under the new name,
+Work goes on in **this branch** (0.13.1, `zoomies` with the tools for AI programs on top): the redesign under the new name,
 with a logo, an installer and the window for OBS. Two older lines stay as they were: `redesign-0.4` (0.8.1,
 where this branch comes from) and `main` (0.3.3), which still has one thing this
 branch needs, see 1.3.
@@ -111,8 +111,12 @@ code, an AI program or an ordinary editor. It gets no AI chat and no comments of
   *Done when* a short page explains it, and Claude Code, given only the folder, makes a correct change
   that Zoomies then shows and can undo.
   **First part built in 0.12.0:** "Edit with AI" puts a guide and an overview (words, cuts, zooms, views) into the recording's
-  folder; changes to `project.json` appear in the open editor and can be undone. Tried with a script that did what the guide
-  says. Open: a real Claude Code with a real wish, and the separate clean files.
+  folder; changes to `project.json` appear in the open editor and can be undone. Open: the separate clean files.
+- [ ] **3c.1b Tools for AI programs** (Diego, 2026-12-25: a friend said the AI part is not good enough, and was right). **Built in
+  0.13.0**: read, look at the finished picture, edit with every mistake explained, undo, captions, export; as a command and
+  over MCP, connected in Settings. *Done when* Diego has changed one real video with it and Claude Code.
+- [ ] **3c.1c May an AI program record? Diego decides.** "Record a demo of this app" would film the screen because a program
+  asked, so it needs at least a question on the screen every time.
 - [ ] **3c.2 For ordinary editors:** the cuts as a timeline DaVinci Resolve or Premiere can open (with 2.5).
 - [ ] **3c.3 For videos made in code:** a small file that draws the recording at any second, so it can be a scene
   in a web page. First test: a copy of an SGDev scene; the real video folders stay untouched.

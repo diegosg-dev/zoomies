@@ -1,0 +1,211 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../media', () => ({ mediaUrlFor: (p: string) => p }))
+import { App } from '../../cli/app'
+import { AGENT_FILE, type AgentContent } from '../../shared/ai/wire'
+import type { ToolName } from '../../shared/ai/tools'
+import type { StillsRequest } from '../../shared/engineApi'
+import type { ExportResult, LibraryItem } from '../../shared/ipc'
+import type { RecordingMeta } from '../../shared/recording/io'
+import { sanitizeProject } from '../../shared/recording/project'
+import { defaultProjectFile, type ProjectFile } from '../../shared/recording/types'
+import { AgentPipe } from './pipe'
+import { AgentService, type AgentHost } from './service'
+import { claudeArgs, commandFile, findClaude, mcpConfig } from './setup'
+
+const DIR = join('recordings', 'rec-1')
+let project: ProjectFile
+let notes: string[]
+let told: string[]
+let asked: StillsRequest[]
+let host: AgentHost
+let finish: (r: ExportResult) => void
+const meta = (): RecordingMeta => ({
+  manifest: {
+    version: 1, app: 'zoomies', createdAt: '2026-12-24T10:00:00Z', durationSec: 60, screen: { width: 2880, height: 1800, scaleFactor: 1.5 },
+    files: { video: 'video.mp4', micAudio: 'mic.wav', systemAudio: null, webcam: null, events: 'events.json' }
+  },
+  events: { version: 1, clock: 'seconds-since-record-start', events: [{ t: 20, type: 'click', x: 300, y: 200, button: 'left' }] },
+  project
+})
+let service: AgentService
+const call = (tool: ToolName, args: Record<string, unknown> = {}) => service.call({ tool, args, by: 'Claude Code' })
+const said = async (made: Promise<AgentContent[]>): Promise<string> => (await made).map((c) => (c.type === 'text' ? c.text : '[picture]')).join('\n')
+
+beforeEach(() => {
+  project = defaultProjectFile()
+  notes = []
+  told = []
+  asked = []
+  host = {
+    recordings: async () => [{ dir: DIR, manifest: meta().manifest, title: 'Mine', poster: null, videoSec: null } as unknown as LibraryItem],
+    openDir: () => DIR,
+    read: async (name) => {
+      if (name !== 'rec-1') throw new Error(`no ${name}`)
+      return { dir: DIR, meta: meta() }
+    },
+    show: async () => undefined,
+    silences: async () => [{ start: 5, end: 8 }],
+    change: async (_dir, act, note) => {
+      project = sanitizeProject(act(project))
+      notes.push(note)
+      return project
+    },
+    media: () => ({ folder: '', video: 'v', micAudio: null, systemAudio: null, webcam: null }),
+    stills: async (req) => {
+      asked.push(req)
+      if (!req.software && asked.length === 1 && req.at[0] === 13) throw new Error('graphics driver')
+      return req.at.map(() => new Uint8Array([0xff, 0xd8]))
+    },
+    busy: () => null,
+    captionsDownloadBytes: () => 0,
+    captions: async (_d, m) => sanitizeProject({ ...m.project, captions: { enabled: true, segments: [{ id: 'cap-0', startSec: 1, endSec: 2, text: 'Hi', words: null }] } }),
+    export: (_d, _o, onProgress) => new Promise((ok) => {
+      onProgress(0.4)
+      finish = ok
+    }),
+    tell: (m) => told.push(m)
+  }
+  service = new AgentService(host, 50)
+})
+
+describe('AgentService', () => {
+  it('reads the open recording, or says that none is open', async () => {
+    const text = await said(call('get_recording'))
+    const o = JSON.parse(text) as Record<string, any>
+    expect(o).toMatchObject({ recording: 'rec-1', open_in_zoomies: true, finished_video_seconds: 57, cuts: [{ start: 5, end: 8, by: 'silence' }], clicks: [{ t: 20, x: 300, y: 200 }] })
+    expect(o.speech).toContain('make_captions')
+    expect(o.zooms[0]).toMatchObject({ id: 'auto-0', x: 300, y: 200 })
+    expect(JSON.parse(await said(call('get_recording', { from: 30 })))).toMatchObject({ cuts: [], zooms: [], clicks: [] })
+    host.openDir = () => null
+    await expect(call('get_recording')).rejects.toThrow('No recording is open')
+    expect(await said(call('list_recordings'))).toContain('"rec-1"')
+  })
+
+  it('gives a long recording in parts that fit together', async () => {
+    const segments = Array.from({ length: 3000 }, (_, i) => ({ id: `cap-${i}`, startSec: i * 0.02, endSec: i * 0.02 + 0.01, text: 'some words that were said', words: null }))
+    project = { ...project, captions: { enabled: true, segments } }
+    const seen = new Set<string>()
+    for (let from: number | undefined = 0; from !== undefined; ) {
+      const answer = await said(call('get_recording', { from }))
+      expect(answer.length).toBeLessThanOrEqual(50_000)
+      const o = JSON.parse(answer) as { note?: string; speech: Array<{ id: string }> }
+      o.speech.forEach((s) => seen.add(s.id))
+      from = o.note ? Number(/from: (\d+)/.exec(o.note)![1]) : undefined
+    }
+    expect(seen.size).toBe(3000)
+  })
+
+  it('shows the video, says where a moment is in it, and helps to find x and y', async () => {
+    const made = await call('look', { at: [30, 6] })
+    expect(made.map((c) => c.type)).toEqual(['text', 'image', 'text', 'image'])
+    expect(await said(Promise.resolve(made))).toBe('At 6 s: this moment is cut out and not in the video\n[picture]\nAt 30 s: 27 s into the finished video\n[picture]')
+    expect(asked[0]).toMatchObject({ at: [6, 30], raw: false, out: { width: 1400 }, cuts: [{ start: 5, end: 8 }] })
+    expect(await said(call('look', { at: [1], raw: true }))).toContain('multiply places in this picture by 2.057')
+    expect((await call('look')).filter((c) => c.type === 'image')).toHaveLength(6)
+    await expect(call('look', { at: [70] })).rejects.toThrow('ends at 60 s')
+  })
+
+  it('goes on without the graphics card when that fails', async () => {
+    expect(await call('look', { at: [13] })).toHaveLength(2)
+    expect(asked.map((a) => a.software)).toEqual([false, true])
+  })
+
+  it('edits, tells the user who did what, and takes back only its own work', async () => {
+    expect(await said(call('edit', { cut: [{ start: 30, end: 40 }], look: { title: 'T' } }))).toContain('Done: 1 part cut out, title. The finished video is now 47 s long.')
+    await call('edit', { cut: [{ start: 50, end: 51 }] })
+    expect(notes).toEqual(['Claude Code: 1 cut, look', 'Claude Code: 1 cut'])
+    expect(await said(call('undo'))).toContain('1 earlier ones')
+    expect(project.cuts).toEqual([{ start: 30, end: 40 }])
+    project = { ...project, title: 'by the user' }
+    await expect(call('undo')).rejects.toThrow('changed after your last edit')
+    expect(project.title).toBe('by the user')
+  })
+
+  it('refuses what is not in the list before anything happens', async () => {
+    await expect(call('edit', { cut: [{ start: 1 }] })).rejects.toThrow('cut[0].end: missing')
+    await expect(call('delete' as ToolName)).rejects.toThrow('no tool')
+    expect(notes).toEqual([])
+  })
+
+  it('asks before a download, then makes captions that can be undone', async () => {
+    host.captionsDownloadBytes = () => 574e6
+    await expect(call('make_captions')).rejects.toThrow('574 MB')
+    expect(await said(call('make_captions', { download: true }))).toContain('1 sentences')
+    expect(project.captions!.segments[0]!.text).toBe('Hi')
+    await call('undo')
+    expect(project.captions).toBeUndefined()
+  })
+
+  it('exports in the background, one at a time', async () => {
+    await expect(call('export', { size: 999 })).rejects.toThrow('720, 1080, 1440')
+    expect(await said(call('export'))).toContain('Still working on the export of rec-1: 40%')
+    await expect(call('make_captions')).rejects.toThrow('still busy with the export')
+    finish({ outPath: 'C:\\v.mp4', srtPath: null, bytes: 5e6 })
+    expect(await said(call('check_job'))).toBe('The video is ready: C:\\v.mp4 (5.0 MB)')
+    expect(told).toEqual(['Claude Code is exporting the video.', 'The video is ready.'])
+  })
+
+  it('keeps away from a recording or a stream that is running', async () => {
+    host.busy = () => 'The user is recording right now.'
+    for (const tool of ['look', 'make_captions', 'export'] as const) await expect(call(tool)).rejects.toThrow('recording right now')
+  })
+})
+
+describe('the way from the command to the app', () => {
+  let home: string
+  let pipe: AgentPipe
+  const write = (exe = 'missing-program'): void => writeFileSync(join(home, AGENT_FILE), JSON.stringify({ pipe: pipe.path, exe, args: [] }))
+  beforeEach(async () => {
+    home = mkdtempSync(join(tmpdir(), 'zoomies-agent-'))
+    pipe = new AgentPipe(home, (r) => service.call(r))
+    await pipe.listen()
+  })
+  afterEach(() => {
+    pipe.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  it('carries answers and reasons, several at once', async () => {
+    write()
+    const app = new App(home)
+    const [a, b, c] = await Promise.allSettled([app.call('get_recording', {}, 'x'), app.call('undo', {}, 'x'), app.call('look', { at: [1, 2] }, 'x')])
+    expect(a).toMatchObject({ status: 'fulfilled', value: [{ type: 'text' }] })
+    expect(b).toMatchObject({ status: 'rejected', reason: { message: 'There is no edit of yours to take back.' } })
+    expect(c.status === 'fulfilled' && c.value).toHaveLength(4)
+    app.close()
+  })
+
+  it('says so when Zoomies is not there, cannot start, or is closed in between', async () => {
+    await expect(new App(home).call('undo', {}, 'x')).rejects.toThrow('Start it once')
+    write()
+    host.stills = () => new Promise(() => undefined)
+    const app = new App(home)
+    const looking = app.call('look', {}, 'x')
+    looking.catch(() => undefined)
+    await vi.waitFor(() => expect(pipe['open'].size).toBe(1))
+    pipe.close()
+    await expect(looking).rejects.toThrow('Zoomies was closed')
+    await expect(app.call('undo', {}, 'x')).rejects.toThrow('did not start')
+  })
+})
+
+describe('the setup', () => {
+  const launch = { exe: 'C:\\Users\\Zoë\\AppData\\Local\\Programs\\zoomies\\Zoomies.exe', script: 'D:\\100%\\cli.js', home: 'C:\\Users\\Zoë\\AppData\\Roaming\\zoomies' }
+  const env = { LOCALAPPDATA: 'C:\\Users\\Zoë\\AppData\\Local', USERPROFILE: 'C:\\Users\\Zoë' }
+  it('writes a batch file that only has plain letters', () => {
+    expect(commandFile(launch, env, true).split('\r\n')[3]).toBe('"%LOCALAPPDATA%\\Programs\\zoomies\\Zoomies.exe" "D:\\100%%\\cli.js" --home "%USERPROFILE%\\AppData\\Roaming\\zoomies" %*')
+  })
+  it('starts the same thing for Claude Code and for other programs', () => {
+    const { command, args, env: vars } = (JSON.parse(mcpConfig(launch)) as { mcpServers: { zoomies: { command: string; args: string[]; env: object } } }).mcpServers.zoomies
+    expect(claudeArgs(launch).slice(claudeArgs(launch).indexOf('--') + 1)).toEqual([command, ...args])
+    expect(vars).toEqual({ ELECTRON_RUN_AS_NODE: '1' })
+  })
+  it('looks for Claude Code beyond the PATH', () => {
+    expect(findClaude({ PATH: '' }, (p) => /\.local[\\/]bin[\\/]claude(\.exe)?$/.test(String(p)))).toMatch(/claude/)
+    expect(findClaude({ PATH: 'x' }, () => false)).toBeNull()
+  })
+})

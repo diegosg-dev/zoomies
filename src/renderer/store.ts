@@ -93,6 +93,13 @@ export async function closeEditor(): Promise<void> {
   await refreshLibrary()
 }
 
+/** Go to a recording, whatever is open now. */
+async function showRecording(dir: string): Promise<void> {
+  if (editor.value?.dir === dir) return
+  await closeEditor()
+  await openEditor(dir)
+}
+
 // ---------- recording ----------
 
 const dispatch = (action: UiAction): void => {
@@ -235,12 +242,14 @@ export async function startExport(session: EditorSession, options: ExportOptions
 export async function boot(): Promise<void> {
   api.onRecorder(onRecorder)
   api.onStream(onStream)
-  api.onProjectChanged(({ dir, project }) => {
+  api.onProjectChanged(({ dir, project, note }) => {
     const session = editor.value
     if (session?.dir !== dir) return
     if (!project) toast('error', 'Another program left changes that Zoomies cannot read. Your video is as it was.')
-    else if (session.takeOver(project)) toast('info', 'Changed by another program.', { label: 'Undo', run: () => session.undo() })
+    else if (session.takeOver(project)) toast('info', `${note ?? 'Changed by another program'}.`, { label: 'Undo', run: () => session.undo() })
   })
+  api.onShowRecording((dir) => void showRecording(dir))
+  api.onAgentNote(({ message, file }) => toast('info', message, file ? { label: 'Show in folder', run: () => void api.revealInFolder(file) } : undefined))
   void api.streamStatus().then((s) => (stream.value = s))
   api.onExportProgress((p) => {
     const now = exporting.value

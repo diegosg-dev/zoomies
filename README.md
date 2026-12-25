@@ -14,9 +14,14 @@ want to change something, there is a timeline with every zoom and cut on it.
 
 **Streaming:** "Go live" opens a clean window called Zoomies Live, with the same zooms and
 look and your camera, 1 second behind. OBS shows it as a Window Capture and does the streaming. Press Record as well,
-and the stream can be edited afterwards. **Edit with AI** in the editor lets Claude Code or another program make changes,
-which show up at once and can be undone.
+and the stream can be edited afterwards. 
 Hold Ctrl+Alt and use the mouse (wheel, drag, click) to direct the zoom yourself, live or recording.
+
+**Edit with AI:** press the button in the editor, paste into Claude Code and say what you want. It reads what was said and
+clicked, looks at the finished picture, cuts, zooms, corrects captions, exports, and is told when something it tried is
+wrong. Changes show up at once and can be undone. Settings, "Connect Claude Code" makes this work in every
+conversation without pasting; "Copy setup for others" is the same for any program that speaks MCP. AI programs
+cannot start a recording or delete one.
 
 ## Install it
 
@@ -38,7 +43,8 @@ where to get their source code.
   `node node_modules/electron/install.js` once.
 - `npm run check` runs types, tests and build. `npm run dist:win` builds the installer and
   the zip into `dist/`; `npm run check:install` then installs, records, exports, updates
-  and uninstalls it for real. `npm run check:stream` measures the window for OBS.
+  and uninstalls it for real. `npm run check:stream` measures the window for OBS,
+  `npm run check:agent` uses Zoomies the way an AI program does.
 - `npm run icon` redraws `assets/icon.png` and `icon.ico` from `assets/icon.svg`.
 - [ROADMAP.md](ROADMAP.md): what comes next. [TRY-ON-WINDOWS.md](TRY-ON-WINDOWS.md): what has been tried on a real Windows
   computer and what has not. [PLAN.md](PLAN.md), [PROGRESS.md](PROGRESS.md):

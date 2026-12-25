@@ -6,8 +6,9 @@ const at = (p: string): string => resolve(__dirname, p)
 
 export default defineConfig({
   main: {
+    define: { __APP_VERSION__: JSON.stringify(version) },
     // native modules must stay real files on disk
-    build: { rollupOptions: { input: { index: at('src/main/index.ts') }, external: ['uiohook-napi', 'koffi'] } }
+    build: { rollupOptions: { input: { index: at('src/main/index.ts'), cli: at('src/cli/index.ts') }, external: ['uiohook-napi', 'koffi'] } }
   },
   preload: {
     define: { __APP_VERSION__: JSON.stringify(version) },

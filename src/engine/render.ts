@@ -29,7 +29,7 @@ export async function cancelRender(): Promise<void> {
   cancelled = true
 }
 
-interface Source {
+export interface Source {
   track: InputVideoTrack
   width: number
   height: number
@@ -38,7 +38,7 @@ interface Source {
   dispose(): void
 }
 
-async function openSource(url: string, software: boolean): Promise<Source> {
+export async function openSource(url: string, software: boolean): Promise<Source> {
   const input = new Input({ formats: ALL_FORMATS, source: new UrlSource(url) })
   const track = await input.getPrimaryVideoTrack()
   if (!track) {
@@ -65,7 +65,7 @@ async function keyTimes(track: InputVideoTrack): Promise<number[]> {
  * converting its colors every time, so one that is needed again is kept as a
  * canvas; the camera always is, because its rounded shape is drawn faster from one.
  */
-function follow(source: Source, times: Iterable<number>, keepAll = false) {
+export function follow(source: Source, times: Iterable<number>, keepAll = false) {
   const frames = new VideoSampleSink(source.track, source.hardware ? { hardwareAcceleration: 'prefer-hardware' } : {}).samplesAtTimestamps(times)
   let shown: VideoSample | null = null
   let still: { canvas: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D; of: number | null } | null = null

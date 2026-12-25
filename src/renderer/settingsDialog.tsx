@@ -1,5 +1,6 @@
+import { useState } from 'preact/hooks'
 import { AIM_KEYS, COUNTDOWNS, VIEW_KEYS, ZOOM_KEYS, ZOOM_SHORTCUT } from '../shared/ipc'
-import { api, failed, remember, settings } from './store'
+import { api, failed, remember, settings, toast } from './store'
 import { Dialog, IconButton, Keys, Segmented, Switch } from './ui'
 
 const SHORTCUTS: Array<[string, string]> = [
@@ -20,6 +21,13 @@ const SHORTCUTS: Array<[string, string]> = [
 ]
 
 export function SettingsDialog({ onClose }: { onClose(): void }) {
+  const [connecting, setConnecting] = useState(false)
+  const connect = (): void => {
+    setConnecting(true)
+    void api.connectClaude()
+      .then(() => toast('info', 'Connected. Start Claude Code again, then ask it for something like “cut the part where I start over”.'), failed('Could not connect.'))
+      .finally(() => setConnecting(false))
+  }
   const s = settings.value
   if (!s) return null
   return (
@@ -47,6 +55,14 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
         <div class="path-row">
           <span title={s.exportsFolder}>{s.exportsFolder}</span>
           <button type="button" class="button" onClick={() => void api.pickExportsFolder().then((n) => (settings.value = n), failed('Could not change the folder.'))}>Change</button>
+        </div>
+      </div>
+      <div class="field">
+        <h3>AI programs</h3>
+        <p class="fine">Claude Code and others can read, watch, edit and export your recordings when you ask them to. Every edit can be undone. They cannot record or delete.</p>
+        <div class="path-row">
+          <button type="button" class="button" disabled={connecting} onClick={connect}>{connecting ? 'Connecting…' : 'Connect Claude Code'}</button>
+          <button type="button" class="button" onClick={() => void api.copyAgentSetup().then(() => toast('info', 'Copied. Paste it into the MCP settings of the other program.'), failed('Could not copy.'))}>Copy setup for others</button>
         </div>
       </div>
       <div class="field">

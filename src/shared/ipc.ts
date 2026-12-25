@@ -225,9 +225,17 @@ export interface ZoomiesApi {
   /** the preview was started or stopped; on a busy computer it goes first while it plays */
   previewPlaying(on: boolean): void
   /** another program changed the edits of the open recording; null = it left something unreadable */
-  onProjectChanged(cb: (c: { dir: string; project: ProjectFile | null }) => void): void
+  onProjectChanged(cb: (c: { dir: string; project: ProjectFile | null; note?: string }) => void): void
+  /** an AI program wants the user to see this recording */
+  onShowRecording(cb: (dir: string) => void): void
+  /** something an AI program does that is not an edit; `file`: the video it made */
+  onAgentNote(cb: (n: { message: string; file?: string }) => void): void
   /** put a guide into the recording's folder, and a request for an AI program into the clipboard */
   askAi(dir: string): Promise<void>
+  /** make Zoomies' tools known to Claude Code */
+  connectClaude(): Promise<void>
+  /** the same for other programs: their setup, into the clipboard */
+  copyAgentSetup(): Promise<void>
   saveProject(dir: string, project: ProjectFile): Promise<ProjectFile>
   /** let the user choose a background picture; returns its file name in the recording folder */
   pickBackground(dir: string): Promise<string | null>

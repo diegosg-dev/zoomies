@@ -39,6 +39,13 @@ export interface EncoderFormat {
   software: boolean
 }
 
+/** Single pictures of the finished video, or of the bare recording (`raw`). */
+export interface StillsRequest extends Omit<RenderRequest, 'fps'> {
+  /** moments of the recording, in order */
+  at: number[]
+  raw: boolean
+}
+
 export interface EngineMethods {
   /** returns the wall clock at which each track started */
   startTracks(req: TrackRequest): Promise<StartedTracks>
@@ -47,6 +54,8 @@ export interface EngineMethods {
   prepare(format: EncoderFormat): Promise<void>
   render(req: RenderRequest): Promise<{ frames: number }>
   cancelRender(): Promise<void>
+  /** one JPEG for each moment */
+  stills(req: StillsRequest): Promise<Uint8Array[]>
 }
 
 /** Where a piece of data belongs: a running track, or a position in the video being rendered. */

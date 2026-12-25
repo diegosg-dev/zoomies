@@ -17,6 +17,8 @@ export interface OutsideChange {
   dir: string
   /** null = what is there now cannot be read */
   project: ProjectFile | null
+  /** what was done, where that is known */
+  note?: string
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
@@ -97,11 +99,30 @@ export class ProjectFileWatch {
     })
   }
 
+  /** A change by a program that asked Zoomies for it, based on what is there at that moment. Returns what was saved. */
+  change(dir: string, act: (now: ProjectFile) => ProjectFile, note: string): Promise<ProjectFile> {
+    return this.next(async () => {
+      const found = readOutside(await readFile(join(dir, RECORDING_FILES.project), 'utf8'))
+      if (!found) throw new Error('The edits of this recording cannot be read right now. Try again in a moment.')
+      const project = sanitizeProject(act(found.project)) // in the form it is read again, or it would look like news
+      await writeProject(dir, project)
+      if (dir === this.dir) this.known = project
+      await this.refresh(dir, project)
+      if (dir === this.dir) this.changed({ dir, project, note })
+      return project
+    })
+  }
+
+  /** the folder of the recording that is open */
+  get openDir(): string | null {
+    return this.dir
+  }
+
   /** Put guide and overview into the folder, for a program that is asked to help. */
-  prepare(dir: string, project: ProjectFile, ffmpeg: string): Promise<void> {
+  prepare(dir: string, project: ProjectFile, ffmpeg: string, command: string): Promise<void> {
     return this.next(async () => {
       const overview = await this.overview(dir, project)
-      await replaceFile(join(dir, AI_FILES.guide), guideFor(ffmpeg))
+      await replaceFile(join(dir, AI_FILES.guide), guideFor(ffmpeg, command))
       await copyFile(join(dir, RECORDING_FILES.project), join(dir, AI_FILES.before))
       await replaceFile(join(dir, AI_FILES.overview), JSON.stringify(overview, null, 1) + '\n')
     })
