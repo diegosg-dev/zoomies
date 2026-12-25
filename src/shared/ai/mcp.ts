@@ -1,4 +1,4 @@
-import { INSTRUCTIONS, toolOf, TOOLS, type ToolName } from './tools'
+import { INSTRUCTIONS, TOOLS, type Tool, type ToolName } from './tools'
 import type { AgentContent } from './wire'
 
 /**
@@ -17,7 +17,7 @@ const NAMES: Record<string, string> = { 'claude-code': 'Claude Code', 'claude-ai
 export class McpServer {
   private by = 'An AI program'
 
-  constructor(private readonly version: string, private readonly call: Call, private readonly send: (message: object) => void) {}
+  constructor(private readonly version: string, private readonly call: Call, private readonly send: (message: object) => void, private readonly tools: readonly Tool[] = TOOLS) {}
 
   /** One line from the other side. */
   async receive(line: string): Promise<void> {
@@ -50,9 +50,9 @@ export class McpServer {
       case 'ping':
         return answer({})
       case 'tools/list':
-        return answer({ tools: TOOLS })
+        return answer({ tools: this.tools })
       case 'tools/call': {
-        const tool = toolOf(String(params.name))
+        const tool = this.tools.find((t) => t.name === params.name)
         if (!tool) return refuse(-32602, `There is no tool "${String(params.name)}".`)
         try {
           return answer({ content: await this.call(tool.name, (params.arguments ?? {}) as Record<string, unknown>, this.by) })

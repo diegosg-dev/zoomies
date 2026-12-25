@@ -22,6 +22,7 @@ const answers: Record<string, { good: EditRequest; bad: EditRequest }> = {
   secret: { good: { cut: [{ start: 4.9, end: 7 }, { start: 13.9, end: 18 }] }, bad: { cut: [{ start: 4.9, end: 7 }] } },
   chart: { good: { add_overlays: [{ file: 'C:\\sales.png', start: 7.8, end: 12.2, x: 0.75, width: 0.42 }] }, bad: { add_overlays: [{ file: 'C:\\sales.png', start: 7.8, end: 12.2 }] } },
   'usual-look': { good: { style: 'Shorts' }, bad: { style: 'Course' } },
+  'mistake-key': { good: { cut: [{ start: 5.7, end: 11 }] }, bad: { cut: [{ start: 5.7, end: 14 }] } },
   chapters: {
     good: { chapters: [{ at: 0, title: 'Welcome' }, { at: 13.8, title: 'Installing' }, { at: 39.8, title: 'Settings' }, { at: 65.8, title: 'Publishing' }] },
     bad: { chapters: [{ at: 0, title: 'Welcome' }, { at: 13.8, title: 'Installing' }, { at: 45, title: 'Settings' }, { at: 65.8, title: 'Publishing' }] }

@@ -15,12 +15,14 @@ import type { EditorSession, Panel } from './editorSession'
 import { sanitizeMotion } from '../shared/recording/project'
 import { api, failed, remember, settings, toast } from './store'
 import { VIEW_NAMES } from './timeline'
+import { Ask } from './askPanel'
 import { Chapters } from './chaptersPanel'
 import { OnTop } from './onTop'
 import { SavedStyles } from './savedStyles'
 import { Brackets, drag, Group, Icon, Segmented, Slider, Switch, type IconName } from './ui'
 
 const TABS: Array<{ id: Panel; name: string; icon: IconName }> = [
+  { id: 'ask', name: 'Ask', icon: 'ask' },
   { id: 'look', name: 'Look', icon: 'look' },
   { id: 'zoom', name: 'Zoom', icon: 'zoom' },
   { id: 'cursor', name: 'Pointer', icon: 'cursor' },
@@ -483,7 +485,7 @@ function Captions({ session }: P) {
   )
 }
 
-const PANEL: Record<Panel, (p: P) => ComponentChildren> = { look: Look, zoom: Zoom, cursor: Pointer, camera: Camera, top: OnTop, captions: Captions, chapters: Chapters, audio: Sound }
+const PANEL: Record<Panel, (p: P) => ComponentChildren> = { ask: Ask, look: Look, zoom: Zoom, cursor: Pointer, camera: Camera, top: OnTop, captions: Captions, chapters: Chapters, audio: Sound }
 
 export function Inspector({ session }: P) {
   const now = session.panel.value
@@ -500,7 +502,7 @@ export function Inspector({ session }: P) {
   return (
     <aside class="inspector">
       <div class="panel" role="tabpanel" aria-labelledby={`tab-${now}`} key={now}>
-        <h2>{name}</h2>
+        <h2>{now === 'ask' ? 'Ask for a change' : name}</h2>
         <Content session={session} />
       </div>
       <div class="tabs" role="tablist" aria-orientation="vertical" onKeyDown={move}>

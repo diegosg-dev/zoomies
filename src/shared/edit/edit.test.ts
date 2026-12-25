@@ -75,6 +75,7 @@ describe('history', () => {
   it('treats one drag of a slider as one step', () => {
     let h = startHistory(0)
     for (let i = 1; i <= 20; i++) h = record(h, i, 'padding', i * 16)
+    expect(record(h, 21, 'padding', 5000, Infinity).past).toHaveLength(h.past.length) // unless it is meant to go on
     h = record(h, 21, 'padding', 5000) // much later: a new step
     expect(undo(h).present).toBe(20)
     expect(undo(undo(h)).present).toBe(0)

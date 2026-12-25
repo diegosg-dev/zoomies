@@ -4,10 +4,21 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-0.15.0 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
-Install it with `dist\Zoomies-Setup-0.15.0.exe`, or unpack `Zoomies-0.15.0-win.zip` and
+0.16.0 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
+Install it with `dist\Zoomies-Setup-0.16.0.exe`, or unpack `Zoomies-0.16.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
+
+## 00. Record, slip, ask (new in 0.16.0, 5 minutes)
+
+1. Record a minute with your voice. Say one sentence wrong on purpose, press **Ctrl+Alt+M**, and say it again.
+   *Expected:* the arrow in the recorder bar turns into a green tick for a moment, and the zoom, view and topic keys work as before.
+2. Stop. *Expected:* the bad attempt is cut out, and a small round arrow in the sound shows where you pressed the key.
+   Tell me if the cut begins too early or too late.
+3. Press **Edit with AI**, then **Make a first cut**, and watch. Then type something like "a bit less zoom".
+   *Expected:* it says what it is doing, the video changes by itself, and **Undo all of it** takes back the last wish.
+   It uses your Claude Code and its limits. Tell me what it got wrong.
+4. If you like it: switch on **First cut by itself** at the bottom of the same panel.
 
 ## 0. Streaming with OBS (5 minutes)
 
@@ -34,7 +45,7 @@ app is not signed: "More info", "Run anyway".
 
 1. Settings, AI programs, **Connect Claude Code**. Then start Claude Code again.
 2. Open a recording with your voice and tell Claude Code, for example: "In my open Zoomies recording, cut the part where
-   I start over, zoom less, and show me the result". Without connecting, **Edit with AI** and pasting does the same.
+   I start over, zoom less, and show me the result". Without connecting, **Edit with AI**, **Copy for another AI program** and pasting does the same.
    *Expected:* the changes appear in the open editor by themselves, with **Undo**, and a line that says who did what.
    Tell me what Claude got wrong or could not do.
 

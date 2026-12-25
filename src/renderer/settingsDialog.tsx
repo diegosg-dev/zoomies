@@ -60,7 +60,7 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
       </div>
       <div class="field">
         <h3>AI programs</h3>
-        <p class="fine">Claude Code and others can read, watch, edit and export your recordings when you ask them to. Every edit can be undone. They cannot record or delete.</p>
+        <p class="fine">“Edit with AI” in the editor uses the Claude Code on this computer and needs nothing here. To edit from a conversation in Claude Code or another program, connect it. They can read, watch, edit and export your recordings when you ask them to, and every edit can be undone. They cannot record or delete.</p>
         <div class="path-row">
           <button type="button" class="button" disabled={connecting} onClick={connect}>{connecting ? 'Connecting…' : 'Connect Claude Code'}</button>
           <button type="button" class="button" onClick={() => void api.copyAgentSetup().then(() => toast('info', 'Copied. Paste it into the MCP settings of the other program.'), failed('Could not copy.'))}>Copy setup for others</button>
@@ -74,7 +74,7 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
           ))}
         </dl>
       </div>
-      <p class="fine">Zoomies {api.version}. Recordings never leave this computer, and which keys you press is never saved.</p>
+      <p class="fine">Zoomies {api.version}. Recordings never leave this computer, except what an AI program needs when you ask one to edit, and which keys you press is never saved.</p>
     </Dialog>
   )
 }

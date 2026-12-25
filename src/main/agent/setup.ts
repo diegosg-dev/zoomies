@@ -37,9 +37,9 @@ export async function writeCommand(launch: Launch, file: AgentFile): Promise<voi
   await replaceFile(join(launch.home, AGENT_FILE), JSON.stringify(file, null, 1) + '\n')
 }
 
-/** How a program that speaks MCP starts it; most take exactly this form. */
-export const mcpConfig = ({ exe, script, home }: Launch): string =>
-  JSON.stringify({ mcpServers: { zoomies: { command: exe, args: [script, '--home', home, 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' } } } }, null, 2)
+/** How a program that speaks MCP starts it; most take exactly this form. `only`: it reaches no recording but this one. */
+export const mcpConfig = ({ exe, script, home }: Launch, only?: string): string =>
+  JSON.stringify({ mcpServers: { zoomies: { command: exe, args: [script, '--home', home, 'mcp', ...(only ? ['--only', only] : [])], env: { ELECTRON_RUN_AS_NODE: '1' } } } }, null, 2)
 
 export const claudeArgs = ({ exe, script, home }: Launch): string[] =>
   ['mcp', 'add', 'zoomies', '--scope', 'user', '--env', 'ELECTRON_RUN_AS_NODE=1', '--', exe, script, '--home', home, 'mcp']
@@ -52,12 +52,17 @@ export function findClaude(env = process.env, exists = existsSync): string | nul
   return null
 }
 
-const run = (claude: string, args: string[]): Promise<void> =>
+/** A .cmd only runs in a shell, which wants its quotes itself. Nothing the user typed may go in here. */
+export function forShell(claude: string, args: string[]): { file: string; args: string[]; shell: boolean } {
+  const shell = claude.endsWith('.cmd')
+  const quoted = (a: string): string => (shell ? `"${a}"` : a)
+  return { file: quoted(claude), args: args.map(quoted), shell }
+}
+
+const run = (claude: string, given: string[]): Promise<void> =>
   new Promise((ok, fail) => {
-    // a .cmd only runs in a shell, which wants its quotes itself
-    const shell = claude.endsWith('.cmd')
-    const quoted = (a: string): string => (shell ? `"${a}"` : a)
-    execFile(quoted(claude), args.map(quoted), { windowsHide: true, shell, timeout: 60_000 }, (e, _out, err) => (e ? fail(new Error(err.trim() || e.message)) : ok()))
+    const { file, args, shell } = forShell(claude, given)
+    execFile(file, args, { windowsHide: true, shell, timeout: 60_000 }, (e, _out, err) => (e ? fail(new Error(err.trim() || e.message)) : ok()))
   })
 
 /** Make the tools known to Claude Code, in every project of this user. */

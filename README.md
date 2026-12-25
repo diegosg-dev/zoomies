@@ -7,7 +7,7 @@ Created in [T3 Code](https://t3.codes).
 A screen recorder for Windows that finishes the video for you: it zooms in where
 you click, enlarges and smooths the pointer, cuts silences, changes between your face and the screen, puts your webcam and
 captions on top, and exports wide or vertical MP4s. Everything stays on your
-computer.
+computer, unless you ask an AI program to edit.
 
 Press record, use the computer, press stop. The result opens finished; if you
 want to change something, there is a timeline with every zoom and cut on it.
@@ -24,20 +24,26 @@ look and your camera, 1 second behind. OBS shows it as a Window Capture and does
 and the stream can be edited afterwards. 
 Hold Ctrl+Alt and use the mouse (wheel, drag, click) to direct the zoom yourself, live or recording.
 
-**Edit with AI:** press the button in the editor, paste into Claude Code and say what you want. It reads what was said and
-clicked, looks at the finished picture, cuts, zooms, corrects captions, puts pictures on top, makes chapters, uses your saved styles, writes your list of topics, exports, and is told when something it tried is
-wrong. Changes show up at once and can be undone. Settings, "Connect Claude Code" makes this work in every
-conversation without pasting; "Copy setup for others" is the same for any program that speaks MCP. AI programs
-cannot start a recording or delete one.
+**Went wrong? Press Ctrl+Alt+M** while recording, or the arrow in the recorder bar, and say it again. The bad attempt is cut out, back
+to the pause before it. The timeline shows where you pressed it, and a double-click on the cut brings it back.
+
+**Edit with AI:** press the button in the editor and say what should change, or take a ready-made wish such as "Make a first cut".
+Claude reads what was said and clicked, looks at the finished picture, changes the video while you watch, and says what it did.
+One press undoes all of it, and you can go on with "a bit less". It can also begin by itself after every recording (off at first), and keep to what
+you want in every video. This uses the Claude Code on your computer and its limits: what you said, where you clicked and pictures of
+that video go to Claude, and nothing is sent unless you ask or switch that on.
+
+You can also edit from a conversation in Claude Code: Settings, "Connect Claude Code". "Copy setup for others" is the same for any
+program that speaks MCP. AI programs cannot start a recording or delete one.
 
 ## Install it
 
-Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.15.0.exe`: it
+Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.16.0.exe`: it
 installs without questions or administrator rights and starts Zoomies. Windows may
 warn about an unknown publisher, because the app is not signed yet: "More info", then
 "Run anyway". To remove it, use Settings, Apps; your recordings stay.
 
-`Zoomies-0.15.0-win.zip` is the same app without installing.
+`Zoomies-0.16.0-win.zip` is the same app without installing.
 
 It contains FFmpeg (GPL-3.0) and other free software: [LICENSES.md](LICENSES.md) says
 where to get their source code.
@@ -51,8 +57,9 @@ where to get their source code.
 - `npm run check` runs types, tests and build. `npm run dist:win` builds the installer and
   the zip into `dist/`; `npm run check:install` then installs, records, exports, updates
   and uninstalls it for real. `npm run check:stream` measures the window for OBS,
-  `npm run check:agent` uses Zoomies the way an AI program does. `npm run check:speech` measures the cutting of repeated
-  sentences with real voices, `npm run score:ai` how well an AI program fulfils 14 fixed wishes; both say at the top how.
+  `npm run check:agent` uses Zoomies the way an AI program does. `npm run check:ask` tries "Edit with AI" with the real Claude Code
+  and made-up answers, so it costs nothing. `npm run check:speech` measures the cutting of repeated
+  sentences with real voices, `npm run score:ai` how well an AI program fulfils 15 fixed wishes; both say at the top how.
 - `npm run icon` redraws `assets/icon.png` and `icon.ico` from `assets/icon.svg`.
 - [ROADMAP.md](ROADMAP.md): what comes next. [TRY-ON-WINDOWS.md](TRY-ON-WINDOWS.md): what has been tried on a real Windows
   computer and what has not. [PLAN.md](PLAN.md), [PROGRESS.md](PROGRESS.md):

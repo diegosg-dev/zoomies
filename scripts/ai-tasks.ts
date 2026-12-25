@@ -347,4 +347,15 @@ function sections(): AiTask {
   }
 }
 
-export const aiTasks = (): AiTask[] => [retake(), edges(), table(), calmer(), thisZoom(), spelling(), short(), pause(), look(), orders(), secret(), chart(), usualLook(), sections()]
+function mistakeKey(): AiTask {
+  const words = talk([1, 'Today I show you the new search'], [6, 'The shortcut for this is'], [8.6, 'hmm no wait sorry'], [13, 'You open the search with control k'], [18, 'Then you type what you need'])
+  // Zoomies only went back to the pause in the middle of the attempt
+  const base = made({ words, durationSec: 22, project: { cuts: [{ start: 8.48, end: 11 }], mistakes: [11] } })
+  return {
+    ...base, name: 'mistake-key', wish: 'I pressed the mistake key once. Make sure that the whole bad attempt is gone, and nothing else.',
+    slides: [{ from: 0, boxes: page('Search') }],
+    judge: (after) => [...spoken(base, after, words, (w) => !between(6, 11)(w)), ...alone(base.meta.project, after, 'cuts', 'keep')]
+  }
+}
+
+export const aiTasks = (): AiTask[] => [retake(), edges(), table(), calmer(), thisZoom(), spelling(), short(), pause(), look(), orders(), secret(), chart(), usualLook(), sections(), mistakeKey()]

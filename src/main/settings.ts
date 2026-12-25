@@ -2,17 +2,19 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute } from 'node:path'
 import { sanitizeMotion } from '../shared/recording/project'
 import { sanitizeStyles } from '../shared/recording/styles'
-import { COUNTDOWNS, type AppSettings } from '../shared/ipc'
+import { COUNTDOWNS, MOST_ALWAYS, type AppSettings } from '../shared/ipc'
 
 /** Accept only what has the right type; everything else keeps its value. */
 export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  const flag = (k: 'mic' | 'systemAudio' | 'webcam' | 'autoZoom' | 'autoViews' | 'liveView'): boolean => (typeof r[k] === 'boolean' ? r[k] : base[k])
+  const flag = (k: 'mic' | 'systemAudio' | 'webcam' | 'autoZoom' | 'autoViews' | 'liveView' | 'editNew'): boolean => (typeof r[k] === 'boolean' ? r[k] : base[k])
   const id = (k: 'micId' | 'webcamId' | 'sourceId'): string | null =>
     r[k] === null || (typeof r[k] === 'string' && r[k].length < 1000) ? (r[k] as string | null) : base[k]
   const styles = r.styles === undefined ? base.styles : sanitizeStyles(r.styles)
   const usual = r.usualStyle === null || typeof r.usualStyle === 'string' ? r.usualStyle : base.usualStyle
   return {
+    always: typeof r.always === 'string' ? r.always.slice(0, MOST_ALWAYS) : base.always,
+    editNew: flag('editNew'),
     countdown: COUNTDOWNS.find((c) => c === r.countdown) ?? base.countdown,
     exportsFolder: typeof r.exportsFolder === 'string' && isAbsolute(r.exportsFolder) ? r.exportsFolder : base.exportsFolder,
     autoZoom: flag('autoZoom'),

@@ -72,6 +72,8 @@ export interface CaptionProgress {
   fraction: number
 }
 
+/** letters */
+export const MOST_ALWAYS = 2000
 export const COUNTDOWNS = [0, 3, 5] as const
 
 /** Choices that stay from one start of the app to the next. */
@@ -84,6 +86,10 @@ export interface AppSettings {
   /** how the camera moves in new recordings */
   motion: MotionSettings
   styles: SavedStyle[]
+  /** what AI programs are to keep to in every video, in the user's words */
+  always: string
+  /** Claude makes a first cut of every new recording */
+  editNew: boolean
   /** the style new recordings begin with; null = Zoomies' own look */
   usualStyle: string | null
   /** show what is filmed on another screen while recording */
@@ -260,6 +266,13 @@ export interface ZoomiesApi {
   onAgentNote(cb: (n: { message: string; file?: string }) => void): void
   /** put a guide into the recording's folder, and a request for an AI program into the clipboard */
   askAi(dir: string): Promise<void>
+  /** Claude Code is on this computer, so wishes can be typed into the editor */
+  hasAssistant(): Promise<boolean>
+  /** carry out a wish with the user's own Claude Code; resolves with its answer */
+  askAssistant(dir: string, wish: string): Promise<string>
+  stopAssistant(): Promise<void>
+  /** what it is doing now, in a few words */
+  onAssistant(cb: (n: { dir: string; doing: string }) => void): void
   /** make Zoomies' tools known to Claude Code */
   connectClaude(): Promise<void>
   /** the same for other programs: their setup, into the clipboard */

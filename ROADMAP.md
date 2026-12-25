@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-25)
 
-Work goes on in **`main`** (0.15.0): Zoomies with the timeline editor, OBS live window,
+Work goes on in **`main`** (0.16.0): Zoomies with the timeline editor, OBS live window,
 face-and-screen views, speed improvements, and AI program tools. All older lines
 (`redesign-0.4`, `zoomies`, `zoomies-agent`, and the pre-redesign `main`) have been retired.
 
@@ -100,6 +100,8 @@ Do 2.3 (captions with real speech) before 3b.2.
   repeated on purpose is, and no word is clipped.
   **Done in 0.14.0** (2026-12-25): 10 of 10 repeats cut, none by mistake, none clipped, with read sentences by ten real voices put together by
   a script. One false alarm in 20,138 words of read books. Needs captions first. Still worth hearing from Diego: his own way of starting over.
+- [ ] **3b.2b A key after a mistake** (2026-12-25). **Built in 0.16.0:** Ctrl+Alt+M or the arrow in the bar cuts the attempt before it, back to the last
+  pause; Claude is told and can correct where it begins. *Done when* 8 of 10 real mistakes are cut at the right word without help.
 - [ ] **3b.3 An hour in one go,** with webcam and sound: 2.2, but longer.
   *Done when* 60 minutes keep picture, face and voice together and can be reviewed without waiting.
 - [ ] **3b.4 List of topics.** Links and notes to talk about, beside the recording and never in it. A key goes
@@ -114,7 +116,8 @@ Do 2.3 (captions with real speech) before 3b.2.
 ## 3c. Works with other tools (Diego, 2026-12-24)
 
 Zoomies records and makes the first good version. Whoever wants more goes on in their own tools, with
-code, an AI program or an ordinary editor. It gets no AI chat and no comments of its own.
+code, an AI program or an ordinary editor. It gets no comments of its own. **Changed by Diego on 2026-12-25:** "very agentic for editing but
+controllable live". So the editor has a place to ask for changes, done by the user's own Claude Code: no account, key or model of Zoomies' own.
 
 - [ ] **3c.1 An open folder.** "Hand over" writes clean video, face and sound separately, with words, clicks,
   chapters, zooms and cuts in plain, documented files. No account, nothing is sent anywhere.
@@ -125,8 +128,11 @@ code, an AI program or an ordinary editor. It gets no AI chat and no comments of
 - [ ] **3c.1b Tools for AI programs** (Diego, 2026-12-25: a friend said the AI part is not good enough, and was right). **Built in
   0.13.0**: read, look at the finished picture, edit with every mistake explained, undo, captions, export; as a command and
   over MCP, connected in Settings. **More in 0.14.0:** it is warned about bad cuts, sees movement as a strip of pictures, knows what is
-  selected, can stop a job, and is judged by 14 fixed wishes (`npm run score:ai`; so far only done by the Claude that wrote them, so no
+  selected, can stop a job, and is judged by 15 fixed wishes (`npm run score:ai`; so far only done by the Claude that wrote them, so no
   fair result yet). *Done when* Diego has changed one real video with it and Claude Code.
+- [ ] **3c.1d Ask in the editor** (Diego, 2026-12-25). **Built in 0.16.0:** type a wish or take a ready one, watch it happen, one press undoes it; a first
+  cut by itself after each recording, off at first; wishes for every video. *Done when* Diego has made one real video in which
+  the first cut and at most three more wishes were enough.
 - [ ] **3c.1c May an AI program record? Diego decides.** "Record a demo of this app" would film the screen because a program
   asked, so it needs at least a question on the screen every time.
 - [ ] **3c.2 For ordinary editors:** the cuts as a timeline DaVinci Resolve or Premiere can open (with 2.5).

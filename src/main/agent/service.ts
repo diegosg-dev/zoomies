@@ -43,6 +43,8 @@ export interface AgentHost {
   /** the user's list of topics, as text */
   topics(): string
   saveTopics(text: string): Promise<void>
+  /** what the user wants in every video, in their words; empty = nothing */
+  always(): string
   /** names of the user's saved styles */
   styles(): string[]
   style(dir: string, name: string): Promise<StyleParts>
@@ -197,6 +199,7 @@ export class AgentService {
     return rows({
       note, recording: basename(dir), title: o.title ?? undefined, open_in_zoomies: this.host.openDir() === dir,
       user: focus ? { playhead: sec(focus.at), ...(focus.playing ? { playing: true } : {}), selected: focus.selected ? { ...focus.selected, start: sec(focus.selected.start), end: sec(focus.selected.end) } : 'nothing' } : undefined,
+      always_wanted: this.host.always().trim() || undefined,
       screen: o.screen, recording_seconds: o.recordingSec, finished_video_seconds: o.finishedSec,
       has: { voice: files.micAudio !== null, computer_sound: files.systemAudio !== null, camera: files.webcam !== null },
       ...settingsOf(meta.project, files.webcam !== null),

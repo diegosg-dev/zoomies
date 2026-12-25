@@ -15,9 +15,10 @@ const JOIN_MS = 900
 
 export const startHistory = <T>(present: T): History<T> => ({ past: [], present, future: [], key: null, at: 0 })
 
-export function record<T>(h: History<T>, next: T, key: string | null, now: number): History<T> {
+/** `joinMs`: how long the same key goes on being the same step */
+export function record<T>(h: History<T>, next: T, key: string | null, now: number, joinMs = JOIN_MS): History<T> {
   if (next === h.present) return h
-  const joins = key !== null && key === h.key && now - h.at < JOIN_MS
+  const joins = key !== null && key === h.key && now - h.at < joinMs
   return {
     past: joins ? h.past : [...h.past, h.present].slice(-MAX_STEPS),
     present: next,

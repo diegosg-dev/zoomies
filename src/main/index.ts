@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerSaveBlocker, screen, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
-import { join, resolve, sep } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
 import { MISTAKE_KEYS, TOPIC_KEYS, VIEW_KEYS, ZOOM_KEYS, type TopicKey, type CaptionProgress, type EditorFocus, type ExportOptions, type ExportResult, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
@@ -12,6 +12,7 @@ import { readRecordingMeta, RECORDING_FILES, type RecordingMeta } from '../share
 import { sanitizeProject } from '../shared/recording/project'
 import { AI_FILES, requestFor } from '../shared/ai/guide'
 import { overviewOf } from '../shared/ai/overview'
+import { Assistant } from './agent/assistant'
 import { AgentPipe } from './agent/pipe'
 import { AgentService } from './agent/service'
 import { commandPath, connectClaude, mcpConfig, writeCommand, type Launch } from './agent/setup'
@@ -58,6 +59,8 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
   motion: {},
   styles: [],
   usualStyle: null,
+  always: '',
+  editNew: false,
   liveView: true,
   exportsFolder: resolve(process.env.ZOOMIES_EXPORTS_DIR ?? join(app.getPath('videos'), 'Zoomies')),
   mic: true,
@@ -407,7 +410,10 @@ app.whenReady().then(() => {
       captionsDownloadBytes: captionsDownloadBytes()
     }
   })
-  ipcMain.handle('recording:close', () => projectFile.close())
+  ipcMain.handle('recording:close', () => {
+    assistant.forget(projectFile.openDir)
+    return projectFile.close()
+  })
   let focus: EditorFocus | null = null
   ipcMain.on('editor:focus', (e, now: EditorFocus) => {
     if (e.sender === win?.webContents) focus = now
@@ -551,6 +557,7 @@ app.whenReady().then(() => {
   // ---------- AI programs ----------
   const launch: Launch = { exe: process.execPath, script: join(__dirname, 'cli.js'), home: app.getPath('userData') }
   const command = commandPath(launch.home)
+  const assistant = new Assistant(launch)
   const named = async (name: string): Promise<{ dir: string; meta: RecordingMeta }> => {
     // a plain name: nothing that leads anywhere else
     const dir = join(recordingsRoot, name)
@@ -585,6 +592,7 @@ app.whenReady().then(() => {
     forget: (dir, file) => rm(join(dir, file), { force: true }),
     topics: () => topics.get(),
     saveTopics: (text) => topics.save(text),
+    always: () => settings.get().always,
     styles: () => styles.names,
     style: (dir, name) => styles.for(name, dir),
     captionsDownloadBytes,
@@ -596,13 +604,24 @@ app.whenReady().then(() => {
     tell: (message, file) => send('agent:note', { message, file })
   })
   const pipe = new AgentPipe(launch.home, (r) => agent.call(r))
-  app.on('will-quit', () => pipe.close())
+  app.on('will-quit', () => {
+    assistant.stop()
+    pipe.close()
+  })
   void pipe.listen()
     .then(() => writeCommand(launch, {
       pipe: pipe.path, exe: launch.exe,
       args: [...(app.isPackaged ? [] : [app.getAppPath()]), ...(app.commandLine.hasSwitch('user-data-dir') ? [`--user-data-dir=${launch.home}`] : [])]
     }))
     .catch((e) => console.error('AI programs cannot reach Zoomies:', e))
+  ipcMain.handle('assistant:there', () => assistant.available)
+  ipcMain.handle('assistant:ask', async (_e, dir: string, wish: unknown) => {
+    const why = notWhileFilming()
+    if (why) throw new Error('Finish recording or streaming first.')
+    const r = await recordingAt(dir)
+    return assistant.ask(r.dir, basename(r.dir), String(wish), (doing) => send('assistant:doing', { dir, doing }))
+  })
+  ipcMain.handle('assistant:stop', () => assistant.stop())
   ipcMain.handle('agent:connect-claude', () => connectClaude(launch))
   ipcMain.handle('agent:copy-setup', () => clipboard.writeText(mcpConfig(launch)))
 

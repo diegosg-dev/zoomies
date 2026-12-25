@@ -31,6 +31,7 @@ let steps: string
 /** what was copied into the recording's folder for an edit */
 let copies: string[]
 let topicText: string
+let always: string
 const meta = (): RecordingMeta => ({
   manifest: {
     version: 1, app: 'zoomies', createdAt: '2026-12-24T10:00:00Z', durationSec: 60, screen: { width: 2880, height: 1800, scaleFactor: 1.5 },
@@ -48,6 +49,7 @@ beforeEach(() => {
   notes = []
   copies = []
   topicText = ''
+  always = ''
   told = []
   asked = []
   focus = null
@@ -87,6 +89,7 @@ beforeEach(() => {
     forget: async (_dir, file) => void (copies = copies.filter((c) => c !== file)),
     topics: () => topicText,
     saveTopics: async (t) => void (topicText = t),
+    always: () => always,
     styles: () => ['Tutorials'],
     style: async (_dir, name) => {
       if (name !== 'Tutorials') throw new Error(`There is no style "${name}"; there is "Tutorials".`)

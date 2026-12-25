@@ -3,6 +3,7 @@ import { withNewCaptions } from '../shared/captions/captions'
 import { addCut, effectiveCuts, effectiveTimeline, restoreRange, trimOf } from '../shared/edit/cuts'
 import { record, redo, startHistory, undo } from '../shared/edit/history'
 import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
+import { STOPPED } from '../shared/ai/assistant'
 import type { CaptionProgress, EditorFocus, RecordingLoad } from '../shared/ipc'
 import { editZoom, freeSpan, MIN_ZOOM_SEC, removeZoom, zoomBlocks, type ZoomBlock } from '../shared/planner/projectEdits'
 import { recordedViews, type ViewStretch } from '../shared/planner/viewPlanner'
@@ -11,7 +12,7 @@ import { sanitizeProject } from '../shared/recording/project'
 import { applyStyle } from '../shared/recording/styles'
 import type { Chapter, Overlay, ProjectFile, SceneView, TimeRange } from '../shared/recording/types'
 import type { PlayerTime, PreviewPlayer } from './player'
-import { api, dateOf, failed, toast } from './store'
+import { api, dateOf, failed, messageOf, toast } from './store'
 
 export type Selection =
   | { kind: 'zoom'; id: string }
@@ -23,8 +24,19 @@ export type Selection =
   | { kind: 'overlay'; id: string }
   | null
 
-export const PANELS = ['look', 'zoom', 'cursor', 'camera', 'top', 'captions', 'chapters', 'audio'] as const
+export const PANELS = ['ask', 'look', 'zoom', 'cursor', 'camera', 'top', 'captions', 'chapters', 'audio'] as const
 export type Panel = (typeof PANELS)[number]
+
+/** A wish that was typed into the editor, and what became of it. */
+export interface Asked {
+  wish: string
+  /** for a ready-made one: what its button said */
+  name?: string
+  state: 'working' | 'done' | 'failed'
+  /** while it works */
+  doing: string
+  answer: string
+}
 
 const SAVE_AFTER_MS = 400
 const NEW_ZOOM_SEC = 2.5
@@ -65,6 +77,18 @@ export class EditorSession {
   /** the chapter that was just added, by its time: its title is waiting to be typed */
   readonly newChapter = signal<number | null>(null)
 
+  /** wishes to Claude since the recording was opened */
+  readonly asked = signal<Asked[]>([])
+  /** what is being typed; it stays when another panel is looked at */
+  readonly wish = signal('')
+  readonly asking = computed(() => this.asked.value.at(-1)?.state === 'working')
+  /** the last wish changed something, and nobody has changed anything since */
+  readonly canTakeBack
+  /** names the undo step that all changes of one wish share */
+  private wishKey: string | null = null
+  /** more than one when the user edited in between: then one press cannot take all of it back */
+  private wishSteps = 0
+
   private saveTimer: number | null = null
   private saving: Promise<void> = Promise.resolve()
   private unsaved = false
@@ -78,6 +102,10 @@ export class EditorSession {
     this.project = computed(() => this.history.value.present)
     this.canUndo = computed(() => this.history.value.past.length > 0)
     this.canRedo = computed(() => this.history.value.future.length > 0)
+    this.canTakeBack = computed(() => {
+      const { key, past, present } = this.history.value
+      return !this.asking.value && this.wishSteps === 1 && key !== null && key === this.wishKey && JSON.stringify(past.at(-1)) !== JSON.stringify(present)
+    })
     this.title = computed(() => this.project.value.title ?? dateOf(this.meta.manifest.createdAt))
     this.cuts = computed(() => effectiveCuts(load.cuts, this.project.value, this.duration))
     this.trim = computed(() => trimOf(this.project.value, this.duration))
@@ -133,14 +161,38 @@ export class EditorSession {
   /** Another program changed project.json: one step that can be undone like any other. */
   takeOver(project: ProjectFile): boolean {
     if (JSON.stringify(project) === JSON.stringify(this.project.value)) return false
-    this.history.value = record(this.history.value, project, null, Date.now())
+    if (this.asking.value && this.history.value.key !== this.wishKey) this.wishSteps++
+    // everything one wish changes is one step, however long it takes; an edit of the user's in between begins a new one
+    this.history.value = record(this.history.value, project, this.asking.value ? this.wishKey : null, Date.now(), Infinity)
     // what was selected may be gone or somewhere else now
     this.selection.value = null
     this.player.value?.setProject(project)
     return true
   }
+  /** Let the user's own Claude Code carry out a wish. Its changes arrive like those of any other program. */
+  async ask(wish: string, name?: string): Promise<void> {
+    if (this.asking.value) return
+    this.wishKey = `wish-${Date.now()}`
+    this.wishSteps = 0
+    this.asked.value = [...this.asked.value, { wish, ...(name ? { name } : {}), state: 'working', doing: 'Starting Claude Code', answer: '' }]
+    const settle = (change: Partial<Asked>): void => {
+      this.asked.value = this.asked.value.map((a, i, all) => (i === all.length - 1 ? { ...a, ...change } : a))
+    }
+    await this.flush() // it reads what is on the disk
+    api.editorFocus(this.focus())
+    try {
+      settle({ state: 'done', answer: await api.askAssistant(this.dir, wish) })
+    } catch (e) {
+      const why = messageOf(e)
+      settle({ state: why === STOPPED ? 'done' : 'failed', answer: why })
+    }
+  }
+  nowDoing(doing: string): void {
+    if (this.asking.value) this.asked.value = this.asked.value.map((a, i, all) => (i === all.length - 1 ? { ...a, doing } : a))
+  }
+
   /** Get everything ready for an AI program and copy the request for it. */
-  async askAi(): Promise<void> {
+  async copyRequest(): Promise<void> {
     await this.flush()
     try {
       await api.askAi(this.dir)

@@ -1114,3 +1114,23 @@ where windows are. `check:agent`, `check:load`, `check:speed`, `check:stream` an
   A push does not update the site: its webhook is off, so it needs a rebuild each time.
 - The shop is still closed ("Not on sale just yet"). The "Before it goes public" list in `site/README.md` is still open.
 - Checked on the live address in Chromium at 1280 and 390 pixels: every section is there, no errors, no sideways scrolling.
+
+## Ask in the editor, a key after a mistake — 2026-12-25 (Diego: "very agentic for editing but controllable live and that it works filming easily too") — version 0.16.0
+
+Made on the server (Linux, no screen, no Windows). This changes the earlier rule that Zoomies gets no place to ask an AI program.
+
+- **Edit with AI** (`shared/ai/assistant.ts`, `main/agent/assistant.ts`, `renderer/askPanel.tsx`): a wish typed into the editor starts the user's own Claude Code
+  (`claude -p`), without its own tools and with eight of Zoomies'. They are tied to the open recording (`cli.js mcp --only <name>`), so nothing said in a
+  video can lead it to another one. The wish goes in through the standard input, never the command line. The next wish goes on with the same conversation until the
+  recording is closed. All changes of one wish are one undo step, unless the user edits in between. Closing the recording or the app stops it.
+- **Three ready wishes**, "For every video" (also told to connected programs, as `always_wanted`), and **First cut by itself**, off at first because it uses the user's limits.
+- **Mistake key** (`recorder/mistakes.ts`): Ctrl+Alt+M or a button in the bar, which is 40 pixels wider. Cuts back to the last pause of at least 0.45 s with 1.2 s of talking
+  after it; more than 30 s without a pause is only marked. An ordinary cut, so a double-click brings it back. `mistake_key` tells AI programs.
+- Live zooms, views and topics are unchanged; an AI program still cannot record (3c.1c, Diego).
+
+**Checked:** 607/607 tests, typecheck, build. `npm run check:ask` (new): the real app and the real Claude Code 2.1.358 with a stand-in for Claude's answers and a login of its own:
+edits, pictures, another recording refused, the second wish, both ways of undoing, stopping. The panel and the recorder bar were looked at in pictures.
+**Not checked:** anything on Windows, above all starting and stopping Claude Code there and the key during a real recording; **how good Claude's edits are**, because no real
+request was made (it would have used Diego's limits); where real mistakes are cut; the first cut by itself after a real recording. No installer was built.
+On this server Electron needed GTK from a temporary folder, and `check:ask` leaves out the title bar buttons of Windows when there is no screen.
+The website does not mention any of this yet.

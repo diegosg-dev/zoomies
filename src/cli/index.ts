@@ -1,9 +1,10 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { ASSISTANT_TOOLS } from '../shared/ai/assistant'
 import { argsFrom, help } from '../shared/ai/commandLine'
 import { McpServer } from '../shared/ai/mcp'
-import { toolOf } from '../shared/ai/tools'
+import { keptTo, toolOf, TOOLS } from '../shared/ai/tools'
 import { lines } from '../shared/ai/wire'
 import { App } from './app'
 
@@ -16,8 +17,10 @@ declare const __APP_VERSION__: string
 
 const say = (text: string): void => void process.stdout.write(text + '\n')
 
-function mcp(app: App): void {
-  const server = new McpServer(__APP_VERSION__, (tool, args, by) => app.call(tool, args, by), (m) => say(JSON.stringify(m)))
+/** `only`: the one recording that may be used, whatever else is asked for or opened in the meantime. */
+function mcp(app: App, only: string | null): void {
+  const server = new McpServer(__APP_VERSION__, (tool, args, by) => app.call(tool, only === null ? args : keptTo(only, tool, args), by), (m) => say(JSON.stringify(m)),
+    only === null ? undefined : TOOLS.filter((t) => ASSISTANT_TOOLS.includes(t.name)))
   process.stdin.setEncoding('utf8')
   process.stdin.on('data', lines((line) => void server.receive(line)))
   process.stdin.on('end', () => process.exit(0)) // the program that started us is gone
@@ -44,7 +47,7 @@ async function main(): Promise<void> {
   const [homeFlag, home, name, ...rest] = process.argv.slice(2)
   if (homeFlag !== '--home' || !home) throw new Error('This is started by Zoomies.')
   const app = new App(home)
-  if (name === 'mcp') return mcp(app)
+  if (name === 'mcp') return mcp(app, rest[0] === '--only' && rest[1] ? rest[1] : null)
   if (!name || name === 'help' || name === '--help') return say(help(rest[0]))
   try {
     await one(app, name, rest)

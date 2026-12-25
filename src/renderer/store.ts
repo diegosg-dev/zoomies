@@ -1,4 +1,5 @@
 import { computed, effect, signal, untracked } from '@preact/signals'
+import { READY_WISHES } from '../shared/ai/assistant'
 import type { CaptureSource } from '../shared/capture/capture'
 import type { AppSettings, ExportOptions, ExportResult, LibraryItem, RecordingInfo, StreamStatus, ZoomiesApi } from '../shared/ipc'
 import { initialUiState, reduceUi, type UiAction } from '../shared/recorder/uiState'
@@ -207,10 +208,19 @@ function onStream(s: StreamStatus): void {
   if (s.error) toast('error', `The window for OBS was closed. ${s.error}`)
 }
 
+/** For users who want Claude to begin without being asked. */
+async function firstCut(dir: string): Promise<void> {
+  const session = editor.value
+  if (!settings.value?.editNew || session?.dir !== dir || stream.value.phase !== 'off' || !(await api.hasAssistant())) return
+  const { wish, name } = READY_WISHES[0]!
+  session.panel.value = 'ask'
+  await session.ask(wish, name)
+}
+
 function onRecorder(action: UiAction): void {
   dispatch(action)
   if (action.type === 'started') recordingSince.value = Date.now()
-  if (action.type === 'stopped') void openEditor(action.dir) // straight to the result: that is the point of the app
+  if (action.type === 'stopped') void openEditor(action.dir).then(() => firstCut(action.dir)) // straight to the result: that is the point of the app
   if (action.type === 'fail') {
     toast('error', action.message)
     dispatch({ type: 'reset' })
@@ -271,7 +281,10 @@ export async function boot(): Promise<void> {
     const session = editor.value
     if (session?.dir !== dir) return
     if (!project) toast('error', 'Another program left changes that Zoomies cannot read. Your video is as it was.')
-    else if (session.takeOver(project)) toast('info', `${note ?? 'Changed by another program'}.`, { label: 'Undo', run: () => session.undo() })
+    else if (session.takeOver(project) && !session.asking.value) toast('info', `${note ?? 'Changed by another program'}.`, { label: 'Undo', run: () => session.undo() })
+  })
+  api.onAssistant(({ dir, doing }) => {
+    if (editor.value?.dir === dir) editor.value.nowDoing(doing)
   })
   api.onShowRecording((show) => void showRecording(show))
   reportFocus()

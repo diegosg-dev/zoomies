@@ -112,7 +112,7 @@ function hostOf(task: AiTask): AgentHost {
     },
     media: () => ({ folder: dir }) as unknown as ReturnType<AgentHost['media']>, stills: (req) => stills(task, req), busy: () => null,
     adopt: (to, path) => adoptMedia(resolveFfmpegPath(), to, path), forget: async (from, file) => rmSync(join(from, file), { force: true }),
-    topics: () => '', saveTopics: none,
+    topics: () => '', saveTopics: none, always: () => '',
     styles: () => task.styles?.map((s) => s.name) ?? [],
     style: async (_dir, name) => task.styles?.find((s) => s.name === name)?.parts ?? none(),
     captionsDownloadBytes: () => 0, captions: none, cancelExport: async () => undefined,
