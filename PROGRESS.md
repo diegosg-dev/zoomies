@@ -1042,3 +1042,15 @@ export 13.1 and 14.1 s against 14.1 and 13.7 s, ready to record 2.4 and 1.7 agai
 
 - Retired old branches (`redesign-0.4`, `zoomies`, `zoomies-agent`, pre-redesign `main`), the old `v0.2.0` release/tag, and remaining former-name/old-branch references so `main` (`0.13.1`) is the single active branch on `origin` (`github.com/diegosg-dev/zoomies`).
 - Cloned and registered `Zoomies` on AI Home Lab (`211a9ae85466`, `/home/dev/.t3/projects/zoomies`) and set up a clean `C:\Users\diego\zoomies` checkout for this machine.
+
+## The website catches up with the app — 2026-12-25 (Diego: "some stuff … not updated": AI, OBS, steering by hand, editing again)
+
+- On branch `website` (folder `site/`), committed here, **not pushed and not deployed**. Same style.
+- **New, and to be tried on the page:** "Not quite right? Just say so." (three example requests to an AI program, a timeline to
+  change by hand, undo) and "Take the wheel. Even live." (Ctrl+Alt with wheel, drag and click, the three views, and what OBS gets a second later).
+  They run the app's own planner, `ZoomSteering`, `StreamDirector` and `LiveFace`; the AI conversation is written for the page and says so.
+- List of features, privacy and questions match 0.13.1. The page says openly that repeated sentences are not cut by themselves yet (3b.2).
+- Checked: 19/19 tests (9 new), types, build; every new control used in Chromium at 1280 and looked at on 390 pixels, no errors, 60 pictures per
+  second; the example edits pass the check of the app's `edit` tool. Not checked: Firefox, Safari, a real phone.
+- **Found on the way:** while recording or live, only opening, captions and export are refused to AI programs. Reading, looking and editing
+  still work, unlike the 0.13.0 entry says. The page only promises what is true.
