@@ -1134,3 +1134,25 @@ edits, pictures, another recording refused, the second wish, both ways of undoin
 request was made (it would have used Diego's limits); where real mistakes are cut; the first cut by itself after a real recording. No installer was built.
 On this server Electron needed GTK from a temporary folder, and `check:ask` leaves out the title bar buttons of Windows when there is no screen.
 The website does not mention any of this yet.
+
+## The voice: noise, loudness, exact captions — 2026-12-25 (Diego chose "improve the sound") — version 0.17.0
+
+Made on the server (Linux, no screen, no Windows).
+
+- **Noise and loudness** (`audio/voice.ts`, `audio/voiceFile.ts`): makes `voice-1-….wav` next to `mic.wav`, which is never changed. Preview and export use it; until it is there the
+  preview plays the recorded sound. About 20 s for an hour of sound here, and the file is as large as the recorded one. Both on by default, also for older recordings.
+- **Noise** is only taken out when something can be heard between the words, because the filter makes laughs 3-7 dB quieter. It is FFmpeg's `arnndn` with the model
+  "somnolent-hogwash" (300 KB, in the app). Two faults of that filter are worked around: it answers 10 ms late, and its last piece can be a loud bang.
+  A very quiet voice is raised first; without that the filter took a quiet speaker for noise (words 9 dB down).
+- **What it adds to the noise suppression that Chromium already does while recording**, measured through the real microphone path: a fan is mostly gone already; typing is not, and gets
+  about 8 dB quieter.
+- **Loudness**: -16 LUFS. Before, recorded voices were at about -22, some far below.
+- **Found and fixed:** the export had a microphone with one channel 3 dB quieter than the preview. True for every export so far.
+- **Exact captions** (`captions/transcriber.ts`): the speech program is now asked for its exact times (`-dtw`, 7 % slower). Repeated sentences are cut with them as well.
+- **"Um" is not cut**, see roadmap 2.3b.
+
+**Checked:** 629/629 tests, typecheck, build. Models compared on read speech with typing and fans (PESQ, STOI); laughs and quiet speakers in the AMI recordings (CC BY 4.0). `check:speech`:
+10 of 10 repeats cut, none by mistake, none clipped, 16 of 436 words wrong (14 before). In the real app: noise found and removed, both switches while playing, an
+export at -16.6 LUFS.
+**Not checked:** anything on Windows, and nobody has *listened*: all of this is measured. Diego's own voice and microphone. Speech with music, singing. An hour in the app.
+`check:agent`, `check:ask`, `check:load`, `check:speed`, `check:stream` and `check:install` were not run. No installer was built.

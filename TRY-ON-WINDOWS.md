@@ -4,8 +4,8 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-0.16.0 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
-Install it with `dist\Zoomies-Setup-0.16.0.exe`, or unpack `Zoomies-0.16.0-win.zip` and
+0.17.0 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
+Install it with `dist\Zoomies-Setup-0.17.0.exe`, or unpack `Zoomies-0.17.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -147,6 +147,17 @@ Tried in the real app on Linux with made-up recordings, not on Windows.
 2. **Live zooms on whole windows:** go live, open a small dialog and click its corner. *Expected:* OBS shows all of the dialog and stands still
    while you work in it, like the finished video in 3b.
 3. Do Ctrl+Alt+N and Ctrl+Alt+B do anything else in a program you use? Zoomies takes them only while recording with topics.
+
+## 3e. New in 0.17.0: your voice (5 minutes)
+
+Measured with other people's voices on Linux. Whether yours sounds good only you can hear.
+
+1. Record a minute and type while you talk, then lean back and go on. Open **Sound** at the right, play, and switch **Remove noise** and
+   **Even loudness** off and on. *Expected:* it goes on playing; with both on the typing is much quieter and leaning back is hardly heard.
+   Tell me if your voice sounds dull, or a laugh gets lost.
+2. Export it and play it next to a YouTube video. *Expected:* about as loud. Exports before 0.17.0 had the voice quieter than the preview.
+3. **Make captions** on something you said fast. *Expected:* each word lights up when you say it. Old captions need **Listen again**.
+   If you speak English with an accent and the captions come out in another language, tell me which.
 
 ## 4. Other things to record
 

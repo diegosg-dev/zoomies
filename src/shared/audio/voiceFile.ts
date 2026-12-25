@@ -23,10 +23,13 @@ const VERSION = 1
 const NAME = /^voice-\d+-[a-z]+\.(wav|json|tmp|part)$/
 
 /** The noise filter's knowledge of voices, trained for speech with fans and computers around (see LICENSES.md). */
-export function noiseModelPath(projectRoot = process.cwd()): string {
+export function noiseModelPath(): string {
   const { resourcesPath } = process as { resourcesPath?: string }
-  const shipped = resourcesPath && resolve(resourcesPath, 'voice.rnnn')
-  return shipped && existsSync(shipped) ? shipped : resolve(projectRoot, 'assets/voice.rnnn')
+  // in the packaged app, in one that was only built (out/main), and in the source
+  const places = [...(resourcesPath ? [resolve(resourcesPath, 'voice.rnnn')] : []), ...['../../assets', '../../../assets'].map((up) => resolve(__dirname, up, 'voice.rnnn'))]
+  const found = places.find((p) => existsSync(p))
+  if (!found) throw new Error('The noise filter is missing. Reinstalling Zoomies should fix this.')
+  return found
 }
 
 /** The rest stays in, about 14 dB lower: a room that is completely gone between two words is heard more than its noise. */
@@ -47,7 +50,7 @@ async function listen(ffmpeg: string, file: string, take: (s: Int16Array) => voi
     '-af', `aresample=${VOICE_RATE},aformat=sample_fmts=fltp:channel_layouts=mono${filter ? `,${filter}` : ''}`, '-f', 's16le', 'pipe:1'
   ], {
     // the filter cannot open a model by a path with a colon in it, such as C:\
-    cwd: dirname(noiseModelPath()), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
+    ...(filter ? { cwd: dirname(noiseModelPath()) } : {}), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
   })
   const stop = (): void => void proc.kill()
   signal?.addEventListener('abort', stop, { once: true })

@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-25)
 
-Work goes on in **`main`** (0.16.0): Zoomies with the timeline editor, OBS live window,
+Work goes on in **`main`** (0.17.0): Zoomies with the timeline editor, OBS live window,
 face-and-screen views, speed improvements, and AI program tools. All older lines
 (`redesign-0.4`, `zoomies`, `zoomies-agent`, and the pre-redesign `main`) have been retired.
 
@@ -51,7 +51,13 @@ Most checks so far used made-up recordings or a small test window.
   program. Use a freely licensed speech recording.
   *Done when* the words are right and each lights up within 0.2 s of being said.
   **Tried in 0.14.0** (2026-12-25, `npm run check:speech`, read English, on Linux): 14 of 436 words wrong, first words after a pause
-  on time. Open: when words inside a sentence light up is not measured, and the program for Windows has not run.
+  on time. The program for Windows has not run.
+  **Exact in 0.17.0:** with 700 words of real conversations 9 of 10 light up within 0.15 s, before it was 1.2 s. Open: captions of accented English can
+  come out in the speaker's own language, because the language is guessed from the sound; there is no way to choose it yet.
+- [ ] **2.3b Sound.** Noise out, evenly loud, no "um". **Built in 0.17.0:** the first two, on unless switched off. *Done when* Diego likes his own voice
+  better with it than without (TRY-ON-WINDOWS.md 3e).
+  **"Um" tried and left out** (2026-12-25): the speech program hears about 70 % of them, but about a third of the cuts would have taken more than
+  0.1 s of a neighbouring word along, also with exact times and with cuts moved to the quietest spot. Not worth it until something places them better.
 - [ ] **2.4 Breaking it on purpose:** unplug the microphone, close the filmed window, fill
   the disk, lock the screen, sleep, change the display scaling, kill the app.
   *Done when* each one ends in a usable recording or a clear message.
@@ -175,7 +181,7 @@ controllable live". So the editor has a place to ask for changes, done by the us
 ## Later, if wanted
 
 Keyboard shortcuts shown on screen (only ones the user picks: never record what is typed),
-chapters from pauses, several recordings in one video, noise removal, templates.
+chapters from pauses, several recordings in one video, templates.
 
 ## Not doing
 
