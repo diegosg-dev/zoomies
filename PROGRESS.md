@@ -1037,3 +1037,8 @@ Made on branch `zoomies-agent`, on top of 0.12.1, because another session was wo
 **Joined with 0.12.2 as 0.13.1** (2026-12-25, Diego: "add the speed work yeah"): the work above on top of `ad2825f`; only the version number and this log
 clashed. 490/490 tests, typecheck, `check:agent` with the built and the packaged app. Packaged 0.12.2 and 0.13.1 in turns, twice each:
 export 13.1 and 14.1 s against 14.1 and 13.7 s, ready to record 2.4 and 1.7 against 2.4 and 1.4 s, names of windows 1-14 against 1-5 ms: the same.
+
+## Retire old lines and bring Zoomies to AI Home Lab — 2026-12-25 (Diego)
+
+- Retired old branches (`redesign-0.4`, `zoomies`, `zoomies-agent`, pre-redesign `main`), the old `v0.2.0` release/tag, and remaining former-name/old-branch references so `main` (`0.13.1`) is the single active branch on `origin` (`github.com/diegosg-dev/zoomies`).
+- Cloned and registered `Zoomies` on AI Home Lab (`211a9ae85466`, `/home/dev/.t3/projects/zoomies`) and set up a clean `C:\Users\diego\zoomies` checkout for this machine.

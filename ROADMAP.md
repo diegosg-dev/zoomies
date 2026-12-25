@@ -7,12 +7,11 @@ What to do next, in order. `PLAN.md` says what the app is and what never changes
 *Done when* line is true and written down in `PROGRESS.md`; then tick it here. Steps
 marked **Diego** need a yes first: skip them, do the next one, and say so in the report.
 
-## Where things stand (2026-12-24)
+## Where things stand (2026-12-25)
 
-Work goes on in **this branch** (0.13.1, `zoomies` with the tools for AI programs on top): the redesign under the new name,
-with a logo, an installer and the window for OBS. Two older lines stay as they were: `redesign-0.4` (0.8.1,
-where this branch comes from) and `main` (0.3.3), which still has one thing this
-branch needs, see 1.3.
+Work goes on in **`main`** (0.13.1): Zoomies with the timeline editor, OBS live window,
+face-and-screen views, speed improvements, and AI program tools. All older lines
+(`redesign-0.4`, `zoomies`, `zoomies-agent`, and the pre-redesign `main`) have been retired.
 
 ## 1. One app
 
@@ -27,16 +26,16 @@ branch needs, see 1.3.
 - [ ] **1.2d Smooth on a busy PC** (Diego, 2026-12-24, his first real clip lagged). Done in 0.12.1: no freeze at cuts, no cuts through
   what is being shown. Left: pictures are still dropped when other programs take the processor.
   *Done when* a whole screen filmed and played while a build runs keeps 50 pictures per second in recording, live view and preview.
-- [ ] **1.3 Low memory.** First measure this version with `main`'s `scripts/check-load.ts`, then
-  bring over what helps: the graphics helper (`graphicsHelper.ts`, `graphicsProcess.ts`,
-  `link.ts`), sound read in pieces, one file thread.
+- [ ] **1.3 Low memory.** Measure this version with `npm run check:load`, then
+  keep the graphics driver off the start screen via a separate graphics helper process,
+  one file thread, and reading sound in pieces.
   Begun (0.10.3, 2026-12-24): start screen 948 -> 539 MB, live 926 -> 718 MB, measured with
-  `npm run check:load`. What is left is mostly the graphics driver, which the graphics helper would keep off the start screen.
+  `npm run check:load`. What is left is mostly the graphics driver, which a separate graphics helper would keep off the start screen.
   Sound read in pieces is done (0.12.2, 2026-12-25): the editor with 10 minutes 903-971 -> 582-602 MB.
   *Done when* the goals in the table at the end are met.
-- [ ] **1.4 Retire the old lines. Diego.** Rename the GitHub repository to `zoomies` and make
-  this branch the main one, with tags on the old ones.
-  *Done when* there is one branch, one name and one app folder.
+- [x] **1.4 Retire the old lines.** (2026-12-25) Retired all old branches, tags, releases,
+  and pre-rename references so there is one repository (`zoomies`), one branch (`main`),
+  and one app folder.
 
 ## 2. Trust: it works on real recordings
 
@@ -168,7 +167,7 @@ Accounts, cloud, tracking, a full video editor, streaming without OBS, Mac or Li
 Diego's PC (i7-1355U, Iris Xe). `npm run check:load` for the first group, `npm run check:speed` for waiting times; runs differ by
 about 30 MB. Peak reserved memory; Task Manager shows about a third less.
 
-| | `main` 0.3.2 | `redesign-0.4` 0.8.1 | Goal |
+| | Baseline (0.3.2) | Redesign (0.8.1) | Goal |
 |---|---|---|---|
 | Home screen | 109 MB | not measured | under 130 MB |
 | Recording | 350 MB | not measured | under 400 MB |
