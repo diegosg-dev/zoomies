@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mistakeCuts } from './mistakes'
+import { mistakeCuts, mistakeIsCut } from './mistakes'
 
 const pause = (start: number, end: number) => ({ start, end })
 
@@ -26,5 +26,14 @@ describe('the mistake key', () => {
   it('leaves everything in when it is not clear how much was meant', () => {
     expect(mistakeCuts([50], [pause(1, 2)])).toEqual([null])
     expect(mistakeCuts([], [])).toEqual([])
+  })
+  it('knows whether an attempt is really out of the video', () => {
+    expect(mistakeIsCut(12, { cuts: [{ start: 7.88, end: 12 }] })).toBe(true)
+    expect(mistakeIsCut(12, { cuts: [{ start: 7.88, end: 12.4 }] })).toBe(true)
+    expect(mistakeIsCut(12, {})).toBe(false)
+    // one that is somewhere else, and one that only begins at the key
+    expect(mistakeIsCut(12, { cuts: [{ start: 2, end: 5 }, { start: 12, end: 14 }] })).toBe(false)
+    expect(mistakeIsCut(12, { trim: { start: 14, end: 60 } })).toBe(true)
+    expect(mistakeIsCut(12, { trim: { start: 1, end: 60 } })).toBe(false)
   })
 })

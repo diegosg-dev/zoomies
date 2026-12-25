@@ -147,6 +147,23 @@ export interface ViewRange extends TimeRange {
   view: SceneView
 }
 
+/** For a stretch of the recording the camera is somewhere else, or closer. What is absent stays as in the rest of the video. */
+export interface CameraMove extends TimeRange {
+  /** where the small camera rests; next to the screen, the left or right of it is the camera's side */
+  corner?: Corner
+  /** of the small camera, 1 = normal */
+  size?: number
+  /** the small camera is away; it has no effect while the camera fills the picture or a part of it */
+  hidden?: boolean
+  /** how close the camera's picture is, 1 = all of it */
+  closer?: number
+  /** what it gets closer to, in parts of the camera's own picture; absent = FACE_AT */
+  aim?: { x: number; y: number }
+}
+/** where a face usually is in the picture of a webcam */
+export const FACE_AT = { x: 0.5, y: 0.42 }
+export const MOST_CLOSER = 3
+
 /** Where a new part of the video begins, in original time. */
 export interface Chapter {
   at: number
@@ -245,6 +262,8 @@ export interface ProjectFile {
   autoViews?: boolean
   /** views the user chose, in original time; they never overlap */
   views?: ViewRange[]
+  /** when the camera is somewhere else than in the rest of the video, in original time; they never overlap */
+  cameraMoves?: CameraMove[]
   /** name given by the user */
   title?: string
   /** the later ones lie on top */

@@ -227,12 +227,13 @@ function onStream(s: StreamStatus): void {
   if (s.error) toast('error', `The window for OBS was closed. ${s.error}`)
 }
 
-/** For users who want Claude to begin without being asked. */
+/** Asking comes first in a new recording. For users who want that, Claude begins without being asked. */
 async function firstCut(dir: string): Promise<void> {
   const session = editor.value
-  if (!settings.value?.editNew || session?.dir !== dir || stream.value.phase !== 'off' || !(await api.hasAssistant())) return
-  const { wish, name } = READY_WISHES[0]!
+  if (session?.dir !== dir || stream.value.phase !== 'off' || !(await api.hasAssistant())) return
   session.panel.value = 'ask'
+  if (!settings.value?.editNew) return
+  const { wish, name } = READY_WISHES[0]!
   await session.ask(wish, name)
 }
 

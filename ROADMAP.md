@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-25)
 
-Work goes on in **`main`** (0.17.0): Zoomies with the timeline editor, OBS live window,
+Work goes on in **`main`** (0.18.0): Zoomies with the timeline editor, OBS live window,
 face-and-screen views, speed improvements, and AI program tools. All older lines
 (`redesign-0.4`, `zoomies`, `zoomies-agent`, and the pre-redesign `main`) have been retired.
 
@@ -54,7 +54,7 @@ Most checks so far used made-up recordings or a small test window.
   **Tried in 0.14.0** (2026-12-25, `npm run check:speech`, read English, on Linux): 14 of 436 words wrong, first words after a pause
   on time. The program for Windows has not run.
   **Exact in 0.17.0:** with 700 words of real conversations 9 of 10 light up within 0.15 s, before it was 1.2 s. Open: captions of accented English can
-  come out in the speaker's own language, because the language is guessed from the sound; there is no way to choose it yet.
+  come out in the speaker's own language, because the language is guessed from the sound. Since 0.18.0 it can be chosen in Captions.
 - [ ] **2.3b Sound.** Noise out, evenly loud, no "um". **Built in 0.17.0:** the first two, on unless switched off. *Done when* Diego likes his own voice
   better with it than without (TRY-ON-WINDOWS.md 3e).
   **"Um" tried and left out** (2026-12-25): the speech program hears about 70 % of them, but about a third of the cuts would have taken more than
@@ -140,6 +140,13 @@ controllable live". So the editor has a place to ask for changes, done by the us
 - [ ] **3c.1d Ask in the editor** (Diego, 2026-12-25). **Built in 0.16.0:** type a wish or take a ready one, watch it happen, one press undoes it; a first
   cut by itself after each recording, off at first; wishes for every video. *Done when* Diego has made one real video in which
   the first cut and at most three more wishes were enough.
+- [ ] **3c.1e Film loosely, the agent finishes it** (Diego, 2026-12-25: "we perform the video, film retakes, do mistakes … then give it to an agent
+  and it has the necessary context"). **This is the main thing now;** live and OBS stay as they are. **Built in 0.18.0:** `check_video` (takes said twice however far
+  apart, mistakes still in, sounds that are no words, cut words, clicks nobody sees, a camera in the way, the text as heard), the camera for a while
+  (corner, size, away, closer), wishes "Fix my mistakes" and "Direct the camera". *Done when* three real recordings with retakes and mistakes
+  come out right with the first cut and at most three more wishes each.
+  Next, in this order: what goes wrong in the first real one; Claude hears *how* something is said, to choose between takes (loudness, speed, hesitation per
+  sentence); cuts that fall between two breaths.
 - [ ] **3c.1c May an AI program record? Diego decides.** "Record a demo of this app" would film the screen because a program
   asked, so it needs at least a question on the screen every time.
 - [ ] **3c.2 For ordinary editors:** the cuts as a timeline DaVinci Resolve or Premiere can open (with 2.5).

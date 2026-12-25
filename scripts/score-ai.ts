@@ -103,7 +103,7 @@ function hostOf(task: AiTask): AgentHost {
       if (name !== task.name) throw new Error(`There is no recording "${name}".`)
       return { dir, meta: await readRecordingMeta(dir) }
     },
-    show: async () => undefined, silences: async () => task.silences,
+    show: async () => undefined, silences: async () => task.silences, sounds: async () => task.sounds ?? null,
     change: async (_dir, act) => {
       const { manifest, events, project } = await readRecordingMeta(dir)
       const after = sanitizeProject(act(project))

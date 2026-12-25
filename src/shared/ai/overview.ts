@@ -3,7 +3,7 @@ import { effectiveCuts, effectiveTimeline } from '../edit/cuts'
 import { zoomBlocks } from '../planner/projectEdits'
 import { recordedViews } from '../planner/viewPlanner'
 import type { RecordingMeta } from '../recording/io'
-import type { Chapter, Overlay, Rect, TimeRange, ViewRange, ZoomEdit } from '../recording/types'
+import type { CameraMove, Chapter, Overlay, Rect, TimeRange, ViewRange, ZoomEdit } from '../recording/types'
 
 /**
  * What the finished video looks like right now, for a program that can read
@@ -23,6 +23,8 @@ export interface Overview {
   zooms: Array<ZoomEdit & { by: 'Zoomies' | 'project.json' }>
   /** null without a camera */
   views: Array<ViewRange & { by: 'Zoomies' | 'project.json' }> | null
+  /** where the camera is somewhere else, or closer, than in the rest of the video; as it stands in project.json */
+  cameraMoves: CameraMove[]
   /** pictures and videos on top, each as it stands in project.json */
   overlays: Overlay[]
   chapters: Chapter[]
@@ -87,6 +89,7 @@ export function overviewOf(meta: RecordingMeta, silences: CutRange[]): Overview 
     views: camera
       ? recordedViews(meta, timeline).map((v) => ({ ...span(v), view: v.view, by: v.own ? 'project.json' : 'Zoomies' }))
       : null,
+    cameraMoves: camera ? (project.cameraMoves ?? []).map((m) => ({ ...m, ...span(m) })) : [],
     overlays: (project.overlays ?? []).map((o) => ({ ...o, ...span(o) })),
     chapters: (project.chapters ?? []).map((c) => ({ at: sec(c.at), title: c.title })),
     mistakes: (project.mistakes ?? []).map(sec),

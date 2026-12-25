@@ -27,14 +27,15 @@ async function pickTranscriber(
   dir: string,
   meta: RecordingMeta,
   onProgress: (p: CaptionProgress) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  spoken: string | null = null
 ): Promise<Transcriber> {
   // generated test recordings bring their words along; real ones never have this file
   const script = meta.manifest.files.speechScript
   if (script && existsSync(join(dir, script))) return createSpeechScriptTranscriber(join(dir, script))
   if (!existsSync(programPath())) return createUnavailableTranscriber(WHISPER_NOT_CONFIGURED_MESSAGE)
   await downloadModel(SPEECH_MODEL, modelPath(), (fraction) => onProgress({ step: 'download', fraction }), signal)
-  const language = process.env.ZOOMIES_WHISPER_LANG
+  const language = process.env.ZOOMIES_WHISPER_LANG ?? spoken
   return createWhisperCppTranscriber({ ffmpeg, cliPath: programPath(), modelPath: modelPath(), ...(process.env.ZOOMIES_WHISPER_MODEL ? {} : { size: SPEECH_MODEL.size }), ...(language ? { language } : {}) })
 }
 
@@ -44,14 +45,16 @@ export async function makeCaptions(
   dir: string,
   meta: RecordingMeta,
   onProgress: (p: CaptionProgress) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  /** such as 'en'; null = find out from the sound */
+  language: string | null = null
 ): Promise<ProjectFile> {
   const { files, durationSec } = meta.manifest
   const audio = files.micAudio ?? files.systemAudio
   if (!audio) throw new Error('this recording has no sound')
   const audioPath = join(dir, audio)
   if (!existsSync(audioPath)) throw new Error('the sound file is missing from the recording folder')
-  const transcriber = await pickTranscriber(ffmpeg, dir, meta, onProgress, signal)
+  const transcriber = await pickTranscriber(ffmpeg, dir, meta, onProgress, signal, language)
   onProgress({ step: 'listen', fraction: 0 })
   const words = await transcriber.transcribe({
     audioPath, durationSec, workDir: dir, onProgress: (fraction) => onProgress({ step: 'listen', fraction }), ...(signal ? { signal } : {})

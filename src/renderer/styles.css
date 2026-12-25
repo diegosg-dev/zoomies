@@ -276,6 +276,7 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .tl-cut[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--text); }
 .tl-mark { position: absolute; top: 0; bottom: 0; background: rgb(244 239 231 / 0.2); box-shadow: inset 0 0 0 1.5px var(--text); pointer-events: none; }
 .tl-mistake { position: absolute; top: 4px; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; color: var(--bg); background: var(--text-2); border: 0; border-radius: 50%; transform: translateX(-50%); cursor: pointer; }
+.tl-mistake[data-open='true'] { background: var(--danger); }
 .tl-mistake:is(:hover, :focus-visible) { background: var(--accent); }
 .tl-off { position: absolute; top: 30px; bottom: 0; background: rgb(16 15 14 / 0.78); pointer-events: none; }
 .trim-handle { position: absolute; top: var(--sound); bottom: 12px; width: 12px; background: #6b6257; cursor: ew-resize; }
@@ -339,6 +340,9 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .doing i { width: 9px; height: 9px; background: var(--accent); border-radius: 50%; animation: doing 1.4s ease-in-out infinite; }
 @keyframes doing { 50% { opacity: 0.25; } }
 .ask { display: grid; gap: 8px; }
+
+.panel select { width: 100%; height: 38px; padding: 0 10px; color: var(--text); font: inherit; background: var(--control); border: 1px solid var(--line-strong); border-radius: 11px; }
+.field-label { display: grid; gap: 6px; }
 .panel textarea { width: 100%; padding: 10px 12px; resize: none; color: var(--text); font: inherit; background: var(--control); border: 1px solid var(--line-strong); border-radius: 11px; user-select: text; }
 .panel textarea::placeholder { color: var(--text-3); }
 .ask .button { justify-self: end; }

@@ -100,7 +100,7 @@ function TopicCard({ topic, wide, act }: { topic: NonNullable<HudState['topic']>
 /** for so long the button says that it was heard */
 const HEARD_MS = 1600
 
-/** After a slip: what was said last is left out. The tick is for whoever pressed the key and only glances here. */
+/** After a slip: what was said last is marked, and cut when the recording ends if it is clear where it began. The tick is for whoever pressed the key and only glances here. */
 function MistakeButton({ count, off, act }: { count: number; off: boolean; act(): void }) {
   const [heard, setHeard] = useState(false)
   useEffect(() => {
@@ -109,7 +109,7 @@ function MistakeButton({ count, off, act }: { count: number; off: boolean; act()
     const timer = window.setTimeout(() => setHeard(false), HEARD_MS)
     return () => window.clearTimeout(timer)
   }, [count])
-  const label = heard ? 'Left out. Say it again.' : `That went wrong (${MISTAKE_KEYS.mistake}): leaves out what you said last, then say it again`
+  const label = heard ? 'Marked. Say it again.' : `That went wrong (${MISTAKE_KEYS.mistake}): marks what you said last, to be cut out. Then say it again`
   return (
     <button type="button" class={heard ? 'tool marked' : 'tool'} disabled={off} title={label} aria-label={label} onClick={act}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">{SHAPES[heard ? 'marked' : 'mistake']}</svg>

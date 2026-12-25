@@ -3,11 +3,11 @@ import { captionStateAt } from '../captions/captions'
 import { glassAt, planGlasses, type GlassPath } from '../planner/magnifier'
 import { effectiveCameraPath, finishedPointer, finishedZooms } from '../planner/projectEdits'
 import { followVertically, portraitRect } from '../planner/verticalPlanner'
-import { plannedViews, type ViewStretch } from '../planner/viewPlanner'
-import { bubbleAt, defaultWebcamBubbleOptions, planWebcamBubble, type BubblePath } from '../planner/webcamBubble'
+import { finished, plannedViews, type ViewStretch } from '../planner/viewPlanner'
+import { bubbleAt, closenessAt, defaultWebcamBubbleOptions, GONE_WIDTH, planWebcamBubble, type BubblePath } from '../planner/webcamBubble'
 import { cameraAt, visibleRect, type CameraPath } from '../planner/zoomPlanner'
 import type { RecordingMeta } from '../recording/io'
-import type { Rect, ScreenSize, VideoAspect } from '../recording/types'
+import type { CameraMove, Corner, Rect, ScreenSize, VideoAspect } from '../recording/types'
 import { overlayRect, overlaysAt, planOverlays, type PlannedOverlay, type ShownOverlay } from './overlays'
 import { cursorPosAt, cursorStateAt, defaultCursorOptions, type CursorState } from './cursor'
 import { layoutFrom, layoutRects, VIEW_MOVE_SEC, viewShares, type Layout, type LayoutRects } from './layout'
@@ -34,7 +34,9 @@ export interface ScenePlan {
   uiScale: number
   bubble: BubblePath | null
   /** who fills the picture when; null = always the screen */
-  views: { stretches: ViewStretch[]; rects: LayoutRects; moveSec: number } | null
+  views: { stretches: ViewStretch[]; rects: LayoutRects; moveSec: number; sides: Array<{ start: number; end: number; rects: LayoutRects }> } | null
+  /** where the camera was given another place or closeness, and when there are cuts; seconds of the finished video */
+  camera: { moves: CameraMove[]; cuts: number[]; moveSec: number }
   glasses: GlassPath[]
   overlays: PlannedOverlay[]
   /** how long the shutter is open for every picture; 0 = no motion blur */
@@ -195,6 +197,9 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
 
   let bubble: BubblePath | null = null
   let views: ScenePlan['views'] = null
+  const moves = finished(project.cameraMoves ?? [], timeline)
+  const moveSec = VIEW_MOVE_SEC[project.motion?.speed ?? 'normal']
+  const camera: ScenePlan['camera'] = { moves, cuts: moves.some((m) => m.closer) ? (timeline?.cuts.map((x) => timeline.toNew(x.end)) ?? []) : [], moveSec }
   if (opts.webcam && opts.webcam.width > 0 && opts.webcam.height > 0) {
     const c = contentRect(out, viewAspect ?? screen.width / screen.height, style.paddingPx * uiScale)
     const shape = style.webcamCircle ? 1 : opts.webcam.width / opts.webcam.height
@@ -202,13 +207,15 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
     const width = viewAspect ? (viewAspect < 0.7 ? 0.36 : 0.3) : normal.widthFrac
     const widthFrac = width * (style.webcamCircle ? 0.72 : 1) * (project.webcamBubble?.size ?? 1)
     const homeCorner = project.webcamBubble?.corner ?? 'br'
-    const bubbleKey = `${vertKey}|${(c.w / c.h).toFixed(5)}|${shape.toFixed(5)}|${widthFrac.toFixed(5)}|${homeCorner}`
+    const bubbleKey = `${vertKey}|${(c.w / c.h).toFixed(5)}|${shape.toFixed(5)}|${widthFrac.toFixed(5)}|${homeCorner}|${JSON.stringify(moves)}`
     if (memo.bubbleKey !== bubbleKey) {
       memo.bubble = planWebcamBubble(path, zooms, {
         ...normal,
         // a circle as wide as the normal bubble would be much taller than it
         widthFrac,
         homeCorner,
+        moves,
+        normalSize: project.webcamBubble?.size ?? 1,
         ...(viewAspect ? { viewAspect } : {})
       })
       memo.bubbleKey = bubbleKey
@@ -222,11 +229,18 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
     }
     const { stretches } = memo
     if (stretches.some((v) => v.view !== 'screen')) {
-      const rects = layoutRects({
-        out, frame: c, screenAspect: screen.width / screen.height, reshaped: viewAspect !== null, paddingPx: style.paddingPx, uiScale,
-        corner: homeCorner
+      const rectsFor = (corner: Corner): LayoutRects => layoutRects({
+        out, frame: c, screenAspect: screen.width / screen.height, reshaped: viewAspect !== null, paddingPx: style.paddingPx, uiScale, corner
       })
-      views = { stretches, rects, moveSec: VIEW_MOVE_SEC[project.motion?.speed ?? 'normal'] }
+      // one side for the whole time that both are next to each other: the one chosen for most of it
+      const sides = moves.some((m) => m.corner)
+        ? stretches.filter((v) => v.view === 'side').map((v) => {
+            const shared = (m: CameraMove): number => Math.min(m.end, v.end) - Math.max(m.start, v.start)
+            const own = moves.filter((m) => m.corner && shared(m) > (v.end - v.start) / 2)[0]
+            return { start: v.start, end: v.end, rects: rectsFor(own?.corner ?? homeCorner) }
+          })
+        : []
+      views = { stretches, rects: rectsFor(homeCorner), moveSec, sides }
     }
   }
   const captions = opts.captions ?? meta.project.captions?.enabled ?? false
@@ -238,7 +252,7 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
   const { glasses } = memo
   const overlays = planOverlays(project.overlays ?? [], timeline, duration)
   const shutterSec = SHUTTER_SEC * (project.motion?.blur ?? 1)
-  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, views, glasses, overlays, shutterSec, captions }
+  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, views, camera, glasses, overlays, shutterSec, captions }
 }
 
 /** The moment of the finished video that shows moment t of the recording. */
@@ -258,7 +272,9 @@ function viewIn(plan: ScenePlan, t: number, aspect = plan.viewAspect): Rect {
 /** Where screen and camera are at moment t of the finished video; null = in their normal places. */
 function layoutAt(plan: ScenePlan, t: number): Layout | null {
   if (!plan.views || !plan.bubble) return null
-  const { stretches, rects, moveSec } = plan.views
+  const { stretches, moveSec, sides } = plan.views
+  const away = (s: { start: number; end: number }): number => Math.max(s.start - t, t - s.end, 0)
+  const rects = sides.length > 0 ? sides.reduce((a, b) => (away(b) < away(a) ? b : a)).rects : plan.views.rects
   const { frame } = rects
   const b = bubbleAt(plan.bubble, t)
   return layoutFrom(rects, viewShares(stretches, t, moveSec), { x: frame.x + b.x * frame.w, y: frame.y + b.y * frame.h, w: b.w * frame.w, h: b.h * frame.h })
@@ -304,6 +320,9 @@ export function sceneAt(
     : cursorStateAt(meta.events.events, t, DEFAULT_CURSOR_OPTS, clickWindow)
   const finT = finishedTime(plan, t)
   const layout = webcam ? layoutAt(plan, finT) : null
+  const { camera } = plan
+  const near = camera.moves.length > 0 ? closenessAt(camera.moves, camera.cuts, finT, camera.moveSec) : null
+  const bubble = plan.bubble ? bubbleAt(plan.bubble, finT) : null
   // next to the camera, a reshaped video shows a part of the screen that has the shape of its place there
   const aspect = plan.viewAspect && layout ? layout.screen.w / layout.screen.h : plan.viewAspect
   const overlays = shownOverlays(plan, t).flatMap((shown) => {
@@ -324,7 +343,7 @@ export function sceneAt(
     picture,
     cursor,
     caption: plan.captions && captions ? captionStateAt({ ...captions, enabled: true }, t) : null,
-    webcam: webcam && plan.bubble ? { picture: webcam, rect: bubbleAt(plan.bubble, finT) } : null,
+    webcam: webcam && bubble && (layout || bubble.w > GONE_WIDTH) ? { picture: webcam, rect: bubble, ...(near && near.closer > 1 ? { near } : {}) } : null,
     backdropImage,
     ...(overlays.length > 0 ? { overlays } : {})
   }

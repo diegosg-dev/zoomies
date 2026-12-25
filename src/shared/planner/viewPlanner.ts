@@ -79,7 +79,7 @@ export function joined(ranges: TimeRange[], gap: number): TimeRange[] {
 }
 
 /** Put stretches of the recording on the clock of the finished video, without what was cut out. */
-function finished<T extends TimeRange>(ranges: T[], timeline: TimelineMap | null): T[] {
+export function finished<T extends TimeRange>(ranges: T[], timeline: TimelineMap | null): T[] {
   if (!timeline) return ranges
   const out: T[] = []
   let before = 0 // length of the finished video before this part

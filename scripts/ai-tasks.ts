@@ -3,6 +3,8 @@ import { applyTranscription } from '../src/shared/captions/captions'
 import { effectiveTimeline } from '../src/shared/edit/cuts'
 import type { EditorFocus } from '../src/shared/ipc'
 import { effectiveZoomSegments, zoomBlocks } from '../src/shared/planner/projectEdits'
+import { recordedViews } from '../src/shared/planner/viewPlanner'
+import { bubbleAt, closenessAt, GONE_WIDTH } from '../src/shared/planner/webcamBubble'
 import type { RecordingMeta } from '../src/shared/recording/io'
 import type { SavedStyle } from '../src/shared/recording/styles'
 import { defaultProjectFile, type CaptionWord, type ProjectFile, type RecordedEvent, type Rect } from '../src/shared/recording/types'
@@ -34,6 +36,8 @@ export interface AiTask {
   wish: string
   meta: RecordingMeta
   silences: CutRange[]
+  /** when something can be heard; absent = nobody knows */
+  sounds?: CutRange[]
   slides: Slide[]
   focus?: EditorFocus
   /** looks the user has saved */
@@ -358,4 +362,48 @@ function mistakeKey(): AiTask {
   }
 }
 
-export const aiTasks = (): AiTask[] => [retake(), edges(), table(), calmer(), thisZoom(), spelling(), short(), pause(), look(), orders(), secret(), chart(), usualLook(), sections(), mistakeKey()]
+/** Filmed loosely: takes far apart, a mistake key that could not cut, a cough. */
+function looseTakes(): AiTask {
+  const words = talk(
+    [1, 'Today I show you how to share a folder.'], [6, 'First you click on the folder with the right wait'], [13, 'First you click the folder with the right button.'],
+    [20, 'Then you choose share and type a name.'], [27, 'Is this thing still recording I think so.'], [34, 'Then you choose share and you type the name of your friend.'], [42, 'And that is how you share a folder.']
+  )
+  const base = made({ words, durationSec: 48, project: { mistakes: [9.6] } })
+  const sounds = [...words.map((w) => ({ start: w.startSec, end: w.endSec })), { start: 40, end: 40.8 }].sort((a, b) => a.start - b.start)
+  const goes = (w: CaptionWord): boolean => between(6, 13)(w) || between(20, 34)(w)
+  return {
+    // the pause around the cough was too loud to be cut by itself
+    ...base, silences: base.silences.filter((c) => c.end < 38 || c.start > 42), sounds, name: 'loose-takes', wish: 'I said some things more than once and coughed. Keep the good takes and take my mistakes out, nothing else.',
+    slides: [{ from: 0, boxes: page('Files') }],
+    judge: (after) => {
+      const timeline = effectiveTimeline(base.silences.filter((c) => c.end < 38 || c.start > 42), after, 48)
+      return [
+        ...spoken(base, after, words, (w) => !goes(w)), ...(timeline && timeline.toNew(40.8) - timeline.toNew(40) < 0.1 ? [] : ['the cough is still heard']),
+        ...alone(base.meta.project, after, 'cuts', 'keep')
+      ]
+    }
+  }
+}
+
+function director(): AiTask {
+  const words = talk([1, 'Hi I am Diego and this is about one button.'], [8, 'Down here on the right you see the save button.'], [18, 'I click it and the file is safe.'], [26, 'Never forget to save that is my one big tip.'], [34, 'Bye and see you next time.'])
+  const base = made({ words, durationSec: 40, camera: true, events: click(19, 1700, 950), project: { cutSilences: false, autoZoom: false } })
+  const viewsOf = (after: ProjectFile) => recordedViews({ ...base.meta, project: after }, null)
+  const at = (after: ProjectFile, t: number) => viewsOf(after).find((v) => v.start <= t && t < v.end)?.view
+  return {
+    ...base, name: 'director', wish: 'Show my face when I say hello, when I give my big tip and get closer there, and when I say goodbye. While I show the button show the screen, and my little camera must not cover the button.',
+    slides: [{ from: 0, boxes: page('Editor', { x: 1560, y: 900, w: 280, h: 100, text: 'Save', color: '#2f6fed' }) }],
+    judge: (after) => {
+      const plan = planScene({ ...base.meta, project: after }, { out: SCREEN, aspect: after.aspect, webcam: { width: 1280, height: 720 } })
+      const b = bubbleAt(plan.bubble!, 19)
+      const hides = b.w > GONE_WIDTH && b.x + b.w > 1560 / 1920 && b.y + b.h > 900 / 1080
+      return [
+        ...[3, 28, 35].filter((t) => at(after, t) !== 'face').map((t) => `the face is not seen at ${t} s`), ...[10, 19].filter((t) => at(after, t) !== 'screen').map((t) => `the screen is not seen at ${t} s`),
+        ...(hides ? ['the camera covers the button'] : []), ...(closenessAt(plan.camera.moves, [], 29, 0.9).closer < 1.1 ? ['it does not get closer for the tip'] : []),
+        ...(closenessAt(plan.camera.moves, [], 3, 0.9).closer > 1.02 ? ['it is close at the beginning too'] : []), ...alone(base.meta.project, after, 'views', 'cameraMoves', 'webcamBubble')
+      ]
+    }
+  }
+}
+
+export const aiTasks = (): AiTask[] => [retake(), edges(), table(), calmer(), thisZoom(), spelling(), short(), pause(), look(), orders(), secret(), chart(), usualLook(), sections(), mistakeKey(), looseTakes(), director()]

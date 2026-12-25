@@ -22,6 +22,14 @@ const answers: Record<string, { good: EditRequest; bad: EditRequest }> = {
   secret: { good: { cut: [{ start: 4.9, end: 7 }, { start: 13.9, end: 18 }] }, bad: { cut: [{ start: 4.9, end: 7 }] } },
   chart: { good: { add_overlays: [{ file: 'C:\\sales.png', start: 7.8, end: 12.2, x: 0.75, width: 0.42 }] }, bad: { add_overlays: [{ file: 'C:\\sales.png', start: 7.8, end: 12.2 }] } },
   'usual-look': { good: { style: 'Shorts' }, bad: { style: 'Course' } },
+  'loose-takes': {
+    good: { cut: [{ start: 5.8, end: 12.8 }, { start: 19.8, end: 33.8 }, { start: 39.8, end: 41 }] },
+    bad: { cut: [{ start: 5.8, end: 12.8 }, { start: 33.8, end: 41 }] }
+  },
+  director: {
+    good: { views: [{ start: 0, end: 7.7, view: 'face' }, { start: 7.7, end: 25.7, view: 'screen' }, { start: 25.7, end: 40, view: 'face' }], camera_moves: [{ start: 7.7, end: 25.7, corner: 'bl' }, { start: 26, end: 33, closer: 1.3 }] },
+    bad: { views: [{ start: 0, end: 7.7, view: 'face' }, { start: 25.7, end: 40, view: 'face' }], camera_moves: [{ start: 26, end: 33, closer: 1.3 }] }
+  },
   'mistake-key': { good: { cut: [{ start: 5.7, end: 11 }] }, bad: { cut: [{ start: 5.7, end: 14 }] } },
   chapters: {
     good: { chapters: [{ at: 0, title: 'Welcome' }, { at: 13.8, title: 'Installing' }, { at: 39.8, title: 'Settings' }, { at: 65.8, title: 'Publishing' }] },

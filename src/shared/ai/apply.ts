@@ -1,13 +1,16 @@
 import type { CutRange } from '../audio/silence'
 import { chapterProblem, finishedChapters } from '../edit/chapters'
 import { activeCuts, addCut, automaticCuts, effectiveTimeline, mergeRanges, MIN_VIDEO_SEC, trimOf } from '../edit/cuts'
+import { changeCamera, MIN_CAMERA_SEC, resetCamera } from '../edit/cameraMoves'
 import { MIN_VIEW_SEC, setView } from '../edit/views'
 import { editZoom, MIN_ZOOM_SEC, removeZoom, zoomBlocks, zoomGapSec } from '../planner/projectEdits'
 import type { RecordingMeta } from '../recording/io'
+import { badCuts } from './badCuts'
 import { planOverlays } from '../render/overlays'
 import { sanitizeProject } from '../recording/project'
 import { applyStyle, type StyleParts } from '../recording/styles'
-import type { CaptionSegment, Chapter, Overlay, ProjectFile, SceneView, TimeRange, VideoAspect, ZoomEdit, ZoomSpeed } from '../recording/types'
+import type { CameraMove, CaptionSegment, Chapter, Corner, Overlay, ProjectFile, SceneView, TimeRange, VideoAspect, ZoomEdit, ZoomSpeed } from '../recording/types'
+import { FACE_AT } from '../recording/types'
 
 interface ZoomChange {
   start?: number
@@ -49,6 +52,7 @@ export interface EditRequest {
   change_zooms?: Array<ZoomChange & { id: string; on?: boolean }>
   remove_zooms?: string[]
   views?: Array<TimeRange & { view: SceneView | 'auto' }>
+  camera_moves?: Array<TimeRange & { corner?: Corner; size?: number; show?: boolean; closer?: number; x?: number; y?: number; reset?: boolean }>
   captions?: { show?: boolean; size?: number; fix?: Array<{ id: string; text: string }> }
   add_overlays?: Array<OverlayChange & { file: string; start: number }>
   change_overlays?: Array<OverlayChange & { id: string; fill?: boolean }>
@@ -107,47 +111,8 @@ const without = (ranges: TimeRange[], r: TimeRange): TimeRange[] =>
     ? [{ start: c.start, end: r.start }, { start: r.end, end: c.end }].filter((p) => p.end - p.start > EPS)
     : [c]))
 
-/** The pointer may be this much further at the other side of a cut, in shares of the screen's width. */
-const JUMP = 0.2
-/** A zoom shorter than this in the finished video is only a twitch. */
-const TWITCH_SEC = 1
-
-/**
- * What a viewer would notice about cuts, and a program that only reads would not: something being
- * shown breaks off, the pointer jumps, or next to nothing is left of a zoom.
- */
-function badCuts(meta: RecordingMeta, project: ProjectFile, silences: CutRange[], asked: TimeRange[]): string[] {
-  const { durationSec, screen, shown = [] } = meta.manifest
-  const found: string[] = []
-  const moves = meta.events.events.flatMap((e) => ('x' in e ? [e] : [])).sort((a, b) => a.t - b.t)
-  const pointerAt = (at: number) => {
-    let last = moves[0]
-    for (const m of moves) {
-      if (m.t > at) break
-      last = m
-    }
-    return last
-  }
-  const trim = trimOf(project, durationSec)
-  asked.forEach((c, i) => {
-    const inside = (at: number) => (at > trim.start + EPS && at < trim.end - EPS ? shown.find((s) => s.start < at - 0.1 && s.end > at + 0.1) : undefined)
-    const broken = [...new Set([inside(c.start), inside(c.end)].filter((s) => s !== undefined))]
-    for (const s of broken) found.push(`cut[${i}]: something is being shown from ${span(s)}, and this cut breaks into it`)
-    if (c.start <= trim.start + EPS || c.end >= trim.end - EPS || project.cursor?.hidden) return // nothing to compare it with
-    const [a, b] = [pointerAt(c.start), pointerAt(c.end)]
-    const far = a && b ? Math.round(Math.hypot(a.x - b.x, a.y - b.y)) : 0
-    if (far > screen.width * JUMP) found.push(`cut[${i}]: the pointer jumps ${far} pixels there`)
-  })
-  const lengths = (of: ProjectFile): Map<string, number> => {
-    const timeline = effectiveTimeline(silences, of, durationSec)
-    const { toNew } = timeline ?? { toNew: (at: number) => at }
-    return new Map(zoomBlocks({ ...meta, project: of }).filter((z) => !z.disabled).map((z) => [z.id, toNew(z.endSec) - toNew(z.startSec)]))
-  }
-  const before = lengths(meta.project)
-  for (const [id, now] of lengths(project)) {
-    // one that is gone completely went with what it showed
-    if (now > 0.05 && now < TWITCH_SEC && (before.get(id) ?? Infinity) >= TWITCH_SEC) found.push(`zoom ${id} is only ${t(now)} long in the finished video now; remove it, or cut elsewhere`)
-  }
+function cutNotes(meta: RecordingMeta, project: ProjectFile, silences: CutRange[], asked: TimeRange[]): string[] {
+  const found = badCuts(meta, project, silences, asked, meta.project).map((b) => (b.cut === null ? b.what : `cut[${b.cut}]: ${b.what}`))
   return found.length > 0 ? [...found, 'look with across shows how it goes on at a cut'] : found
 }
 
@@ -313,6 +278,21 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
     if (ask.views) done.push('face and screen')
   }
 
+  // ---------- the camera for a while ----------
+  if (ask.camera_moves && !files.webcam) problems.push('camera_moves: this recording has no camera')
+  else {
+    each(ask.camera_moves, 'camera_moves', (r, { reset, corner, size, show, closer, x, y }, where) => {
+      if (r.end - r.start < MIN_CAMERA_SEC) return void problems.push(`${where}: it has to last at least ${MIN_CAMERA_SEC} s`)
+      if (reset) return void (project = resetCamera(project, r))
+      const change: Omit<CameraMove, 'start' | 'end'> = given({
+        corner, size, closer, ...(show === undefined ? {} : { hidden: !show }), ...(x === undefined && y === undefined ? {} : { aim: { x: x ?? FACE_AT.x, y: y ?? FACE_AT.y } })
+      })
+      if (Object.keys(change).length === 0) problems.push(`${where}: say what changes: corner, size, show, closer or reset`)
+      else project = changeCamera(project, r, change)
+    })
+    if (ask.camera_moves) done.push('camera')
+  }
+
   // ---------- captions ----------
   const c = ask.captions
   if (c) {
@@ -405,14 +385,14 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
 
   if (problems.length > 0) throw new EditRefused(problems)
   const clean = sanitizeProject(project)
-  if (ask.cut || ask.restore || ask.trim || ask.behavior?.cut_silences !== undefined || ask.behavior?.cut_repeats !== undefined) warnings.push(...badCuts(meta, clean, silences, ask.cut ?? []))
+  if (ask.cut || ask.restore || ask.trim || ask.behavior?.cut_silences !== undefined || ask.behavior?.cut_repeats !== undefined) warnings.push(...cutNotes(meta, clean, silences, ask.cut ?? []))
   if (clean.chapters && (ask.chapters || ask.cut || ask.trim)) {
     const timeline = effectiveTimeline(silences, clean, durationSec)
     const problem = chapterProblem(finishedChapters(clean.chapters, timeline, durationSec), timeline?.durationNew ?? durationSec)
     if (problem) warnings.push(problem)
   }
   if (JSON.stringify(clean) === JSON.stringify(sanitizeProject(meta.project))) {
-    throw new EditRefused([done.length > 0 ? 'the video is already like that' : 'say what to change: cut, restore, trim, add_zooms, change_zooms, remove_zooms, views, captions, overlays, style, chapters, look or behavior'])
+    throw new EditRefused([done.length > 0 ? 'the video is already like that' : 'say what to change: cut, restore, trim, add_zooms, change_zooms, remove_zooms, views, camera_moves, captions, overlays, style, chapters, look or behavior'])
   }
   return { project: clean, summary: done.join(', '), warnings }
 }

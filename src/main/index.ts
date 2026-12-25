@@ -26,7 +26,7 @@ import { captureEncoder } from './capture/screenRecorder'
 import { windowsApi } from './capture/windowsApi'
 import { Effort } from './effort'
 import { EngineClient, type RenderProgress } from './engineClient'
-import { cutsOf, exportFormat, exportVideo } from './exporter'
+import { cutsOf, exportFormat, exportVideo, soundsOf } from './exporter'
 import { adoptBackground, IMAGE_TYPES, library, makePoster, replaceFile, savePoster } from './library'
 import { adoptMedia, OVERLAY_TYPES } from './adoptMedia'
 import { Styles } from './styles'
@@ -71,6 +71,7 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
   styles: [],
   usualStyle: null,
   always: '',
+  language: null,
   editNew: false,
   liveView: true,
   exportsFolder: resolve(process.env.ZOOMIES_EXPORTS_DIR ?? join(app.getPath('videos'), 'Zoomies')),
@@ -496,11 +497,11 @@ app.whenReady().then(() => {
   })
   let listening = false
   /** one at a time: they share files in the recording's folder */
-  const captionsFor = async (dir: string, meta: RecordingMeta, report: (p: CaptionProgress) => void, signal?: AbortSignal): Promise<ProjectFile> => {
+  const captionsFor = async (dir: string, meta: RecordingMeta, report: (p: CaptionProgress) => void, signal?: AbortSignal, language: string | null = null): Promise<ProjectFile> => {
     if (listening) throw new Error('Captions are already being made.')
     listening = true
     try {
-      return await makeCaptions(resolveFfmpegPath(), dir, meta, report, signal)
+      return await makeCaptions(resolveFfmpegPath(), dir, meta, report, signal, language ?? settings.get().language)
     } finally {
       listening = false
     }
@@ -651,6 +652,7 @@ app.whenReady().then(() => {
       if (projectFile.openDir !== dir) throw new Error('Zoomies could not open it.')
     },
     silences: (dir, meta) => cutsOf(resolveFfmpegPath(), dir, meta),
+    sounds: (dir, meta) => soundsOf(resolveFfmpegPath(), dir, meta),
     change: (dir, act, note) => projectFile.change(dir, act, note),
     media: mediaOf,
     stills: (req) => engine.stills(req),

@@ -4,10 +4,21 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-0.17.0 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
-Install it with `dist\Zoomies-Setup-0.17.0.exe`, or unpack `Zoomies-0.17.0-win.zip` and
+0.18.0 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
+Install it with `dist\Zoomies-Setup-0.18.0.exe`, or unpack `Zoomies-0.18.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
+
+## 000. Film loosely, let Claude finish it (new in 0.18.0, 10 minutes) — start here
+
+1. Camera and microphone on. Record three to five minutes the way you like: talk to the camera, show something, say a sentence
+   three times, cough, press **Ctrl+Alt+M** after a slip, zoom by hand once.
+2. Stop. *Expected:* the editor opens with **Ask** at the right. A grey arrow in the timeline = that mistake is cut, a red one = it is still in.
+3. Press **Make a first cut** and watch. *Expected:* the best take of everything stays; your face where you tell something, the screen where you
+   show something; the small camera hides nothing; the zoom you made by hand is still there.
+4. Play all of it without touching anything. **Write down the first moment that is wrong, and why.** That decides what comes next.
+5. Captions, **You speak**: choose English if your captions ever came out in another language, then **Listen again**.
+6. Camera: click a part in the lane under the zooms. Corner, closeness and the small camera can be changed for that part only.
 
 ## 00. Record, slip, ask (new in 0.16.0, 5 minutes)
 

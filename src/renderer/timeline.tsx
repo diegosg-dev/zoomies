@@ -2,6 +2,7 @@ import { useSignal } from '@preact/signals'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { moveRange, resizeRange, scrollForScale, snap } from '../shared/edit/drag'
 import { clock, tickStep } from '../shared/edit/timeAxis'
+import { mistakeIsCut } from '../shared/recorder/mistakes'
 import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
 import { freeSpan, MIN_ZOOM_SEC, type ZoomBlock } from '../shared/planner/projectEdits'
 import type { ViewStretch } from '../shared/planner/viewPlanner'
@@ -258,13 +259,18 @@ const ChapterFlags = ({ session, scale }: { session: EditorSession; scale: Scale
 /** Where the mistake key was pressed while recording. */
 const Mistakes = ({ session, scale }: { session: EditorSession; scale: Scale }) => (
   <>
-    {(session.project.value.mistakes ?? []).map((t) => (
-      <button
-        type="button" key={t} class="tl-mistake" style={{ left: `${scale.x(t)}px` }} aria-label={`Mistake key at ${clock(t)}`}
-        title="You pressed the mistake key here. What you said before it is cut out; double-click the cut to bring it back."
-        onPointerDown={(e) => e.stopPropagation()} onClick={() => session.player.value?.seekMoment(t)}
-      ><Icon name="undo" size={11} /></button>
-    ))}
+    {(session.project.value.mistakes ?? []).map((t) => {
+      const cut = mistakeIsCut(t, session.project.value)
+      const what = cut
+        ? 'You pressed the mistake key here. What you said before it is cut out; double-click the cut to bring it back.'
+        : 'You pressed the mistake key here, but what you said before it is still in the video. Cut it yourself, or use Edit with AI.'
+      return (
+        <button
+          type="button" key={t} class="tl-mistake" data-open={!cut} style={{ left: `${scale.x(t)}px` }} aria-label={`Mistake key at ${clock(t)}, ${cut ? 'cut out' : 'not cut yet'}`}
+          title={what} onPointerDown={(e) => e.stopPropagation()} onClick={() => session.player.value?.seekMoment(t)}
+        ><Icon name="undo" size={11} /></button>
+      )
+    })}
   </>
 )
 

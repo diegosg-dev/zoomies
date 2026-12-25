@@ -1,6 +1,7 @@
-import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from './types'
+import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, FACE_AT, MOST_CLOSER, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from './types'
+import { addCameraMove } from '../edit/cameraMoves'
 import { addView } from '../edit/views'
-import type { BackgroundStyle, CaptionSegment, Chapter, CaptionsSettings, CaptionWord, MotionSettings, Overlay, ProjectFile, TimeRange, ViewRange, WebcamStyle, ZoomEdit } from './types'
+import type { BackgroundStyle, CameraMove, CaptionSegment, Chapter, CaptionsSettings, CaptionWord, MotionSettings, Overlay, ProjectFile, TimeRange, ViewRange, WebcamStyle, ZoomEdit } from './types'
 
 const HEX = /^#?([0-9a-fA-F]{6})$/
 
@@ -121,6 +122,19 @@ const views = (v: unknown): ViewRange[] =>
     return r && view ? addView(all, { ...r, view }) : all
   }, [])
 
+const cameraMoves = (v: unknown): CameraMove[] =>
+  (Array.isArray(v) ? v : []).reduce<CameraMove[]>((all, one) => {
+    const r = range(one)
+    if (!r) return all
+    const m = one as Partial<CameraMove>
+    const corner = oneOf(m.corner, CORNERS)
+    // the normal size is a choice here, when the rest of the video has another one
+    const size = typeof m.size === 'number' && Number.isFinite(m.size) ? { size: num(m.size, 1, 0.5, 2) } : {}
+    const closer = option('closer', m.closer, 1, MOST_CLOSER)
+    const aim = closer.closer !== undefined && m.aim ? { aim: { x: num(m.aim.x, FACE_AT.x, 0, 1), y: num(m.aim.y, FACE_AT.y, 0, 1) } } : {}
+    return addCameraMove(all, { ...r, ...(corner ? { corner } : {}), ...size, ...(m.hidden === true ? { hidden: true } : {}), ...closer, ...aim })
+  }, [])
+
 const MOST_OVERLAYS = 200
 const overlays = (v: unknown): Overlay[] =>
   (Array.isArray(v) ? v : []).flatMap((one): Overlay[] => {
@@ -216,6 +230,7 @@ export function sanitizeProject(input: unknown): ProjectFile {
     ...(webcamBubble ? { webcamBubble } : {}),
     ...(p.autoViews === true ? { autoViews: true } : {}),
     ...filled('views', views(p.views)),
+    ...filled('cameraMoves', cameraMoves(p.cameraMoves)),
     ...(title ? { title } : {}),
     ...filled('overlays', overlays(p.overlays)),
     ...filled('mistakes', moments(p.mistakes)),

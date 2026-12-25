@@ -1,4 +1,4 @@
-import { CORNERS, type Corner, type Rect, type ScreenSize } from '../recording/types'
+import { CORNERS, FACE_AT, type CameraMove, type Corner, type Rect, type ScreenSize } from '../recording/types'
 import { smooth } from './smooth'
 import { cameraAt, visibleRect, type CameraPath } from './zoomPlanner'
 import { portraitRect } from './verticalPlanner'
@@ -67,7 +67,15 @@ export interface WebcamBubbleOptions {
   sampleHz: number
   /** where the bubble rests while the camera is not zoomed in */
   homeCorner: Corner
+  /** where it is somewhere else than in the rest of the video; same clock as the camera path, sorted */
+  moves?: CameraMove[]
+  /** the size of the rest of the video, which `size` of a move takes the place of */
+  normalSize?: number
 }
+
+/** Narrower than this (share of the content) it is on its way out, and not drawn any more. */
+export const GONE_WIDTH = 0.03
+const HIDDEN_WIDTH = 0.02
 
 export const defaultWebcamBubbleOptions = (
   screen: ScreenSize,
@@ -128,7 +136,9 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
   const sortedActions = [...actions].sort((a, b) => a.start - b.start)
 
   // per-sample focus in content fractions + zoomed flag
-  const focus: Array<{ fx: number; fy: number; zoomed: boolean }> = []
+  const moves = opts.moves ?? []
+  const focus: Array<{ fx: number; fy: number; zoomed: boolean; move: CameraMove | null }> = []
+  let mi = 0
   let ai = 0
   for (let i = 0; i <= n; i++) {
     const t = Math.min(opts.durationSec, i * dt)
@@ -144,7 +154,16 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
     const py = action ? action.y : cam.cy
     const fx = Math.min(1, Math.max(0, (px - vis.x) / vis.w))
     const fy = Math.min(1, Math.max(0, (py - vis.y) / vis.h))
-    focus.push({ fx, fy, zoomed })
+    while (mi < moves.length && moves[mi]!.end <= t) mi++
+    focus.push({ fx, fy, zoomed, move: mi < moves.length && moves[mi]!.start <= t ? moves[mi]! : null })
+  }
+
+  /** what was chosen for this moment counts more than what is planned */
+  const chosen = (m: CameraMove | null, corner: Corner, zoomed: boolean): Rect => {
+    const width = m?.hidden ? HIDDEN_WIDTH
+      : m?.size !== undefined ? (opts.widthFrac * m.size) / (opts.normalSize ?? 1) : opts.widthFrac * (zoomed ? opts.shrinkDuringZoom : 1)
+    const s = bubbleSize(width, opts)
+    return cornerRect(m?.corner ?? corner, s.w, s.h, margin)
   }
 
   // zoomed intervals get one farthest-corner choice each (from the interval's
@@ -153,7 +172,7 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
   let i = 0
   while (i <= n) {
     if (!focus[i]!.zoomed) {
-      target[i] = cornerRect(opts.homeCorner, home.w, home.h, margin)
+      target[i] = focus[i]!.move ? chosen(focus[i]!.move, opts.homeCorner, false) : cornerRect(opts.homeCorner, home.w, home.h, margin)
       i++
       continue
     }
@@ -178,7 +197,7 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
       }
     }
     const rect = cornerRect(best, shrunk.w, shrunk.h, margin)
-    for (let k = i; k < j; k++) target[k] = rect
+    for (let k = i; k < j; k++) target[k] = focus[k]!.move ? chosen(focus[k]!.move, best, true) : rect
     i = j
   }
 
@@ -226,5 +245,49 @@ export function bubbleAt(path: BubblePath, t: number): Rect {
     y: a.y + (b.y - a.y) * s,
     w: a.w + (b.w - a.w) * s,
     h: a.h + (b.h - a.h) * s
+  }
+}
+
+export interface Closeness {
+  /** 1 = all of the camera's picture */
+  closer: number
+  aim: { x: number; y: number }
+}
+
+const soft = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
+/** a change this near to a cut happens in the cut */
+const AT_CUT_SEC = 0.06
+
+/**
+ * How close the camera's picture is at moment t of the finished video. It gets there within `moveSec`, halfway at the
+ * beginning of the stretch. At a cut (`cuts`: when they are) it is there at once: that hides that the picture jumps.
+ */
+export function closenessAt(moves: CameraMove[], cuts: number[], t: number, moveSec: number): Closeness {
+  const passed = (at: number): number =>
+    (moveSec <= 0 || cuts.some((c) => Math.abs(c - at) < AT_CUT_SEC) ? (t >= at ? 1 : 0) : soft((t - at) / moveSec + 0.5))
+  let extra = 0
+  let [x, y] = [0, 0]
+  for (const m of moves) {
+    if ((m.closer ?? 1) <= 1 || t < m.start - moveSec || t > m.end + moveSec) continue
+    const share = Math.max(0, passed(m.start) - passed(m.end)) * (m.closer! - 1)
+    const aim = m.aim ?? FACE_AT
+    extra += share
+    x += share * aim.x
+    y += share * aim.y
+  }
+  return extra > 0 ? { closer: 1 + extra, aim: { x: x / extra, y: y / extra } } : { closer: 1, aim: FACE_AT }
+}
+
+/** The part of a picture (its pixels) that fills a place of w by h without being stretched. */
+export function partFor(picture: { width: number; height: number }, w: number, h: number, near?: Closeness | null): Rect {
+  const all = { w: Math.min(picture.width, (picture.height * w) / h), h: Math.min(picture.height, (picture.width * h) / w) }
+  const closer = Math.max(1, near?.closer ?? 1)
+  const [pw, ph] = [all.w / closer, all.h / closer]
+  const aim = near?.aim ?? { x: 0.5, y: 0.5 }
+  // where the aim is within what is seen; it stays at that place while the rest goes out of the picture
+  const within = (part: number, whole: number, seen: number): number => Math.min(1, Math.max(0, (part * whole - (whole - seen) / 2) / seen))
+  return {
+    x: (picture.width - all.w) / 2 + (all.w - pw) * within(aim.x, picture.width, all.w),
+    y: (picture.height - all.h) / 2 + (all.h - ph) * within(aim.y, picture.height, all.h), w: pw, h: ph
   }
 }

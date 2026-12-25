@@ -90,6 +90,8 @@ export interface AppSettings {
   styles: SavedStyle[]
   /** what AI programs are to keep to in every video, in the user's words */
   always: string
+  /** what is spoken in recordings, such as 'en'; null = find out from the sound */
+  language: string | null
   /** Claude makes a first cut of every new recording */
   editNew: boolean
   /** the style new recordings begin with; null = Zoomies' own look */
@@ -301,6 +303,7 @@ export interface ZoomiesApi {
   /** new recordings begin with it; null = with Zoomies' own look */
   setUsualStyle(name: string | null): Promise<AppSettings>
   /** transcribe the recording's audio into captions (local engine only) */
+  /** in the language of the settings */
   transcribeCaptions(dir: string): Promise<ProjectFile>
   onCaptionProgress(cb: (p: CaptionProgress) => void): void
 

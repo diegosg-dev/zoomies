@@ -1,5 +1,5 @@
 import type { CutRange } from '../audio/silence'
-import type { TimeRange } from '../recording/types'
+import type { ProjectFile, TimeRange } from '../recording/types'
 
 /** Shorter gaps than this are inside a sentence, not before one. */
 const BREATH_SEC = 0.45
@@ -30,3 +30,10 @@ export function mistakeCuts(moments: number[], pauses: CutRange[], beginSec = 0)
     return end > start ? { start, end } : null
   })
 }
+
+/**
+ * Whether what was said right before a press of the key is out of the video. Only cuts by hand count, which the key makes
+ * too: a pause before the press says nothing about the attempt.
+ */
+export const mistakeIsCut = (at: number, { cuts = [], trim }: Pick<ProjectFile, 'cuts' | 'trim'>): boolean =>
+  cuts.some((c) => c.start < at - 0.3 && c.end >= at - 0.05) || (trim !== undefined && (at <= trim.start || at - 0.3 >= trim.end))

@@ -1,12 +1,13 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import type { CutRange } from '../shared/audio/silence'
+import { measureLoudness } from '../shared/audio/decode'
+import { pausesIn, soundsBetween, type CutRange } from '../shared/audio/silence'
 import { CUT_GRID_FPS, effectiveTimeline } from '../shared/edit/cuts'
 import { chapterLines, finishedChapters } from '../shared/edit/chapters'
 import type { ExportOptions, ExportResult, RecordingMedia } from '../shared/ipc'
 import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
-import type { VideoAspect } from '../shared/recording/types'
+import type { TimeRange, VideoAspect } from '../shared/recording/types'
 import { finishExport, makeSound, planCuts } from '../shared/render/finish'
 import { videoSizes } from '../shared/render/scenePlan'
 import type { EngineClient, RenderProgress } from './engineClient'
@@ -50,6 +51,23 @@ export function cutsOf(ffmpeg: string, dir: string, meta: RecordingMeta): Promis
     found.catch(() => silences.delete(key)) // try again next time
   }
   return found
+}
+
+/** enough for speech, and quick to go through */
+const LISTEN_RATE = 16_000
+let heard: { key: string; sounds: Promise<TimeRange[]> } | null = null
+
+/** When anything can be heard on the microphone; null without one. Only the last recording is remembered. */
+export function soundsOf(ffmpeg: string, dir: string, { manifest }: RecordingMeta): Promise<TimeRange[] | null> {
+  const { micAudio } = manifest.files
+  if (!micAudio) return Promise.resolve(null)
+  const key = `${dir}|${manifest.createdAt}`
+  if (heard?.key !== key) {
+    const sounds = measureLoudness(ffmpeg, join(dir, micAudio), LISTEN_RATE).then((meter) => soundsBetween(pausesIn(meter, manifest.durationSec), manifest.durationSec))
+    heard = { key, sounds }
+    sounds.catch(() => (heard = null))
+  }
+  return heard.sounds
 }
 
 const SHAPE_NAMES: Record<VideoAspect, string> = { '16:9': '', '9:16': ' vertical', '1:1': ' square', '4:5': ' portrait' }

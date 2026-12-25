@@ -110,6 +110,12 @@ export function detectSilences(
 export const pausesIn = (meter: LoudnessMeter, durationSec: number): CutRange[] =>
   silencesIn(meter, durationSec, { ...defaultSilenceOptions(), minSilenceSec: 0.2, mergeGapSec: 0.05, padStartSec: 0, padEndSec: 0, edgeGuardSec: 0, maxCutFraction: 1 })
 
+/** The other way round: when something can be heard. */
+export function soundsBetween(pauses: CutRange[], durationSec: number): CutRange[] {
+  const edges = [0, ...pauses.flatMap((p) => [p.start, p.end]), durationSec]
+  return Array.from({ length: edges.length / 2 }, (_, i) => ({ start: edges[2 * i]!, end: edges[2 * i + 1]! })).filter((s) => s.end - s.start > 0.01)
+}
+
 function silencesIn(meter: LoudnessMeter, durationSec: number, opts: SilenceOptions): CutRange[] {
   const frameDbs = meter.levels
   if (frameDbs.length === 0) return []

@@ -2,6 +2,7 @@ import type { CaptionOverlay } from '../captions/captions'
 import type { Rect } from '../recording/types'
 import { GLASS_SIZE, type GlassState } from '../planner/magnifier'
 import type { CursorState } from './cursor'
+import { partFor, type Closeness } from '../planner/webcamBubble'
 import type { Layout } from './layout'
 import { inside } from './overlays'
 import { sweep, type ComposeClick, type ComposeInput, type Optics, type Shot, type Texture } from './optics'
@@ -177,7 +178,7 @@ export interface SceneFrame {
   cursor: CursorState | null
   caption: CaptionOverlay | null
   /** rect in fractions of the content area */
-  webcam: { picture: Picture; rect: Rect } | null
+  webcam: { picture: Picture; rect: Rect; /** absent = all of its picture */ near?: Closeness } | null
   /** pictures on top, the lowest first */
   overlays?: SceneOverlay[]
   /** the user's own background picture; `key` names it */
@@ -289,10 +290,9 @@ function drawBlurredFrame(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
 }
 
 /** Fill an area with a picture without stretching it: whatever is too long is left out. */
-function drawCover(ctx: Ctx2D, p: Picture, x: number, y: number, w: number, h: number): void {
-  const sw = Math.min(p.width, (p.height * w) / h)
-  const sh = Math.min(p.height, (p.width * h) / w)
-  p.draw(ctx, (p.width - sw) / 2, (p.height - sh) / 2, sw, sh, x, y, w, h)
+function drawCover(ctx: Ctx2D, p: Picture, x: number, y: number, w: number, h: number, near?: Closeness): void {
+  const s = partFor(p, w, h, near)
+  p.draw(ctx, s.x, s.y, s.w, s.h, x, y, w, h)
 }
 
 function fillBackground(ctx: Ctx2D, W: number, H: number, f: SceneFrame): void {
@@ -564,7 +564,7 @@ function drawShadow(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, x: number, y: numb
 
 function drawWebcam(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
   if (!f.webcam) return
-  const { picture, rect } = f.webcam
+  const { picture, rect, near } = f.webcam
   if (rect.w <= 0 || rect.h <= 0 || picture.width === 0 || picture.height === 0) return
   const { style, uiScale: k, layout } = f
   const { x, y, w, h } = layout?.webcam ?? { x: c.x + rect.x * c.w, y: c.y + rect.y * c.h, w: rect.w * c.w, h: rect.h * c.h }
@@ -581,7 +581,7 @@ function drawWebcam(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
       ctx.translate(2 * x + w, 0)
       ctx.scale(-1, 1)
     }
-    drawCover(ctx, picture, x, y, w, h)
+    drawCover(ctx, picture, x, y, w, h, near)
     ctx.restore()
     return
   }
@@ -590,7 +590,8 @@ function drawWebcam(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
   ctx.save()
   ctx.imageSmoothingEnabled = true
   // 'medium' first makes a row of smaller copies, which only pays when shrinking a lot
-  ctx.imageSmoothingQuality = h / Math.min(picture.height, (picture.width * h) / w) < 0.5 ? 'medium' : 'low'
+  const seen = partFor(picture, w, h, near)
+  ctx.imageSmoothingQuality = h / seen.h < 0.5 ? 'medium' : 'low'
   if (style.webcamMirror) {
     ctx.translate(2 * x + w, 0)
     ctx.scale(-1, 1)
@@ -599,16 +600,16 @@ function drawWebcam(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
   const fill = image ? ctx.createPattern(image, 'no-repeat') : null
   if (fill) {
     // same result as below without a clip, which costs more than all the rest
-    const scale = Math.max(w / picture.width, h / picture.height)
-    ctx.translate(x + (w - picture.width * scale) / 2, y + (h - picture.height * scale) / 2)
+    const scale = w / seen.w
+    ctx.translate(x - seen.x * scale, y - seen.y * scale)
     ctx.scale(scale, scale)
     ctx.fillStyle = fill
-    roundRect(ctx, (picture.width - w / scale) / 2, (picture.height - h / scale) / 2, w / scale, h / scale, radius / scale)
+    roundRect(ctx, seen.x, seen.y, seen.w, seen.h, radius / scale)
     ctx.fill()
   } else {
     roundRect(ctx, x, y, w, h, radius)
     ctx.clip()
-    drawCover(ctx, picture, x, y, w, h)
+    drawCover(ctx, picture, x, y, w, h, near)
   }
   ctx.restore()
   const b = style.webcamBorderPx * k
@@ -883,9 +884,8 @@ export function composeScene(kit: SceneKit, f: SceneFrame): HTMLCanvasElement | 
     const small = layout?.small ?? 1
     const own = style.webcamCircle ? Math.min(camRect.w, camRect.h) / 2 : style.webcamCornerRadiusPx * k
     const camRadius = covered ? radius : own * small + style.cornerRadiusPx * k * (1 - small)
-    const sw = Math.min(wp.width, (wp.height * camRect.w) / camRect.h)
-    const sh = Math.min(wp.height, (wp.width * camRect.h) / camRect.w)
-    const shrinkRatio = camRect.h / Math.min(wp.height, (wp.width * camRect.h) / camRect.w)
+    const seen = partFor(wp, camRect.w, camRect.h, f.webcam.near)
+    const shrinkRatio = camRect.h / seen.h
     const camShadow = covered
       ? null
       : small > 0
@@ -897,7 +897,7 @@ export function composeScene(kit: SceneKit, f: SceneFrame): HTMLCanvasElement | 
       rect: camRect,
       radius: camRadius,
       mirror: style.webcamMirror,
-      uv: { x: (wp.width - sw) / (2 * wp.width), y: (wp.height - sh) / (2 * wp.height), w: sw / wp.width, h: sh / wp.height },
+      uv: { x: seen.x / wp.width, y: seen.y / wp.height, w: seen.w / wp.width, h: seen.h / wp.height },
       lod: shrinkRatio < 0.5 ? -Math.log2(shrinkRatio) : 0,
       borderPx,
       borderColor: [style.webcamBorderColor.r, style.webcamBorderColor.g, style.webcamBorderColor.b],

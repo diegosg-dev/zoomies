@@ -7,7 +7,7 @@ import type { ToolName } from './tools'
  */
 
 /** Everything it needs for the recording that is open, and nothing that leads to another one. */
-export const ASSISTANT_TOOLS: readonly ToolName[] = ['get_recording', 'look', 'edit', 'undo', 'make_captions', 'export', 'check_job', 'cancel_job']
+export const ASSISTANT_TOOLS: readonly ToolName[] = ['get_recording', 'look', 'check_video', 'edit', 'undo', 'make_captions', 'export', 'check_job', 'cancel_job']
 
 export const MOST_WISH = 4000
 /** what comes back instead of an answer when the user stopped it */
@@ -33,13 +33,22 @@ ${wish}`
 /** Wishes that are one press away. */
 export const READY_WISHES: ReadonlyArray<{ name: string; hint: string; wish: string }> = [
   {
-    name: 'Make a first cut', hint: 'Slips and dead ends out, zooms where they help, chapters and a title',
+    name: 'Make a first cut', hint: 'Best takes, mistakes out, zooms, camera, chapters and a title',
     wish: `Make a good first cut of this recording, one I could upload.
 - If there are no captions yet, make them first, so that you know what is said. Leave them switched off in the video if I had none.
-- Cut out false starts, attempts that I said again, and talk that is about the recording and not for the viewers. Check what the mistake key cut. When you are not sure whether something was meant, leave it in.
-- Zoom where a viewer on a phone could not read what I talk about, and take away zooms that show nothing. Few, long and calm.
+- Use check_video first. I film loosely: I say things several times, make mistakes and talk about the recording. Keep one good take of everything, usually the last, and cut out false starts, coughs and talk that is not for the viewers. Check what the mistake key cut. When you are not sure whether something was meant, leave it in.
+- Zoom where a viewer on a phone could not read what I talk about, and take away zooms that show nothing. Few, long and calm. Keep the zooms and views I chose while filming.
+- If there is a camera: my face where I tell something, the screen where I show something, and the small camera never over what I talk about. Get a little closer where I make my main point.
 - If the video is longer than three minutes, give it chapters. If it has no title, give it one.
-- Look across your cuts at the end and repair what looks broken. Do not export.`
+- At the end read the text of the finished video in check_video: it has to make sense from beginning to end. Repair what it finds and what looks broken across your cuts. Do not export.`
+  },
+  {
+    name: 'Fix my mistakes', hint: 'Bad takes, slips and coughs out; nothing else changes',
+    wish: `Take my mistakes out and change nothing else. If there are no captions yet, make them first and leave them switched off in the video if I had none. Use check_video: where I said something several times, keep the best take, usually the last. Cut out false starts, coughs and talk about the recording. Leave in what may have been meant. Then use check_video again, and read whether everything still makes sense.`
+  },
+  {
+    name: 'Direct the camera', hint: 'Face, screen, corner and closeness, where they fit',
+    wish: 'Direct my camera to fit what I say and do: my face where I tell something, both or the screen where I show something. Put the small camera where it hides nothing, and get a little closer where I make a point. Keep the views I chose while filming. Few and calm changes, at the beginning of sentences. Do not cut anything. Check the result with check_video.'
   },
   { name: 'Calm it down', hint: 'Fewer and longer zooms', wish: 'There is too much movement. Make fewer, longer and calmer zooms, but keep those that viewers need to read something.' },
   {
@@ -49,7 +58,7 @@ export const READY_WISHES: ReadonlyArray<{ name: string; hint: string; wish: str
 ]
 
 const DOING: Partial<Record<string, string>> = {
-  get_recording: 'Reading what you said and did', look: 'Looking at the video', edit: 'Changing the video', undo: 'Taking something back',
+  get_recording: 'Reading what you said and did', look: 'Looking at the video', check_video: 'Checking the whole video', edit: 'Changing the video', undo: 'Taking something back',
   make_captions: 'Listening to what you said', export: 'Making the video', cancel_job: 'Stopping a job'
 }
 

@@ -1,12 +1,15 @@
 import { useComputed } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { retext } from '../shared/ai/apply'
+import { LANGUAGES } from '../shared/captions/languages'
+import { changeCamera, resetCamera } from '../shared/edit/cameraMoves'
 import { clock } from '../shared/edit/timeAxis'
 import { GLASS_SIZE } from '../shared/planner/magnifier'
 import type { ZoomBlock } from '../shared/planner/projectEdits'
 import {
-  ASPECTS, CORNERS, VIEWS, DEFAULT_BACKGROUND_COLOR, NORMAL_STAY_SEC, type BackgroundStyle, type CaptionSegment, type Corner, type MotionSettings,
-  type ProjectFile, type VideoAspect
+  ASPECTS, CORNERS, VIEWS, DEFAULT_BACKGROUND_COLOR, MOST_CLOSER, NORMAL_STAY_SEC, type BackgroundStyle, type CameraMove, type CaptionSegment, type Corner, type MotionSettings,
+  type ProjectFile, type TimeRange, type VideoAspect
 } from '../shared/recording/types'
 import { gradientOf, hexToRgb } from '../shared/render/style'
 import { viewAspectOf } from '../shared/render/scenePlan'
@@ -319,6 +322,28 @@ function Pointer({ session }: P) {
 
 const CORNER_NAMES: Record<Corner, string> = { tl: 'Top left', tr: 'Top right', bl: 'Bottom left', br: 'Bottom right' }
 
+/** The camera only in the part chosen in the timeline. */
+function CameraThere({ session, part }: P & { part: TimeRange }) {
+  const { cameraMoves = [], webcamBubble } = session.project.value
+  const middle = (part.start + part.end) / 2
+  const now = cameraMoves.find((m) => m.start <= middle && m.end > middle)
+  const changed = cameraMoves.some((m) => m.start < part.end && m.end > part.start)
+  const set = (change: Omit<CameraMove, 'start' | 'end'>, key: string | null = null): void => session.edit((p) => changeCamera(p, part, change), key)
+  const corner = now?.corner ?? webcamBubble?.corner ?? 'br'
+  return (
+    <>
+      <div class="corners" role="radiogroup" aria-label="Corner in this part">
+        {CORNERS.map((c) => (
+          <button type="button" key={c} class={c} role="radio" aria-checked={corner === c} aria-label={CORNER_NAMES[c]} title={`${CORNER_NAMES[c]}, only in this part`} onClick={() => set({ corner: c })}><i /></button>
+        ))}
+      </div>
+      <Slider label="Closer to your face" value={now?.closer ?? 1} min={1} max={MOST_CLOSER} step={0.05} normal={1} onChange={(closer) => set({ closer }, `closer-${part.start}`)} />
+      <Switch on={now?.hidden !== true} label="Small camera in this part" onChange={(on) => set({ hidden: !on })} />
+      {changed && <button type="button" class="button" onClick={() => session.edit((p) => resetCamera(p, part))}><Icon name="restore" />Camera as in the rest of the video</button>}
+    </>
+  )
+}
+
 /** For the part chosen in the timeline, or for the whole video. */
 function Views({ session }: P) {
   const chosen = session.selectedView.value
@@ -337,6 +362,7 @@ function Views({ session }: P) {
             options={VIEWS.map((v) => ({ value: v, label: VIEW_NAMES[v] }))}
           />
           {chosen.own && <button type="button" class="button" onClick={() => session.changeView(chosen, null)}><Icon name="restore" />{autoViews ? 'Let Zoomies decide' : 'Back to the screen'}</button>}
+          <CameraThere session={session} part={chosen} />
         </>
       ) : <p class="fine">Choose a part in the timeline to change it, or press 1 (face), 2 (both) or 3 (screen) to change it from the playhead on.</p>}
       {views.length > 0 && !chosen && <button type="button" class="button" onClick={() => session.edit(({ views: _, ...p }) => p)}><Icon name="restore" />Undo all my changes of view</button>}
@@ -422,8 +448,7 @@ function CaptionRow({ session, segment, active }: P & { segment: CaptionSegment;
     if (text === undefined || text === segment.text) return
     session.edit((p) => {
       const c = p.captions!
-      // the times of the single words belong to the old text
-      return { ...p, captions: { ...c, segments: c.segments.flatMap((s) => (s.id !== segment.id ? [s] : text ? [{ ...s, text, words: null }] : [])) } }
+      return { ...p, captions: { ...c, segments: c.segments.flatMap((s) => (s.id !== segment.id ? [s] : text ? [retext(s, text)] : [])) } }
     })
   }
   return (
@@ -440,6 +465,17 @@ function CaptionRow({ session, segment, active }: P & { segment: CaptionSegment;
     </div>
   )
 }
+
+/** Accented speech is easily taken for the speaker's own language, so it can be said. For the next captions that are made. */
+const Language = () => (
+  <label class="field-label">
+    <span>You speak</span>
+    <select value={settings.value?.language ?? ''} onChange={(e) => remember({ language: e.currentTarget.value || null })}>
+      <option value="">Find out by itself</option>
+      {LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+    </select>
+  </label>
+)
 
 function Captions({ session }: P) {
   const { captions } = session.project.value
@@ -475,6 +511,7 @@ function Captions({ session }: P) {
     return (
       <Group>
         <p>Turn what you say into captions. This happens on your computer; nothing is uploaded.</p>
+        <Language />
         <button type="button" class="button primary wide" onClick={() => void session.makeCaptions()}><Icon name="captions" />Make captions</button>
         {bytes > 0 && <p class="fine">The first time, this downloads a speech model of {Math.round(bytes / 1e6)} MB.</p>}
       </Group>
@@ -498,6 +535,7 @@ function Captions({ session }: P) {
         <div class="caption-list">
           {captions.segments.map((s) => <CaptionRow key={s.id} session={session} segment={s} active={s.id === active} />)}
         </div>
+        <Language />
         <button type="button" class="button wide" title="Replaces the text above" onClick={() => void session.makeCaptions()}><Icon name="refresh" />Listen again</button>
       </Group>
     </>

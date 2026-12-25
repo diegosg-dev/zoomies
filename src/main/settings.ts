@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute } from 'node:path'
 import { sanitizeMotion } from '../shared/recording/project'
+import { LANGUAGES } from '../shared/captions/languages'
 import { sanitizeStyles } from '../shared/recording/styles'
 import { normalizeUpdateSource } from '../shared/update'
 import { COUNTDOWNS, MOST_ALWAYS, type AppSettings } from '../shared/ipc'
@@ -22,6 +23,7 @@ export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
         : base.updateSource
   return {
     always: typeof r.always === 'string' ? r.always.slice(0, MOST_ALWAYS) : base.always,
+    language: r.language === null ? null : (LANGUAGES.find((l) => l.id === r.language)?.id ?? base.language),
     editNew: flag('editNew'),
     countdown: COUNTDOWNS.find((c) => c === r.countdown) ?? base.countdown,
     exportsFolder: typeof r.exportsFolder === 'string' && isAbsolute(r.exportsFolder) ? r.exportsFolder : base.exportsFolder,

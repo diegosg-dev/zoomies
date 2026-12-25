@@ -68,6 +68,7 @@ beforeEach(() => {
     },
     show: async () => undefined,
     silences: async () => [{ start: 5, end: 8 }],
+    sounds: async () => null,
     change: async (_dir, act, note) => {
       project = sanitizeProject(act(project))
       notes.push(note)

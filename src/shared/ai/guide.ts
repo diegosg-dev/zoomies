@@ -12,6 +12,7 @@ export const EXAMPLES = {
   zoomOff: { zooms: [{ id: 'auto-2', startSec: 55.1, endSec: 60.3, center: { x: 300, y: 200 }, scale: 2, disabled: true }] },
   zoomMoved: { zooms: [{ id: 'auto-3', startSec: 70, endSec: 78, center: { x: 1200, y: 640 }, scale: 1.6, moved: true }] },
   views: { views: [{ start: 0, end: 9.5, view: 'face' }, { start: 20, end: 34, view: 'side' }] },
+  camera: { cameraMoves: [{ start: 12, end: 20, corner: 'bl' }, { start: 41, end: 46, closer: 1.3 }] },
   chapters: { chapters: [{ at: 0, title: 'What we build' }, { at: 95, title: 'Setting it up' }] },
   overlays: {
     overlays: [
@@ -98,6 +99,7 @@ ${json(EXAMPLES.keep)}
 
 \`mistakes\` in \`${AI_FILES.overview}\`: when the user pressed the mistake key while recording, because what they had just said went
 wrong; they said it again after it. It was cut back to the last pause, which is in \`cuts\` and can be too much or too little.
+If no cut ends there, it was not clear where the attempt began, and it is still in the video.
 
 Beginning and end of the video:
 
@@ -138,6 +140,11 @@ Only with a camera. \`face\` = only the camera, \`side\` = both next to each oth
 ${json(EXAMPLES.views)}
 
 Where nothing is chosen, \`"autoViews": true\` lets Zoomies decide; otherwise it is the screen.
+
+\`cameraMoves\` change the camera for a while: \`corner\` (tl, tr, bl, br) and \`size\` of the small camera, \`"hidden": true\`
+takes it away, \`closer\` (1 to 3) gets closer to the face in every view. They may not overlap:
+
+${json(EXAMPLES.camera)}
 
 ## Chapters
 

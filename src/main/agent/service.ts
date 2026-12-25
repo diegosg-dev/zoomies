@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
 import { applyEdit, type AdoptedOverlay, type EditRequest, type Fetched } from '../../shared/ai/apply'
+import { reviewOf, type Sounds } from '../../shared/ai/review'
+import { mistakeIsCut } from '../../shared/recorder/mistakes'
 import { overviewOf, type Overview } from '../../shared/ai/overview'
 import { problemsOf } from '../../shared/ai/schema'
 import { settingsOf } from '../../shared/ai/settings'
@@ -31,6 +33,8 @@ export interface AgentHost {
   read(name: string): Promise<{ dir: string; meta: RecordingMeta }>
   show(dir: string, at?: number): Promise<void>
   silences(dir: string, meta: RecordingMeta): Promise<CutRange[]>
+  /** when anything can be heard on the microphone; null = there is none */
+  sounds(dir: string, meta: RecordingMeta): Promise<Sounds>
   /** read, change and write the edits without anyone coming in between; returns what was saved */
   change(dir: string, act: (now: ProjectFile) => ProjectFile, note: string): Promise<ProjectFile>
   media(dir: string, meta: RecordingMeta): RecordingMedia
@@ -49,7 +53,8 @@ export interface AgentHost {
   styles(): string[]
   style(dir: string, name: string): Promise<StyleParts>
   captionsDownloadBytes(): number
-  captions(dir: string, meta: RecordingMeta, onProgress: (p: CaptionProgress) => void, signal: AbortSignal): Promise<ProjectFile>
+  /** `language`: null = what the user chose */
+  captions(dir: string, meta: RecordingMeta, onProgress: (p: CaptionProgress) => void, signal: AbortSignal, language: string | null): Promise<ProjectFile>
   cancelExport(): Promise<void>
   /** what `saveUndoSteps` kept, or whatever else is in that file */
   undoSteps(dir: string): Promise<unknown>
@@ -91,6 +96,7 @@ const MOST_UNDO_TEXT = 4e6
 const SHEET_PX = 392
 /** letters in one answer; Claude Code refuses more than about 25,000 tokens */
 const MOST_TEXT = 50_000
+const MOST_READ = 40_000
 
 const markOf = (p: ProjectFile): string => createHash('sha1').update(JSON.stringify(sanitizeProject(p))).digest('hex')
 const undoStep = (before: ProjectFile, after: ProjectFile): UndoStep => {
@@ -132,9 +138,10 @@ export class AgentService {
       open_recording: () => this.show(name!, rest.at as number | undefined),
       get_recording: () => this.get(name, rest),
       look: () => this.look(name, rest),
+      check_video: () => this.review(name, rest),
       edit: () => this.edit(name, rest as EditRequest, who),
       undo: () => this.undo(name, who),
-      make_captions: () => this.captions(name, rest.download === true, who),
+      make_captions: () => this.captions(name, rest.download === true, (rest.language as string | undefined) ?? null, who),
       export: () => this.export(name, rest, who),
       check_job: () => this.check(),
       cancel_job: () => this.cancel(),
@@ -210,18 +217,32 @@ export class AgentService {
       cuts: within(o.cuts),
       zooms: o.zooms.filter((z) => z.endSec >= from && z.startSec <= to).map(({ startSec, endSec, center, disabled, added: _, by: __, ...z }) => ({
         id: z.id, start: startSec, end: endSec, ...center, scale: z.scale, ...(disabled ? { on: false } : {}),
-        ...(z.still ? { still: true } : {}), ...(z.glass ? { glass: true } : {}), ...(z.instant ? { instant: true } : {})
+        ...(z.id.startsWith('live-') ? { chosen_live: true } : {}), ...(z.still ? { still: true } : {}), ...(z.glass ? { glass: true } : {}), ...(z.instant ? { instant: true } : {})
       })),
-      views: o.views ? within(o.views) : undefined,
+      views: o.views ? within(o.views).map(({ by, ...v }) => ({ ...v, ...(by === 'Zoomies' ? {} : { chosen: true }) })) : undefined,
+      camera_moves: o.cameraMoves.length > 0 ? within(o.cameraMoves).map(({ hidden, aim, ...m }) => ({ ...m, ...(hidden ? { show: false } : {}), ...aim })) : undefined,
       overlays: o.overlays.length > 0 ? within(o.overlays).map(({ width: _w, height: _h, place, ...one }) => ({ ...one, ...(place ? { x: place.x, y: place.y, width: place.w } : { fill: true }) })) : undefined,
       styles: this.host.styles().length > 0 ? this.host.styles() : undefined,
       chapters: o.chapters.length > 0 ? o.chapters.filter((c) => c.at >= from && c.at <= to) : undefined,
-      mistake_key: o.mistakes.length > 0 ? o.mistakes.filter((t) => t >= from && t <= to) : undefined,
+      mistake_key: o.mistakes.length > 0 ? o.mistakes.filter((t) => t >= from && t <= to).map((t) => ({ at: t, cut: mistakeIsCut(t, meta.project) })) : undefined,
       clicks: o.clicks.filter(([t]) => t >= from && t <= to).map(([t, x, y]) => ({ t, x, y })),
       // the one in use when this part begins counts too
       windows: o.windows.length > 0 ? o.windows.filter((w, i) => w.at <= to && (o.windows[i + 1]?.at ?? Infinity) > from) : undefined,
       typing: within(o.typing), scrolling: within(o.scrolling)
     })
+  }
+
+  private async review(name: string | undefined, part: { from?: number; to?: number }): Promise<AgentContent[]> {
+    const { dir, meta } = await this.at(name)
+    const [silences, sounds] = await Promise.all([this.host.silences(dir, meta), this.host.sounds(dir, meta).catch(() => null)])
+    const { findings, more, reads } = reviewOf(meta, silences, sounds, part)
+    const sound = meta.manifest.files.micAudio ?? meta.manifest.files.systemAudio
+    return [text([
+      sound && !meta.project.captions ? 'Nobody has listened to this recording yet, so nothing is known about what is said. Use make_captions, then this again.' : '',
+      findings.length === 0 ? 'Nothing stands out.' : `Worth a look, in seconds of the recording:\n${findings.map((f) => `- ${f.at} s, ${f.kind}: ${f.what}`).join('\n')}`,
+      more > 0 ? `and ${more} more of the same kinds: use from and to to see all of a part.` : '',
+      reads && `The finished video says (a new line = words were cut out before it):\n${reads.length > MOST_READ ? `${reads.slice(0, MOST_READ)} … (use from for the rest)` : reads}`
+    ].filter(Boolean).join('\n\n'))]
   }
 
   private async look(name: string | undefined, { at, across, raw = false }: { at?: number[]; across?: number[]; raw?: boolean }): Promise<AgentContent[]> {
@@ -341,7 +362,7 @@ export class AgentService {
     if (why) throw new Error(why)
   }
 
-  private async captions(name: string | undefined, download: boolean, who: string): Promise<AgentContent[]> {
+  private async captions(name: string | undefined, download: boolean, language: string | null, who: string): Promise<AgentContent[]> {
     this.free()
     const { dir, meta } = await this.at(name)
     if (!meta.manifest.files.micAudio && !meta.manifest.files.systemAudio) throw new Error('This recording has no sound.')
@@ -349,7 +370,7 @@ export class AgentService {
     if (bytes > 0 && !download) throw new Error(`Captions need a speech model first, a one-time download of ${Math.round(bytes / 1e6)} MB. Ask the user, then call this again with download: true.`)
     const giveUp = new AbortController()
     return this.start('captions', dir, async () => giveUp.abort(), async (say) => {
-      const made = await this.host.captions(dir, meta, (p) => say(`${p.step === 'download' ? 'downloading the speech model' : 'listening'}, ${Math.floor(p.fraction * 100)}%`), giveUp.signal)
+      const made = await this.host.captions(dir, meta, (p) => say(`${p.step === 'download' ? 'downloading the speech model' : 'listening'}, ${Math.floor(p.fraction * 100)}%`), giveUp.signal, language)
       giveUp.signal.throwIfAborted()
       let before = meta.project
       const after = await this.host.change(dir, (now) => {
@@ -425,7 +446,7 @@ function describe(a: EditRequest): string {
   return [
     ...n(a.cut, 'cut'), ...n(a.restore, 'brought back'), ...(a.trim ? ['new beginning and end'] : []),
     ...n(zooms.length > 0 ? zooms : undefined, zooms.length === 1 ? 'zoom' : 'zooms'),
-    ...(a.views ? ['face and screen'] : []), ...(a.captions ? ['captions'] : []), ...n(tops.length > 0 ? tops : undefined, tops.length === 1 ? 'picture on top' : 'pictures on top'), ...(a.style ? ['style'] : []), ...(a.chapters ? ['chapters'] : []), ...(a.look ? ['look'] : []), ...(a.behavior ? ['movement and sound'] : [])
+    ...(a.views ? ['face and screen'] : []), ...(a.camera_moves ? ['camera'] : []), ...(a.captions ? ['captions'] : []), ...n(tops.length > 0 ? tops : undefined, tops.length === 1 ? 'picture on top' : 'pictures on top'), ...(a.style ? ['style'] : []), ...(a.chapters ? ['chapters'] : []), ...(a.look ? ['look'] : []), ...(a.behavior ? ['movement and sound'] : [])
   ].join(', ')
 }
 

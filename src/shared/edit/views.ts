@@ -5,8 +5,8 @@ export const MIN_VIEW_SEC = 1
 
 const EPS = 1e-3
 
-/** What is left of the chosen views when a stretch is taken out of them. */
-export function clearViews(views: ViewRange[], r: TimeRange): ViewRange[] {
+/** What is left of chosen stretches when one is taken out of them. */
+export function clearRange<T extends TimeRange>(views: T[], r: TimeRange): T[] {
   return views.flatMap((v) => {
     if (v.end <= r.start || v.start >= r.end) return [v]
     return [
@@ -19,7 +19,7 @@ export function clearViews(views: ViewRange[], r: TimeRange): ViewRange[] {
 /** Choose a view for a stretch. It replaces what was chosen there and joins equal neighbours. */
 export function addView(views: ViewRange[], added: ViewRange): ViewRange[] {
   const out: ViewRange[] = []
-  for (const v of [...clearViews(views, added), added].sort((a, b) => a.start - b.start)) {
+  for (const v of [...clearRange(views, added), added].sort((a, b) => a.start - b.start)) {
     const last = out.at(-1)
     if (last && last.view === v.view && v.start - last.end <= EPS) last.end = v.end
     else out.push({ ...v })
@@ -31,7 +31,7 @@ export function addView(views: ViewRange[], added: ViewRange): ViewRange[] {
 export function setView(project: ProjectFile, range: TimeRange, view: SceneView | null): ProjectFile {
   const { start, end } = range
   const views = project.views ?? []
-  return { ...project, views: view ? addView(views, { start, end, view }) : clearViews(views, { start, end }) }
+  return { ...project, views: view ? addView(views, { start, end, view }) : clearRange(views, { start, end }) }
 }
 
 /** One step along face, both, screen; the same view at the end. Without a choice so far it goes straight to the end. */

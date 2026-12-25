@@ -1178,3 +1178,21 @@ Made on the server (Linux, no screen, no Windows).
 export at -16.6 LUFS.
 **Not checked:** anything on Windows, and nobody has *listened*: all of this is measured. Diego's own voice and microphone. Speech with music, singing. An hour in the app.
 `check:agent`, `check:ask`, `check:load`, `check:speed`, `check:stream` and `check:install` were not run. No installer was built.
+
+## The agent finishes the edit — 2026-12-25 (Diego: "lean in more to the agentic side for the editing and coherency") — version 0.18.0
+
+Made on the server (Linux, no screen, no Windows).
+
+- **Two lines are one again:** the speed work and the updater from GitHub (made on 0.15.0) and 0.16-0.17. Six files were in conflict. On the way: the updater now refuses `..\` on every system.
+- **`check_video`** (`ai/review.ts`, `ai/badCuts.ts`, `captions/takes.ts`), a new tool: goes through the whole finished video and lists sentences said twice however far apart, mistake keys
+  that cut nothing, sounds that are no words, cut words, jumps, long pauses, clicks out of the picture or under the small camera; and gives the text as a viewer hears it.
+- **The camera for a while** (`cameraMoves` in project.json, `camera_moves` for programs): corner, size, away, closer to the face, for a stretch. At a cut a closer picture is there at once.
+  In the editor: Camera, with a part chosen in the timeline.
+- **Wishes:** "Fix my mistakes" and "Direct the camera" are new, "Make a first cut" also chooses takes, directs the camera and checks itself. A new recording opens with Ask, if Claude Code is there.
+- **Three faults repaired:** the mistake key said "Left out" also when nothing was cut (now "Marked", and the timeline shows red when it is still in); the spoken language can be chosen;
+  correcting a word by hand keeps the highlight when the number of words stays the same.
+
+**Checked:** 666/666 tests, typecheck, build. `check:ask` with the real app and Claude Code, answers from a stand-in. The WebGL and the ordinary drawing of the new camera places compared
+in software: on average at most 0.24 of 255 apart. Two new wishes in `score:ai` (17 now), both solved, but by the Claude that wrote them.
+**Not checked:** anything on Windows; how well Claude edits a real, loosely filmed recording (no real request was made, it would have used Diego's limits); the thresholds for coughs and takes said
+twice on real speech; the speed work together with 0.16-0.17 on the laptop. `check:agent`, `check:load`, `check:speed`, `check:stream`, `check:install` and `check:speech` were not run. No installer was built.
