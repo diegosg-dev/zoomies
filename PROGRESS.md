@@ -1081,3 +1081,13 @@ top on a real graphics card; how well an AI program other than the author of the
 `check:agent`, `check:load`, `check:speed`, `check:stream` and `check:install` need Windows and were not run. No installer was built.
 **Still open:** the list of topics with a key while recording (3b.4), live zooms on whole windows (3.3), whether an AI program may record (3c.1c, Diego).
 The website (branch `website`) still says that repeated sentences are not cut; that is out of date once this is released.
+
+## The website is clearer — 2026-12-25 (Diego: "after betatesting it was unclear some parts … make it more coherent")
+
+- Branch `website`, two commits ahead of `origin/website`, **not pushed and not deployed**. Same style.
+- **Which parts the testers meant was not said**, so the whole page was read like a first visitor. Found and changed: the order (by itself, change it, steer it),
+  "camera" used for both zoom and webcam, demos without labels, OBS and Claude Code never explained, doing it yourself and asking an AI mixed up.
+- Matches 0.14.0: the slip in the example is cut by the app's own `repeats.ts`; pictures on top and chapters are listed. Framing whole windows is not promised
+  until it has run on Windows.
+- Checked: 19/19 tests, types, build; every demo used in Chromium, no errors; no sideways scrolling at 340, 390, 820 and 1024 pixels.
+  Not checked: Firefox, Safari, a real phone, and whether the testers find it clear now.
