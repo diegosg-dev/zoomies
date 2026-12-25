@@ -62,7 +62,7 @@ Zoomies, it takes over a change within a second, and the user sees it and can un
 | \`${AI_FILES.overview}\` | Start here: what is said, and every cut, zoom and view of the video as it is now, with those Zoomies made by itself |
 | \`project.json\` | All edits. Only what differs from what Zoomies does by itself |
 | \`${AI_FILES.before}\` | \`project.json\` from before you came, to go back to |
-| \`recording.json\`, \`events.json\` | Length, size and the mouse. Which keys were typed is never recorded |
+| \`recording.json\`, \`events.json\` | Length, size and the mouse. Which keys were typed, and the titles of windows, are never recorded |
 | \`video.mp4\` | The screen, without pointer, zooms and cuts |
 | \`webcam.mp4\`, \`mic.wav\`, \`system.wav\` | Camera and sound, if they were on |
 
@@ -113,6 +113,9 @@ ${json(EXAMPLES.zoomOff)}
 Give an automatic one other times: copy it and add \`moved\`:
 
 ${json(EXAMPLES.zoomMoved)}
+
+\`windows\` in \`${AI_FILES.overview}\` says where the window, dialog or menu is that the user works in, each from its moment on. A zoom
+that shows all of one reads better than one that cuts through it.
 
 \`scale\` goes from 1 to 5, and 1.5 to 2.2 looks calm. \`"glass": true\` shows a magnifying glass instead of moving the
 picture. \`"autoZoom": false\` leaves only your own. Two zooms never overlap, and many short ones make viewers dizzy:

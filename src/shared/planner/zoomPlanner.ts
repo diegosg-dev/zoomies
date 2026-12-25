@@ -1,4 +1,5 @@
 import { NORMAL_STAY_SEC, type MotionSettings, type RecordedEvent, type Rect, type ScreenSize, type ZoomSpeed } from '../recording/types'
+import { fitting, showAll, shows, surroundings, zoomFor, type Surroundings } from './frames'
 import { smooth } from './smooth'
 
 export interface PlannerOptions {
@@ -166,6 +167,16 @@ function fitZoom(box: ClickBox, opts: PlannerOptions): number {
   return Math.min(opts.maxZoom, Math.max(MIN_FIT_ZOOM, fit))
 }
 
+/** Look at all of the window or field that was clicked, if it can be shown at once. */
+function framed(a: ClickAction, zoom: number, areas: Rect[], { screen }: PlannerOptions): { x: number; y: number; zoom: number } {
+  const whole = zoomFor(areas, screen, MIN_FIT_ZOOM)
+  if (whole === null) return { x: a.x, y: a.y, zoom }
+  const z = Math.min(zoom, whole)
+  const [w, h] = [screen.width / z, screen.height / z]
+  const area = fitting(areas, w, h)
+  return { ...(area ? showAll(a, area, w, h) : { x: a.x, y: a.y }), zoom: z }
+}
+
 interface TimeSpan {
   start: number
   end: number
@@ -199,7 +210,8 @@ export function planZoomSegments(
 ): ZoomSegment[] {
   const typing = events.filter((e) => e.type === 'typing').map((e) => e.t)
   const normal = defaultPlannerOptions(opts.screen, opts.durationSec)
-  const segments: Array<ZoomSegment & { box: ClickBox; busyUntil: number; apart: number }> = []
+  const around = surroundings(events)
+  const segments: Array<ZoomSegment & { box: ClickBox; busyUntil: number; apart: number; widest: number }> = []
   for (const a of actions) {
     const lastActivity = typingUntil(a.t1, typing, opts.typingHoldSec)
     const span = (o: PlannerOptions): TimeSpan => {
@@ -213,6 +225,7 @@ export function planZoomSegments(
     const usual = span(normal)
     let { start, end } = span(opts)
     const prev = segments[segments.length - 1]
+    const frame = framed(a, fitZoom(a.box, opts), around(a.t0, a), opts)
     if (prev && usual.start <= prev.apart + normal.mergeSec) {
       prev.box = unionBox(prev.box, a.box)
       prev.end = Math.max(prev.end, end)
@@ -220,15 +233,18 @@ export function planZoomSegments(
       prev.busyUntil = Math.max(prev.busyUntil, lastActivity)
       prev.actionT1 = Math.max(prev.actionT1, a.t1)
       prev.clicks += a.clicks
-      prev.zoom = fitZoom(prev.box, opts)
+      prev.widest = Math.min(prev.widest, frame.zoom)
+      prev.zoom = Math.min(fitZoom(prev.box, opts), prev.widest)
       // when everything fits, frame all clicks at once; otherwise start on the
       // first action and let the follow carry the camera to the next one
       const allFit =
         (prev.box.x1 - prev.box.x0) * prev.zoom <= opts.screen.width * FIT_FRACTION + 1 &&
         (prev.box.y1 - prev.box.y0) * prev.zoom <= opts.screen.height * FIT_FRACTION + 1
       if (allFit) {
-        prev.x = (prev.box.x0 + prev.box.x1) / 2
-        prev.y = (prev.box.y0 + prev.box.y1) / 2
+        const middle = { x: (prev.box.x0 + prev.box.x1) / 2, y: (prev.box.y0 + prev.box.y1) / 2 }
+        const [w, h] = [opts.screen.width / prev.zoom, opts.screen.height / prev.zoom]
+        const area = fitting(around(a.t0, a), w, h)
+        Object.assign(prev, area ? showAll(middle, area, w, h) : middle)
       }
     } else {
       if (prev && start < prev.end + opts.mergeSec) {
@@ -240,9 +256,8 @@ export function planZoomSegments(
       segments.push({
         start,
         end,
-        x: a.x,
-        y: a.y,
-        zoom: fitZoom(a.box, opts),
+        ...frame,
+        widest: frame.zoom,
         actionT0: a.t0,
         actionT1: a.t1,
         clicks: a.clicks,
@@ -253,7 +268,7 @@ export function planZoomSegments(
     }
   }
   const busy = events.filter((e) => e.type === 'typing' || e.type === 'scroll').map((e) => e.t)
-  const calm = segments.map(({ box: _box, busyUntil, apart: _apart, ...s }, i): ZoomSegment => {
+  const calm = segments.map(({ box: _box, busyUntil, apart: _apart, widest: _widest, ...s }, i): ZoomSegment => {
     // typing and scrolling go on with what was clicked
     const until = typingUntil(Math.max(busyUntil, s.end - opts.holdSec), busy, opts.typingHoldSec) + opts.holdSec + opts.lingerSec
     const next = segments[i + 1]
@@ -399,7 +414,7 @@ function between(a: Pose, b: Pose, e: number): Pose {
  * A place chosen by the user is where they want to look, so the pointer has to
  * set off from where it was before the camera goes after it.
  */
-function holdOf(seg: ZoomSegment, cursor: PositionedEvent[], opts: PlannerOptions): Hold {
+function holdOf(seg: ZoomSegment, cursor: PositionedEvent[], around: Surroundings, opts: PlannerOptions): Hold {
   const { screen, sampleHz } = opts
   const target = clampCenter(seg.x, seg.y, seg.zoom, screen)
   const w = screen.width / target.zoom
@@ -421,8 +436,13 @@ function holdOf(seg: ZoomSegment, cursor: PositionedEvent[], opts: PlannerOption
     else hi = mid
   }
   let i = lo - 1
-  const outside = (p: PositionedEvent): boolean =>
-    Math.abs(p.x - cx) > w * opts.followFree || Math.abs(p.y - cy) > h * opts.followFree
+  /** the window or field the pointer is in then, if all of it can be shown */
+  const areaAt = (p: PositionedEvent): Rect | null => fitting(around(p.t, p), w, h)
+  const outside = (p: PositionedEvent): boolean => {
+    if (Math.abs(p.x - cx) <= w * opts.followFree && Math.abs(p.y - cy) <= h * opts.followFree) return false
+    const area = areaAt(p)
+    return !area || !shows({ x: cx, y: cy }, area, w, h)
+  }
   let setOff = seg.loose === true ? -Infinity : Infinity
   if (!seg.loose) {
     const since = seg.clicks > 0 ? seg.actionT0 : seg.start
@@ -435,7 +455,10 @@ function holdOf(seg: ZoomSegment, cursor: PositionedEvent[], opts: PlannerOption
     }
   }
   const goTo = (p: PositionedEvent): void => {
-    const next = clampCenter(recenter(cx, p.x, w), recenter(cy, p.y, h), target.zoom, screen)
+    const area = areaAt(p)
+    const to = { x: recenter(cx, p.x, w), y: recenter(cy, p.y, h) }
+    const { x, y } = area ? showAll(to, area, w, h) : to
+    const next = clampCenter(x, y, target.zoom, screen)
     cx = next.cx
     cy = next.cy
   }
@@ -478,6 +501,8 @@ function holdOf(seg: ZoomSegment, cursor: PositionedEvent[], opts: PlannerOption
     const at = p.t * sampleHz - first + reach
     const k = Math.max(0, Math.min(n - 1, Math.round(at)))
     const seen = clampCenter(sx[k]!, sy[k]!, target.zoom, screen)
+    const area = areaAt(p)
+    if (area && shows({ x: seen.cx, y: seen.cy }, area, w, h)) continue
     const missing = (v: number, to: number, size: number): number => to - v - Math.sign(to - v) * Math.min(Math.abs(to - v), CLICK_ROOM * size)
     const goal = clampCenter(seen.cx + missing(seen.cx, p.x, w), seen.cy + missing(seen.cy, p.y, h), target.zoom, screen)
     const dx = goal.cx - seen.cx
@@ -533,6 +558,7 @@ export function buildPathFromSegments(
   const H = screen.height
   const home: Pose = { x: W / 2, y: H / 2, w: W }
   const atHome: Hold = () => home
+  const around = surroundings(events)
   const cursor = events
     .filter((e): e is PositionedEvent => 'x' in e && 'y' in e)
     .sort((a, b) => a.t - b.t)
@@ -559,7 +585,7 @@ export function buildPathFromSegments(
   for (const seg of joinPlanned(segments, opts)) {
     const start = Math.max(0, seg.start)
     if (start >= durationSec) continue
-    const hold = holdOf(seg, cursor, opts)
+    const hold = holdOf(seg, cursor, around, opts)
     if (cutsTo(seg)) {
       const near: boolean = prev !== null && start - prev.seg.end <= opts.bridgeSec
       if (prev && !near) leave(prev)

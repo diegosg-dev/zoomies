@@ -106,6 +106,16 @@ From your first zoom by hand the automatic ones stop. **Automatic zooms** in the
 3. Click a zoom in the timeline, choose **Magnifying glass**. *Expected:* a round glass over
    the spot, everything else stays where it is.
 
+## 3b. Zooms that show the whole window (3 minutes)
+
+Never tried on Windows: the calls that ask where a window is were written on Linux.
+
+1. Record the whole screen. Open a small dialog (for example Notepad, Ctrl+F or File > Print), click a corner of it, wait, stop.
+2. The zoom should show all of the dialog, and stand still while you work in it.
+3. `events.json` in the folder of the recording has lines with `"type": "window"`. They hold places and sizes only.
+   If a title of a window is in there, or there are no such lines at all, tell Claude.
+4. Record one with two screens or with 125 % scaling: do the places still fit?
+
 ## 4. Other things to record
 
 - One window instead of the screen; move and resize it while recording.

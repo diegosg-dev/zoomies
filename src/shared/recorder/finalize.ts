@@ -80,6 +80,8 @@ export function eventsOnVideoClock(captured: CapturedEvent[], startedAtMs: numbe
   // the pointer was somewhere when recording began, even if it moved only later
   const before = all.filter((e) => e.t < 0 && 'x' in e).pop()
   if (before && 'x' in before) inside.unshift({ t: 0, type: 'move', x: before.x, y: before.y })
+  const window = all.filter((e) => e.t < 0 && e.type === 'window').pop()
+  if (window) inside.unshift({ ...window, t: 0 })
   return inside
 }
 
@@ -154,7 +156,7 @@ export function applyViews(project: ProjectFile, marks: CaptureMarks, startedAtM
 /** Clicks and typing before the video begins or during a pause must not move its camera. */
 export function dropHiddenActions(events: RecordedEvent[], project: ProjectFile): RecordedEvent[] {
   const hidden = [...(project.trim ? [{ start: 0, end: project.trim.start }] : []), ...(project.cuts ?? [])]
-  return events.filter((e) => e.type === 'move' || !hidden.some((r) => e.t >= r.start && e.t < r.end))
+  return events.filter((e) => e.type === 'move' || e.type === 'window' || !hidden.some((r) => e.t >= r.start && e.t < r.end))
 }
 
 /** a camera that ends sooner than this before the recording was lost on the way */

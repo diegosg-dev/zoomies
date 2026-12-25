@@ -1,5 +1,6 @@
 import { appendFile } from 'node:fs/promises'
 import type { CapturedEvent } from '../../shared/recorder/finalize'
+import { WindowLog, type WindowPlace } from '../../shared/recorder/windowLog'
 import type { MouseButton, Rect } from '../../shared/recording/types'
 
 /** Where the captured area is right now, and how big its picture is in the video. */
@@ -12,6 +13,14 @@ const BUTTONS: Record<number, MouseButton> = { 1: 'left', 2: 'right', 3: 'middle
 const MOVE_INTERVAL_MS = 8
 const TYPING_INTERVAL_MS = 250
 const FLUSH_MS = 500
+/** A click can open a dialog or a menu, which takes a moment. */
+const OPENED_AFTER_MS = [250, 900]
+
+/** Asks the system which window is where; only on Windows. */
+export interface WindowFinder {
+  windowAt(x: number, y: number): WindowPlace | null
+  windowInFront(): WindowPlace | null
+}
 
 /** The recording and the window for OBS can listen at the same time; the hook runs while anybody does. */
 let listeners = 0
@@ -26,7 +35,9 @@ export async function watchInput(
   ignore: () => boolean,
   onEvent: (e: CapturedEvent) => void,
   /** the pointer left the captured area */
-  onLeave: (at: number) => void = () => undefined
+  onLeave: (at: number) => void = () => undefined,
+  /** the pointer was pressed at this place of the desktop; heard before the click itself */
+  onPress: (at: number, x: number, y: number) => void = () => undefined
 ): Promise<() => void> {
   const { uIOhook } = await import('uiohook-napi')
   let lastMove = 0
@@ -62,6 +73,7 @@ export async function watchInput(
     const p = place(e)
     if (!button || !p || ignore()) return
     const at = Date.now()
+    onPress(at, e.x, e.y)
     // counted as a click at the moment of pressing, so dragging counts too
     onEvent({ at, type: 'down', ...p, button })
     onEvent({ at, type: 'click', ...p, button })
@@ -110,7 +122,9 @@ export async function startInputRecording(
   where: () => InputArea,
   ignore: () => boolean,
   /** hears everything that is written down, at once */
-  onEvent: (e: CapturedEvent) => void = () => undefined
+  onEvent: (e: CapturedEvent) => void = () => undefined,
+  /** also write down where the windows are that the user works in; see WindowLog for what is left out */
+  windows: WindowFinder | null = null
 ): Promise<() => Promise<void>> {
   let pending: CapturedEvent[] = []
   let writing: Promise<void> = Promise.resolve()
@@ -120,13 +134,34 @@ export async function startInputRecording(
     if (lines.length > 0) writing = writing.then(() => appendFile(logPath, lines + '\n', 'utf8')).catch(() => undefined)
     return writing
   }
-  const stop = await watchInput(where, ignore, (e) => {
-    pending.push(e)
-    onEvent(e)
-  })
+  const log = new WindowLog()
+  let later: NodeJS.Timeout[] = []
+  const see = (at: number, find: () => WindowPlace | null): void => {
+    try {
+      const e = log.see(at, find(), where())
+      if (e) pending.push(e)
+    } catch {
+      // a window that closes at this moment; the zoom goes to the click instead
+    }
+  }
+  const stop = await watchInput(
+    where, ignore,
+    (e) => {
+      pending.push(e)
+      onEvent(e)
+    },
+    undefined,
+    (at, x, y) => {
+      if (!windows) return
+      see(at, () => windows.windowAt(x, y))
+      later.forEach(clearTimeout)
+      later = OPENED_AFTER_MS.map((ms) => setTimeout(() => see(Date.now(), () => windows.windowInFront()), ms))
+    }
+  )
   const timer = setInterval(() => void flush(), FLUSH_MS)
   return async () => {
     clearInterval(timer)
+    later.forEach(clearTimeout)
     stop()
     await flush()
   }

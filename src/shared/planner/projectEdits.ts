@@ -225,13 +225,13 @@ export function finishedZooms(meta: RecordingMeta, timeline: TimelineMap | null)
   return stayZoomed(out, opts)
 }
 
-/** The way of the pointer in seconds of the finished video. */
+/** The way of the pointer, and the windows it works in, in seconds of the finished video. */
 export function finishedPointer(events: RecordedEvent[], { kept, durationNew }: TimelineMap): RecordedEvent[] {
   const out: RecordedEvent[] = []
   let i = 0
   let before = 0 // length of the finished video before kept[i]
   for (const e of events) {
-    if (!('x' in e)) continue
+    if (!('x' in e) && e.type !== 'window') continue
     while (i < kept.length && e.t > kept[i]!.end) {
       before += kept[i]!.end - kept[i]!.start
       i++

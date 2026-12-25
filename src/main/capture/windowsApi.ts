@@ -1,3 +1,4 @@
+import type { WindowPlace } from '../../shared/recorder/windowLog'
 import type { Rect } from '../../shared/recording/types'
 
 /**
@@ -19,6 +20,10 @@ interface Api {
   placeAtBack(hwnd: bigint, r: Rect): void
   /** the pointer is over a window of Zoomies */
   pointerOnUs(): boolean
+  /** the window, dialog or menu at a place of the desktop, without its title; null over Zoomies itself and over the empty desktop */
+  windowAt(x: number, y: number): WindowPlace | null
+  /** the same for the one in front, which is where typing goes */
+  windowInFront(): WindowPlace | null
   /** any of the three mouse buttons */
   mouseDown(): boolean
 }
@@ -49,6 +54,10 @@ async function load(): Promise<Api> {
   const GetWindowText = user32.func('GetWindowTextW', 'int', ['intptr_t', koffi.out('uint16_t *'), 'int'])
   const GetClassName = user32.func('GetClassNameW', 'int', ['intptr_t', koffi.out('uint16_t *'), 'int'])
   const DwmGetWindowAttribute = koffi.load('dwmapi.dll').func('DwmGetWindowAttribute', 'int32_t', ['intptr_t', 'uint32_t', koffi.out(koffi.pointer('uint32_t')), 'uint32_t'])
+  const GetAncestor = user32.func('GetAncestor', 'intptr_t', ['intptr_t', 'uint32_t'])
+  const GetForegroundWindow = user32.func('GetForegroundWindow', 'intptr_t', [])
+  const GetWindowRect = user32.func('GetWindowRect', 'bool', ['intptr_t', koffi.out(koffi.pointer(RECT))])
+  const DwmGetWindowBounds = koffi.load('dwmapi.dll').func('DwmGetWindowAttribute', 'int32_t', ['intptr_t', 'uint32_t', koffi.out(koffi.pointer(RECT)), 'uint32_t'])
   const text = new Uint16Array(512)
   const read = (length: number): string => String.fromCharCode(...text.subarray(0, length))
   const NEXT = 2
@@ -65,6 +74,25 @@ async function load(): Promise<Api> {
     const hidden = [0]
     if (DwmGetWindowAttribute(h, CLOAKED, hidden, 4) === 0 && hidden[0] !== 0) return false
     return !NOT_WINDOWS.includes(read(GetClassName(h, text, text.length) as number))
+  }
+  const ROOT = 2
+  /** what is seen of a window: GetWindowRect counts a wide invisible border as well */
+  const SEEN_BOUNDS = 9
+  const rect = (r: { left: number; top: number; right: number; bottom: number }): Rect | null =>
+    r.right > r.left && r.bottom > r.top ? { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top } : null
+  const place = (inner: number | bigint): WindowPlace | null => {
+    if (Number(inner) === 0) return null
+    const root = GetAncestor(inner, ROOT) as number | bigint
+    const pid = [0]
+    GetWindowThreadProcessId(root, pid)
+    if (Number(root) === 0 || pid[0] === process.pid) return null
+    if (['Progman', 'WorkerW'].includes(read(GetClassName(root, text, text.length) as number))) return null
+    const r = { left: 0, top: 0, right: 0, bottom: 0 }
+    if (DwmGetWindowBounds(root, SEEN_BOUNDS, r, 16) !== 0 && !GetWindowRect(root, r)) return null
+    const area = rect(r)
+    if (!area) return null
+    const control = String(inner) !== String(root) && GetWindowRect(inner, r) ? rect(r) : null
+    return { hwnd: String(root), area, ...(control ? { control } : {}) }
   }
   const NEAREST = 2
   const BOTTOM = 1
@@ -84,6 +112,8 @@ async function load(): Promise<Api> {
       GetWindowThreadProcessId(WindowFromPoint(at), pid)
       return pid[0] === process.pid
     },
+    windowAt: (x, y) => place(WindowFromPoint({ x, y }) as number | bigint),
+    windowInFront: () => place(GetForegroundWindow() as number | bigint),
     mouseDown: () => [0x01, 0x02, 0x04].some(down),
     aimKeysDown: () => down(LEFT_ALT) && down(CTRL) && !down(RIGHT_ALT),
     monitorAt: (x, y) => String(MonitorFromPoint({ x, y }, NEAREST)),

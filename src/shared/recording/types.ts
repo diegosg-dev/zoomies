@@ -61,7 +61,11 @@ export type RecordedEvent =
   | { t: number; type: 'click'; x: number; y: number; button: MouseButton }
   | { t: number; type: 'scroll'; x: number; y: number; dx: number; dy: number }
   | { t: number; type: 'typing' }
-  | { t: number; type: 'window'; id: string; title: string; bounds: Rect }
+  /**
+   * The window the user works in from now on, and the control in it that was clicked. A real recording never
+   * has a title: titles can be private. Only made-up recordings do.
+   */
+  | { t: number; type: 'window'; id: string; title?: string; bounds: Rect; control?: Rect }
 
 export interface EventsFile {
   version: 1

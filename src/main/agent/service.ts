@@ -187,6 +187,8 @@ export class AgentService {
       })),
       views: o.views ? within(o.views) : undefined,
       clicks: o.clicks.filter(([t]) => t >= from && t <= to).map(([t, x, y]) => ({ t, x, y })),
+      // the one in use when this part begins counts too
+      windows: o.windows.length > 0 ? o.windows.filter((w, i) => w.at <= to && (o.windows[i + 1]?.at ?? Infinity) > from) : undefined,
       typing: within(o.typing), scrolling: within(o.scrolling)
     })
   }

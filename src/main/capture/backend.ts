@@ -8,7 +8,8 @@ import { CAPTURE_FILES, finalizeCapture, writeCaptureInfo, type CaptureInfo } fr
 import { RECORDING_FILES, writeRecordingMeta } from '../../shared/recording/io'
 import { defaultProjectFile, type Rect } from '../../shared/recording/types'
 import type { EngineClient } from '../engineClient'
-import { startInputRecording } from './inputRecorder'
+import { startInputRecording, type WindowFinder } from './inputRecorder'
+import type { WindowPlace } from '../../shared/recorder/windowLog'
 import { startScreenRecording, type ScreenRecording } from './screenRecorder'
 import { windowsApi } from './windowsApi'
 
@@ -172,7 +173,8 @@ function createRecorder(deps: BackendDeps): Recorder {
           (e) => {
             if (e.type === 'typing' || e.type === 'scroll') deps.onInput?.({ type: 'active' })
             else if (e.type === 'move' || e.type === 'click') deps.onInput?.({ type: e.type, x: e.x / size.width, y: e.y / size.height })
-          }
+          },
+          isWindows ? await windowFinder(target.hwnd) : null
         )
         if (target.hwnd) {
           // a window can be moved while it is being recorded
@@ -217,6 +219,13 @@ function createRecorder(deps: BackendDeps): Recorder {
       return finalizeCapture(dir, deps.ffmpeg)
     }
   }
+}
+
+/** Of a filmed window only itself is in the picture, not the dialogs and menus over it. */
+async function windowFinder(only: ScreenTarget['hwnd']): Promise<WindowFinder> {
+  const { windowAt, windowInFront } = await windowsApi()
+  const seen = (w: WindowPlace | null): WindowPlace | null => (!w || (only !== undefined && w.hwnd !== String(only)) ? null : w)
+  return { windowAt: (x, y) => seen(windowAt(x, y)), windowInFront: () => seen(windowInFront()) }
 }
 
 /** What a source is on this computer right now; throws when it cannot be filmed. */
