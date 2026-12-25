@@ -96,6 +96,9 @@ there are captions (\`"cutRepeats": false\`). To keep one that is in \`${AI_FILE
 
 ${json(EXAMPLES.keep)}
 
+\`mistakes\` in \`${AI_FILES.overview}\`: when the user pressed the mistake key while recording, because what they had just said went
+wrong; they said it again after it. It was cut back to the last pause, which is in \`cuts\` and can be too much or too little.
+
 Beginning and end of the video:
 
 ${json(EXAMPLES.trim)}

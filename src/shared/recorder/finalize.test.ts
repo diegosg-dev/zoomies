@@ -10,7 +10,7 @@ import { plannedViews } from '../planner/viewPlanner'
 import { cameraAt } from '../planner/zoomPlanner'
 import type { RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
-import { applyMarks, applyTopics, applyViews, applyZooms, CAPTURE_FILES, dropHiddenActions, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo, zoomMoves } from './finalize'
+import { applyMarks, applyMistakes, applyTopics, applyViews, applyZooms, CAPTURE_FILES, dropHiddenActions, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo, zoomMoves } from './finalize'
 
 const T0 = 1_800_000_000_000
 let dir = ''
@@ -298,5 +298,31 @@ describe('zoomMoves', () => {
     const zooms = [{ fromMs: T0 + 5000, toMs: T0 + 30000, x: 0.5, y: 0.5 }, { fromMs: T0 + 59500, x: 0.5, y: 0.5 }]
     expect(zoomMoves({ zooms }, T0, 60)).toEqual([{ start: 4.5, end: 6 }, { start: 29.5, end: 31 }, { start: 59, end: 60 }])
     expect(zoomMoves({}, T0, 60)).toEqual([])
+  })
+})
+
+describe('the mistake key', () => {
+  it('cuts the attempt before it, keeps its clicks, and remembers the moment', async () => {
+    video(8)
+    // talking from 0.5 to 1.5 and from 3 to 5, the key at 5.5, and once more from 6.5 on
+    ff('-f', 'lavfi', '-i', "aevalsrc='(between(t,0.5,1.5)+between(t,3,5)+between(t,6.5,7.5))*0.6*sin(3000*t)':s=48000:d=8", '-c:a', 'libopus', join(dir, 'mic.part.webm'))
+    log([{ at: T0 + 4000, type: 'click', x: 50, y: 60, button: 'left' }])
+    await writeCaptureInfo(dir, {
+      version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, scaleFactor: 1, fps: 30,
+      mic: { file: 'mic.part.webm', startedAtMs: T0 }, mistakes: [T0 + 5500]
+    })
+    const { project, events } = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(project.mistakes).toEqual([5.5])
+    expect(project.cuts).toHaveLength(1)
+    expect(project.cuts![0]!.start).toBeCloseTo(2.88, 1)
+    expect(project.cuts![0]!.end).toBeCloseTo(5.5, 2)
+    expect(events.events).toHaveLength(1)
+  }, 60000)
+
+  it('only remembers the moment when there is no voice, and none from the countdown', () => {
+    const start = sanitizeProject({ trim: { start: 3, end: 20 } })
+    expect(applyMistakes(start, { mistakes: [T0 + 2000, T0 + 9000, T0 + 30000] }, T0, 20, null)).toEqual({ ...start, mistakes: [9] })
+    expect(applyMistakes(start, { mistakes: [T0 + 9000] }, T0, 20, []).cuts).toEqual([{ start: 3, end: 9 }])
+    expect(applyMistakes(start, {}, T0, 20, [])).toBe(start)
   })
 })

@@ -213,6 +213,7 @@ export class AgentService {
       overlays: o.overlays.length > 0 ? within(o.overlays).map(({ width: _w, height: _h, place, ...one }) => ({ ...one, ...(place ? { x: place.x, y: place.y, width: place.w } : { fill: true }) })) : undefined,
       styles: this.host.styles().length > 0 ? this.host.styles() : undefined,
       chapters: o.chapters.length > 0 ? o.chapters.filter((c) => c.at >= from && c.at <= to) : undefined,
+      mistake_key: o.mistakes.length > 0 ? o.mistakes.filter((t) => t >= from && t <= to) : undefined,
       clicks: o.clicks.filter(([t]) => t >= from && t <= to).map(([t, x, y]) => ({ t, x, y })),
       // the one in use when this part begins counts too
       windows: o.windows.length > 0 ? o.windows.filter((w, i) => w.at <= to && (o.windows[i + 1]?.at ?? Infinity) > from) : undefined,

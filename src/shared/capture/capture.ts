@@ -70,6 +70,8 @@ export interface CaptureMarks {
   views?: Array<{ atMs: number; view: SceneView | null }>
   /** what the user began to talk about, from their list of topics */
   topics?: Array<{ atMs: number; title: string }>
+  /** the user pressed the mistake key: what was said last will be said again */
+  mistakes?: number[]
 }
 
 export interface MarkedZoom {

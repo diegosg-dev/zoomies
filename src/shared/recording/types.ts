@@ -249,6 +249,8 @@ export interface ProjectFile {
   title?: string
   /** the later ones lie on top */
   overlays?: Overlay[]
+  /** when the mistake key was pressed while recording, in original time; what was cut because of it is in `cuts` */
+  mistakes?: number[]
   /** in order of time; written into the video, and ready for its description */
   chapters?: Chapter[]
   /** the part of the recording that is used, in original time */

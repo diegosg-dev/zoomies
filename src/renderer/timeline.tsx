@@ -247,6 +247,19 @@ const ChapterFlags = ({ session, scale }: { session: EditorSession; scale: Scale
   </>
 )
 
+/** Where the mistake key was pressed while recording. */
+const Mistakes = ({ session, scale }: { session: EditorSession; scale: Scale }) => (
+  <>
+    {(session.project.value.mistakes ?? []).map((t) => (
+      <button
+        type="button" key={t} class="tl-mistake" style={{ left: `${scale.x(t)}px` }} aria-label={`Mistake key at ${clock(t)}`}
+        title="You pressed the mistake key here. What you said before it is cut out; double-click the cut to bring it back."
+        onPointerDown={(e) => e.stopPropagation()} onClick={() => session.player.value?.seekMoment(t)}
+      ><Icon name="undo" size={11} /></button>
+    ))}
+  </>
+)
+
 /** Who fills the picture: the face, the screen, or both. Only with a camera. */
 const ViewLane = ({ session, scale }: { session: EditorSession; scale: Scale }) => (
   <div class="tl-lane views" aria-label="Face and screen">
@@ -421,6 +434,7 @@ export function Timeline({ session }: { session: EditorSession }) {
           <div class="tl-lane sound" aria-label="Sound" onPointerDown={mark}>
             <Waveform session={session} scale={scale} scrollLeft={scrollLeft} width={width} />
             <Cuts session={session} scale={scale} />
+            <Mistakes session={session} scale={scale} />
             {chosen?.kind === 'range' && <div class="tl-mark" style={box(scale, chosen.range)} />}
           </div>
           <Trim session={session} scale={scale} />

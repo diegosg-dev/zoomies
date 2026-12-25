@@ -1,10 +1,11 @@
 import { useState } from 'preact/hooks'
-import { AIM_KEYS, COUNTDOWNS, VIEW_KEYS, ZOOM_KEYS, ZOOM_SHORTCUT } from '../shared/ipc'
+import { AIM_KEYS, COUNTDOWNS, MISTAKE_KEYS, VIEW_KEYS, ZOOM_KEYS, ZOOM_SHORTCUT } from '../shared/ipc'
 import { api, failed, remember, settings, toast } from './store'
 import { Dialog, IconButton, Keys, Segmented, Switch } from './ui'
 
 const SHORTCUTS: Array<[string, string]> = [
   ['Ctrl+Shift+X', 'Stop recording, from anywhere'],
+  [MISTAKE_KEYS.mistake, 'While recording: that went wrong. Leaves out what you said last; say it again'],
   [AIM_KEYS, 'Hold while recording or live: wheel, drag or click to zoom'],
   [ZOOM_SHORTCUT, 'While recording or live: zoom in at the pointer, and out again'],
   [ZOOM_KEYS.closer, 'The same, closer; with Down wider'],

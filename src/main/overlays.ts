@@ -9,7 +9,7 @@ import { ZOOM_SPEEDS, type ZoomSpeed } from '../shared/recording/types'
 export const OWN_WINDOWS = ['Zoomies', 'Zoomies countdown', 'Zoomies recorder', 'Zoomies live view', 'Zoomies aiming', 'Zoomies Live']
 
 /** `views`: with a webcam there are three buttons more */
-const HUD = { width: 412, height: 76, views: 126, mostRoom: 340 }
+const HUD = { width: 452, height: 76, views: 126, mostRoom: 340 }
 
 type Load = (win: BrowserWindow, page: 'hud' | 'countdown' | 'liveView' | 'aim') => Promise<void>
 

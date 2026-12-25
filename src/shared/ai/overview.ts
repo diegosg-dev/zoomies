@@ -26,6 +26,8 @@ export interface Overview {
   /** pictures and videos on top, each as it stands in project.json */
   overlays: Overlay[]
   chapters: Chapter[]
+  /** when the user pressed the mistake key while recording: the attempt right before should be cut, and is said again after */
+  mistakes: number[]
   clicks: Array<[at: number, x: number, y: number]>
   /** the window, dialog or menu the user works in from that moment on; without titles, which can be private */
   windows: Array<Rect & { at: number; id: string; control?: Rect }>
@@ -87,6 +89,7 @@ export function overviewOf(meta: RecordingMeta, silences: CutRange[]): Overview 
       : null,
     overlays: (project.overlays ?? []).map((o) => ({ ...o, ...span(o) })),
     chapters: (project.chapters ?? []).map((c) => ({ at: sec(c.at), title: c.title })),
+    mistakes: (project.mistakes ?? []).map(sec),
     clicks: events.flatMap((e): Array<[number, number, number]> => (e.type === 'click' ? [[sec(e.t), Math.round(e.x), Math.round(e.y)]] : [])),
     windows: events.flatMap((e) => (e.type === 'window' ? [{ at: sec(e.t), id: e.id, ...e.bounds, ...(e.control ? { control: e.control } : {}) }] : [])),
     typing: stretches(events.flatMap((e) => (e.type === 'typing' ? [e.t] : []))),

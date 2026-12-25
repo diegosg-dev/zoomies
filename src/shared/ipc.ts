@@ -121,9 +121,11 @@ export interface HudState {
   view?: SceneView | null
   /** only with a list of topics: the one it is about now */
   topic?: { number: number; count: number; now: Topic; next: string | null }
+  /** how often the mistake key was pressed */
+  mistakes?: number
 }
 
-export type HudAction = 'stop' | 'pause' | 'restart' | 'discard' | 'zoom' | TopicKey | SceneView
+export type HudAction = 'stop' | 'pause' | 'restart' | 'discard' | 'zoom' | 'mistake' | TopicKey | SceneView
 
 /** What the live view on another screen shows. */
 /**
@@ -156,6 +158,8 @@ export type ViewKey = keyof typeof VIEW_KEYS
 /** While recording with a list of topics. */
 export const TOPIC_KEYS = { next: 'Ctrl+Alt+N', back: 'Ctrl+Alt+B' } as const
 export type TopicKey = keyof typeof TOPIC_KEYS
+/** While recording: what was said last goes out of the video, and is said again. */
+export const MISTAKE_KEYS = { mistake: 'Ctrl+Alt+M' } as const
 /** held: the mouse directs the zoom */
 export const AIM_KEYS = 'Ctrl+Alt'
 

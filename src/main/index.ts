@@ -4,7 +4,7 @@ import { readFile, rm } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
-import { TOPIC_KEYS, VIEW_KEYS, ZOOM_KEYS, type TopicKey, type CaptionProgress, type EditorFocus, type ExportOptions, type ExportResult, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
+import { MISTAKE_KEYS, TOPIC_KEYS, VIEW_KEYS, ZOOM_KEYS, type TopicKey, type CaptionProgress, type EditorFocus, type ExportOptions, type ExportResult, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
 import type { LiveInput } from '../shared/planner/liveCamera'
 import { VIEWS, type ProjectFile, type SceneView } from '../shared/recording/types'
 import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
@@ -155,6 +155,7 @@ const everywhere = <K extends string>(keys: Record<K, string>) => (cb: ((key: K)
 const onZoomKey = everywhere<ZoomKey>(ZOOM_KEYS)
 const onViewKey = everywhere<ViewKey>(VIEW_KEYS)
 const onTopicKey = everywhere<TopicKey>(TOPIC_KEYS)
+const onMistakeKey = everywhere<'mistake'>(MISTAKE_KEYS)
 const effort = new Effort({
   stayAwake() {
     const id = powerSaveBlocker.start('prevent-display-sleep') // a dark screen cannot be filmed
@@ -218,6 +219,7 @@ const recording = new RecordingController({
   onViewKey: (cb) => { if (!stream.active) onViewKey(cb) },
   topics: () => parseTopics(topics.get()),
   onTopicKey,
+  onMistakeKey,
   leader: () => stream.shown,
   displayOf: (r) => displayOf(r.source),
   countdownSec: () => settings.get().countdown,

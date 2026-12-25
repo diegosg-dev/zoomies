@@ -4,7 +4,7 @@ import { signal } from '@preact/signals'
 import { render, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { clock } from '../shared/edit/timeAxis'
-import { TOPIC_KEYS, VIEW_KEYS, ZOOM_SHORTCUT, type HudAction, type HudState, type OverlayApi } from '../shared/ipc'
+import { MISTAKE_KEYS, TOPIC_KEYS, VIEW_KEYS, ZOOM_SHORTCUT, type HudAction, type HudState, type OverlayApi } from '../shared/ipc'
 import { linkParts } from '../shared/recorder/topics'
 import { recordedSec } from '../shared/recorder/hudTime'
 import { VIEWS, type SceneView } from '../shared/recording/types'
@@ -27,6 +27,8 @@ const SHAPES = {
   next: <path d="m9 18 6-6-6-6" />,
   pause: <path fill="currentColor" d="M7 5h3v14H7zM14 5h3v14h-3z" />,
   resume: <path fill="currentColor" d="M7 4.5v15l12-7.5z" />,
+  mistake: <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />,
+  marked: <path d="M20 6 9 17l-5-5" />,
   zoomIn: <path d="M21 21l-4.3-4.3M11 8v6M8 11h6M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0" />,
   zoomOut: <path d="M21 21l-4.3-4.3M8 11h6M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0" />,
   restart: <path d="M3 12a9 9 0 1 0 9-9 9.7 9.7 0 0 0-6.7 2.7L3 8M3 3v5h5" />,
@@ -95,6 +97,26 @@ function TopicCard({ topic, wide, act }: { topic: NonNullable<HudState['topic']>
   )
 }
 
+/** for so long the button says that it was heard */
+const HEARD_MS = 1600
+
+/** After a slip: what was said last is left out. The tick is for whoever pressed the key and only glances here. */
+function MistakeButton({ count, off, act }: { count: number; off: boolean; act(): void }) {
+  const [heard, setHeard] = useState(false)
+  useEffect(() => {
+    if (count === 0) return
+    setHeard(true)
+    const timer = window.setTimeout(() => setHeard(false), HEARD_MS)
+    return () => window.clearTimeout(timer)
+  }, [count])
+  const label = heard ? 'Left out. Say it again.' : `That went wrong (${MISTAKE_KEYS.mistake}): leaves out what you said last, then say it again`
+  return (
+    <button type="button" class={heard ? 'tool marked' : 'tool'} disabled={off} title={label} aria-label={label} onClick={act}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">{SHAPES[heard ? 'marked' : 'mistake']}</svg>
+    </button>
+  )
+}
+
 const BARS = [0.12, 0.3, 0.48, 0.66]
 
 function Bar() {
@@ -132,6 +154,7 @@ function Bar() {
           <span class="grow" />
           {state.view !== undefined && <Views chosen={state.view} act={act} />}
           <Tool shape={state.zoomed ? 'zoomOut' : 'zoomIn'} on={state.zoomed} label={`${state.zoomed ? 'Zoom out' : 'Zoom in where the pointer was'} (${ZOOM_SHORTCUT}). Hold Ctrl+Alt for more: wheel, drag, click`} act={() => act('zoom')} />
+          <MistakeButton count={state.mistakes ?? 0} off={paused} act={() => act('mistake')} />
           <Tool shape={paused ? 'resume' : 'pause'} label={paused ? 'Go on' : 'Pause'} act={() => act('pause')} />
           <Tool shape="restart" label="Start over" act={() => setSure('restart')} />
           <Tool shape="discard" label="Delete" act={() => setSure('discard')} />

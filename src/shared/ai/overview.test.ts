@@ -26,6 +26,7 @@ describe('overviewOf', () => {
     expect(o.clicks).toEqual([[20, 300, 200], [45.12, 1500, 900]])
     expect(o.typing).toEqual([{ start: 22, end: 23 }, { start: 30, end: 30 }])
     expect(o.speech).toBeNull()
+    expect(overviewOf(meta({ mistakes: [12.345678] }), []).mistakes).toEqual([12.35])
     expect(overviewOf(meta({}, false), []).views).toBeNull()
   })
 

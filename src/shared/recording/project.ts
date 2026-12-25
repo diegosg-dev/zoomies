@@ -139,6 +139,10 @@ const overlays = (v: unknown): Overlay[] =>
     }]
   }).slice(0, MOST_OVERLAYS)
 
+const MOST_MISTAKES = 500
+const moments = (v: unknown): number[] =>
+  (Array.isArray(v) ? v : []).map((t) => num(t, NaN, 0, DAY)).filter(Number.isFinite).sort((a, b) => a - b).slice(0, MOST_MISTAKES)
+
 const MOST_CHAPTERS = 100
 const chapters = (v: unknown): Chapter[] =>
   (Array.isArray(v) ? v : []).flatMap((one) => {
@@ -214,6 +218,7 @@ export function sanitizeProject(input: unknown): ProjectFile {
     ...filled('views', views(p.views)),
     ...(title ? { title } : {}),
     ...filled('overlays', overlays(p.overlays)),
+    ...filled('mistakes', moments(p.mistakes)),
     ...filled('chapters', chapters(p.chapters)),
     ...(trim ? { trim } : {}),
     ...filled('cuts', ranges(p.cuts)),

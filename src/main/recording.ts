@@ -24,6 +24,8 @@ export interface ControllerDeps {
   /** what the user wants to talk about, and the keys that go through it */
   topics?(): Topic[]
   onTopicKey?(cb: ((key: TopicKey) => void) | null): void
+  /** the key after a mistake */
+  onMistakeKey?(cb: (() => void) | null): void
   /** the see-through window for aiming, there while Ctrl and Alt are held */
   aim?: { open(r: RecordingRequest, s: LiveState): Promise<void>; update(s: LiveState): void; input(e: LiveInput): void; close(): void }
   /**
@@ -52,6 +54,8 @@ const LEAVE_MS = 180
 const SAME_GESTURE_MS = 700
 /** ...but not for longer than this, or a slow way across the screen would become one step */
 const LONGEST_GESTURE_MS = 1500
+/** pressed again sooner, it is the same mistake */
+const SAME_MISTAKE_MS = 1000
 
 /**
  * One recording from the press of the button to the finished folder. The
@@ -71,6 +75,7 @@ export class RecordingController {
   private views: NonNullable<CaptureMarks['views']> = []
   private topics: Topic[] = []
   private talked: NonNullable<CaptureMarks['topics']> = []
+  private mistakes: number[] = []
   private steering = new ZoomSteering((zoom) => this.holdZoom(zoom))
   private changedAt = -Infinity
   private cancel: (() => void) | null = null
@@ -143,6 +148,8 @@ export class RecordingController {
       this.state = { startedAtMs: now, pausedMs: 0, pausedSinceMs: null, mic: request.mic, finishing: false, zoomed: false, ...(request.webcam ? { view: null } : {}) }
       this.topics = deps.topics?.() ?? []
       this.talked = []
+      this.mistakes = []
+      deps.onMistakeKey?.(() => this.mistake())
       if (this.topics.length > 0) {
         this.goToTopic(0, now)
         deps.onTopicKey?.((key) => this.stepTopic(key))
@@ -188,6 +195,7 @@ export class RecordingController {
     else if (action === 'pause') void this.togglePause()
     else if (action === 'zoom') this.toggleZoom()
     else if (action === 'restart' || action === 'discard') void this.throwAway(action === 'restart')
+    else if (action === 'mistake') this.mistakeOnBar()
     else if (action === 'next' || action === 'back') this.stepTopic(action)
     // the chosen one again: Zoomies decides from here on
     else if (VIEWS.includes(action)) this.setView(this.state.view === action ? null : action)
@@ -244,6 +252,21 @@ export class RecordingController {
     if (!this.state?.topic || this.busy) return
     const index = this.state.topic.number - 1 + (key === 'next' ? 1 : -1)
     if (index >= 0 && index < this.topics.length) this.goToTopic(index, Date.now())
+  }
+
+  /** That went wrong: what was said last is left out, and the user says it again. */
+  mistake(now = Date.now()): void {
+    if (!this.state || this.busy || this.state.pausedSinceMs !== null) return
+    if (now - (this.mistakes.at(-1) ?? -Infinity) < SAME_MISTAKE_MS) return
+    this.mistakes.push(now)
+    this.show({ ...this.state, mistakes: this.mistakes.length })
+    void this.note({ mistakes: [...this.mistakes] })
+  }
+
+  /** Pressed in the bar: going there is not part of the attempt. The pointer may stay there for the next one. */
+  private mistakeOnBar(): void {
+    const { hoveredSince } = this.deps.hud
+    this.mistake(hoveredSince !== null && hoveredSince > (this.mistakes.at(-1) ?? 0) ? hoveredSince : undefined)
   }
 
   private stepView(towards: ViewKey): void {
@@ -354,6 +377,7 @@ export class RecordingController {
     deps.onZoomKey?.(null)
     deps.onViewKey?.(null)
     deps.onTopicKey?.(null)
+    deps.onMistakeKey?.(null)
     deps.aim?.close()
     try {
       await deps.session.discard()
@@ -376,6 +400,7 @@ export class RecordingController {
     this.deps.onZoomKey?.(null)
     this.deps.onViewKey?.(null)
     this.deps.onTopicKey?.(null)
+    this.deps.onMistakeKey?.(null)
     this.deps.countdown.close()
     this.deps.comeBack()
     this.deps.report(action)

@@ -3,6 +3,8 @@ import { existsSync } from 'node:fs'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { measureLoudness } from '../audio/decode'
+import { pausesIn, type CutRange } from '../audio/silence'
 import type { CaptureMarks } from '../capture/capture'
 import { addCut } from '../edit/cuts'
 import { MIN_VIEW_SEC, setView } from '../edit/views'
@@ -14,6 +16,7 @@ import { RECORDING_FILES, readRecordingMeta, writeRecordingMeta, type RecordingM
 import { sanitizeProject } from '../recording/project'
 import { defaultProjectFile, type ProjectFile, type RecordedEvent, type RecordingManifest, type ScreenSize, type TimeRange, type ZoomEdit } from '../recording/types'
 import { busyFrom } from './busy'
+import { mistakeCuts } from './mistakes'
 import { topicChapters } from './topics'
 import { cameraInput, cameraPieces } from './cameraPieces'
 
@@ -160,6 +163,19 @@ export function applyTopics(project: ProjectFile, marks: CaptureMarks, startedAt
   return chapters.length > 0 ? { ...project, chapters } : project
 }
 
+/**
+ * The attempts before the mistake key are left out, like anything cut by hand: a double-click brings one back.
+ * `pauses`: where nobody speaks; null = nobody knows, so nothing is cut. The moments stay in the project, for the
+ * timeline and for AI programs.
+ */
+export function applyMistakes(project: ProjectFile, marks: CaptureMarks, startedAtMs: number, durationSec: number, pauses: CutRange[] | null): ProjectFile {
+  const begin = project.trim?.start ?? 0
+  const moments = (marks.mistakes ?? []).map((ms) => Math.round(ms - startedAtMs) / 1000).filter((t) => t > begin && t <= durationSec).sort((a, b) => a - b)
+  if (moments.length === 0) return project
+  const marked: ProjectFile = { ...project, mistakes: moments }
+  return pauses ? mistakeCuts(moments, pauses, begin).reduce<ProjectFile>((p, cut) => (cut ? addCut(p, cut) : p), marked) : marked
+}
+
 /** Clicks and typing before the video begins or during a pause must not move its camera. */
 export function dropHiddenActions(events: RecordedEvent[], project: ProjectFile): RecordedEvent[] {
   const hidden = [...(project.trim ? [{ start: 0, end: project.trim.start }] : []), ...(project.cuts ?? [])]
@@ -285,16 +301,21 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
     ...(busy.length > 0 ? { busy } : {}),
     ...(shown.length > 0 ? { shown } : {})
   }
-  const project = await readFile(join(dir, RECORDING_FILES.project), 'utf8')
+  // without a voice nobody knows where an attempt began, so only the marks stay
+  const pauses = micAudio && info.mistakes?.length
+    ? await measureLoudness(ffmpeg, join(dir, micAudio), 16000).then((m) => pausesIn(m, durationSec)).catch(() => null) : null
+  const first = await readFile(join(dir, RECORDING_FILES.project), 'utf8')
     .then((s) => sanitizeProject(JSON.parse(s)))
     .catch(() => defaultProjectFile())
     .then((p) => applyZooms(applyMarks(p, info, info.startedAtMs, durationSec), info, info.startedAtMs, durationSec, manifest.screen))
     .then((p) => (webcam ? applyViews(p, info, info.startedAtMs, durationSec) : p))
     .then((p) => applyTopics(p, info, info.startedAtMs, durationSec))
     .then(sanitizeProject)
+  const project = sanitizeProject(applyMistakes(first, info, info.startedAtMs, durationSec, pauses))
   const made: RecordingMeta = {
     manifest,
-    events: { version: 1, clock: 'seconds-since-record-start', events: dropHiddenActions(events, project) },
+    // an attempt that was cut can be brought back, and its clicks with it
+    events: { version: 1, clock: 'seconds-since-record-start', events: dropHiddenActions(events, first) },
     project
   }
   const until = info.autoUntilMs === undefined ? Infinity : (info.autoUntilMs - info.startedAtMs) / 1000

@@ -16,6 +16,7 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
   let zoomKey: ((key: ZoomKey) => void) | null = null
   let topicKey: ((key: TopicKey) => void) | null = null
   let viewKey: ((key: ViewKey) => void) | null = null
+  let mistakeKey: (() => void) | null = null
   let live: LiveState | null = null
   let hudState: HudState | null = null
   const hud: ControllerDeps['hud'] = {
@@ -48,6 +49,7 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
     ...(over.leader ? { leader: over.leader } : {}),
     topics: () => over.topics ?? [],
     onTopicKey: (cb) => (topicKey = cb),
+    onMistakeKey: (cb) => (mistakeKey = cb),
     ...(over.finished ? { finished: over.finished } : {}),
     displayOf: () => ({}) as Display,
     countdownSec: () => over.countdown ?? 3,
@@ -61,7 +63,7 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
     const now = Date.now()
     vi.spyOn(Date, 'now').mockImplementation(() => now + ms)
   }
-  return { c, later, calls, reports, marks, session, hud, hudState: () => hudState!, escape: () => escape?.(), zoomKey: (key: ZoomKey = 'toggle') => zoomKey?.(key), viewKey: (key: ViewKey) => viewKey?.(key), viewKeys: () => viewKey !== null, topicKey: (key: TopicKey) => topicKey?.(key), topicKeys: () => topicKey !== null, zoomKeys: () => zoomKey !== null, live: () => live, types: () => reports.map((r) => r.type) }
+  return { c, later, calls, reports, marks, session, hud, hudState: () => hudState!, escape: () => escape?.(), zoomKey: (key: ZoomKey = 'toggle') => zoomKey?.(key), viewKey: (key: ViewKey) => viewKey?.(key), viewKeys: () => viewKey !== null, topicKey: (key: TopicKey) => topicKey?.(key), topicKeys: () => topicKey !== null, mistakeKey: () => mistakeKey?.(), mistakeKeys: () => mistakeKey !== null, zoomKeys: () => zoomKey !== null, live: () => live, types: () => reports.map((r) => r.type) }
 }
 
 afterEach(() => void vi.restoreAllMocks())
@@ -101,6 +103,35 @@ describe('RecordingController', () => {
     expect(t.reports.at(-1)).toEqual({ type: 'fail', message: 'No microphone.' })
     await t.c.start(request)
     expect(t.session.start).toHaveBeenCalledTimes(2)
+  })
+
+  it('notes every mistake once, from the key and from the bar, and none during a pause', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start(request)
+    const began = t.hudState().startedAtMs
+    await t.later(5000)
+    t.mistakeKey()
+    t.mistakeKey() // still the same one
+    expect(t.hudState().mistakes).toBe(1)
+    await t.later(4000)
+    t.hud.hoveredSince = Date.now() - 600 // the way to the button is not part of it
+    t.c.act('mistake')
+    const second = Date.now() - 600
+    await t.later(4000)
+    t.c.act('mistake') // the pointer never left the bar
+    const third = Date.now()
+    const { mistakes } = t.marks.at(-1) as { mistakes: number[] }
+    expect(mistakes).toHaveLength(3)
+    expect(mistakes[0]! - began).toBeGreaterThanOrEqual(5000)
+    expect(mistakes.slice(1)).toEqual([second, third])
+    t.hud.hoveredSince = null
+    t.c.act('pause')
+    await t.later(4000)
+    t.mistakeKey()
+    expect(t.hudState().mistakes).toBe(3)
+    t.c.act('pause')
+    await t.c.stop()
+    expect(t.mistakeKeys()).toBe(false)
   })
 
   it('goes through the topics, notes when each began, and begins again with the first one', async () => {
