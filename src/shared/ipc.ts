@@ -4,6 +4,7 @@ import type { CutRange } from './audio/silence'
 import type { RecordingMeta } from './recording/io'
 import type { MotionSettings, ProjectFile, RecordingManifest, SceneView, ScreenSize, TimeRange, ZoomSpeed } from './recording/types'
 import type { SavedStyle, StyleParts } from './recording/styles'
+import type { Topic } from './recorder/topics'
 import type { UiAction } from './recorder/uiState'
 import type { HeldZoom, LiveInput } from './planner/liveCamera'
 import type { StreamInput } from './stream/director'
@@ -118,9 +119,11 @@ export interface HudState {
   zoomed: boolean
   /** only with a webcam: the view that was chosen, null = Zoomies decides */
   view?: SceneView | null
+  /** only with a list of topics: the one it is about now */
+  topic?: { number: number; count: number; now: Topic; next: string | null }
 }
 
-export type HudAction = 'stop' | 'pause' | 'restart' | 'discard' | 'zoom' | SceneView
+export type HudAction = 'stop' | 'pause' | 'restart' | 'discard' | 'zoom' | TopicKey | SceneView
 
 /** What the live view on another screen shows. */
 /**
@@ -150,6 +153,9 @@ export const ZOOM_SHORTCUT = ZOOM_KEYS.toggle
 /** While recording or live with a webcam: one step towards the face, or towards the screen. */
 export const VIEW_KEYS = { face: 'Ctrl+Alt+Left', screen: 'Ctrl+Alt+Right' } as const
 export type ViewKey = keyof typeof VIEW_KEYS
+/** While recording with a list of topics. */
+export const TOPIC_KEYS = { next: 'Ctrl+Alt+N', back: 'Ctrl+Alt+B' } as const
+export type TopicKey = keyof typeof TOPIC_KEYS
 /** held: the mouse directs the zoom */
 export const AIM_KEYS = 'Ctrl+Alt'
 
@@ -277,6 +283,11 @@ export interface ZoomiesApi {
   revealInFolder(path: string): Promise<void>
   playFile(path: string): Promise<void>
   copyText(text: string): Promise<void>
+  /** the user's list of topics, as text */
+  topics(): Promise<string>
+  saveTopics(text: string): Promise<void>
+  /** it was changed, here or by an AI program */
+  onTopics(cb: (text: string) => void): void
   /** hand a finished video to whatever the user drags it onto */
   dragFile(path: string): void
   onExportProgress(cb: (p: ExportProgress) => void): void
@@ -323,4 +334,8 @@ export interface OverlayApi {
   act(action: HudAction): void
   /** the pointer came onto or left the bar */
   hover(inside: boolean): void
+  /** the card with the topic needs this much room above the bar */
+  room(height: number): void
+  /** open a link from the notes in the browser */
+  link(url: string): void
 }

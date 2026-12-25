@@ -15,6 +15,8 @@ export const api = window.zoomies
 
 export const recorder = signal(initialUiState())
 export const settings = signal<AppSettings | null>(null)
+/** the user's list of topics, as it is in its file */
+export const topics = signal('')
 export const sources = signal<CaptureSource[] | null>(null)
 export const mics = signal<MediaDeviceInfo[]>([])
 export const webcams = signal<MediaDeviceInfo[]>([])
@@ -286,6 +288,8 @@ export async function boot(): Promise<void> {
   })
   document.addEventListener('visibilitychange', () => (windowActive.value = document.visibilityState === 'visible'))
   navigator.mediaDevices.addEventListener('devicechange', () => void refreshSources())
+  api.onTopics((t) => (topics.value = t))
+  void api.topics().then((t) => (topics.value = t), failed('Could not read your topics.'))
   try {
     const s = await api.getSettings()
     settings.value = s

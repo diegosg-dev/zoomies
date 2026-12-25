@@ -2,9 +2,10 @@ import '@fontsource-variable/mona-sans/wdth.css'
 import './hud.css'
 import { signal } from '@preact/signals'
 import { render, type ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { clock } from '../shared/edit/timeAxis'
-import { VIEW_KEYS, ZOOM_SHORTCUT, type HudAction, type HudState, type OverlayApi } from '../shared/ipc'
+import { TOPIC_KEYS, VIEW_KEYS, ZOOM_SHORTCUT, type HudAction, type HudState, type OverlayApi } from '../shared/ipc'
+import { linkParts } from '../shared/recorder/topics'
 import { recordedSec } from '../shared/recorder/hudTime'
 import { VIEWS, type SceneView } from '../shared/recording/types'
 
@@ -22,6 +23,8 @@ overlay.onHud((s) => (hud.value = s))
 overlay.onLevel((v) => document.documentElement.style.setProperty('--level', v.toFixed(3)))
 
 const SHAPES = {
+  back: <path d="m15 18-6-6 6-6" />,
+  next: <path d="m9 18 6-6-6-6" />,
   pause: <path fill="currentColor" d="M7 5h3v14H7zM14 5h3v14h-3z" />,
   resume: <path fill="currentColor" d="M7 4.5v15l12-7.5z" />,
   zoomIn: <path d="M21 21l-4.3-4.3M11 8v6M8 11h6M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0" />,
@@ -50,11 +53,47 @@ const Views = ({ chosen, act }: { chosen: SceneView | null; act(v: SceneView): v
   </span>
 )
 
-const Tool = ({ shape, label, on, act }: { shape: keyof typeof SHAPES; label: string; on?: boolean; act(): void }) => (
-  <button type="button" class="tool" data-on={on} title={label} aria-label={label} onClick={act}>
+const Tool = ({ shape, label, on, off, act }: { shape: keyof typeof SHAPES; label: string; on?: boolean; off?: boolean; act(): void }) => (
+  <button type="button" class="tool" data-on={on} disabled={off} title={label} aria-label={label} onClick={act}>
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">{SHAPES[shape]}</svg>
   </button>
 )
+
+/** What to talk about now. The video never shows it, like the bar itself. */
+function TopicCard({ topic, wide, act }: { topic: NonNullable<HudState['topic']>; wide: boolean; act(a: HudAction): void }) {
+  const card = useRef<HTMLElement>(null)
+  const { now, number, count, next } = topic
+  const [open, setOpen] = useState(true)
+  useLayoutEffect(() => {
+    const watch = new ResizeObserver(() => overlay.room(card.current!.offsetHeight + 8))
+    watch.observe(card.current!)
+    return () => {
+      watch.disconnect()
+      overlay.room(0)
+    }
+  }, [])
+  return (
+    <section class="topic" ref={card} data-views={wide} aria-label="Topic">
+      <header>
+        <h1 title={now.title}>{now.title}</h1>
+        <span class="number">{number} of {count}</span>
+        <button type="button" class="tool" aria-label={open ? 'Hide the notes' : 'Show the notes'} title={open ? 'Hide the notes' : 'Show the notes'} onClick={() => setOpen(!open)}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d={open ? 'm6 9 6 6 6-6' : 'm6 15 6-6 6 6'} /></svg>
+        </button>
+        <Tool shape="back" label={`One topic back (${TOPIC_KEYS.back})`} off={number === 1} act={() => act('back')} />
+        <Tool shape="next" label={`Next topic (${TOPIC_KEYS.next})`} off={next === null} act={() => act('next')} />
+      </header>
+      {open && now.notes.length > 0 && (
+        <ul>
+          {now.notes.map((n, i) => (
+            <li key={i}>{linkParts(n).map((p, k) => (p.link ? <a key={k} role="link" title="Open in the browser" onClick={() => overlay.link(p.text)}>{p.text}</a> : p.text))}</li>
+          ))}
+        </ul>
+      )}
+      {open && <p class="then">{next === null ? 'This is the last one' : `Then: ${next}`}</p>}
+    </section>
+  )
+}
 
 const BARS = [0.12, 0.3, 0.48, 0.66]
 
@@ -74,6 +113,8 @@ function Bar() {
   }
   const paused = state.pausedSinceMs !== null
   return (
+    <>
+    {state.topic && !state.finishing && <TopicCard topic={state.topic} wide={state.view !== undefined} act={act} />}
     <div class="hud" data-paused={paused} data-views={state.view !== undefined} onPointerEnter={() => overlay.hover(true)} onPointerLeave={() => { setSure(null); overlay.hover(false) }}>
       {state.finishing ? (
         <p class="note">Preparing your video…</p>
@@ -98,6 +139,7 @@ function Bar() {
         </>
       )}
     </div>
+    </>
   )
 }
 

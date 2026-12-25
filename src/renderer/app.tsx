@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks'
 import { Editor } from './editor'
 import { ExportDialog } from './exportDialog'
 import { Library } from './library'
+import { TopicsDialog } from './topicsDialog'
 import { SettingsDialog } from './settingsDialog'
 import { closeEditor, editor, exporting, exportOpen, recorder, stream } from './store'
 import { RecordingNow, StreamingNow, Studio } from './studio'
@@ -89,6 +90,7 @@ export function App() {
         </main>
       )}
       {exportOpen.value && <ExportDialog />}
+      <TopicsDialog />
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       <Toasts />
     </>

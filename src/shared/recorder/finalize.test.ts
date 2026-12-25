@@ -10,7 +10,7 @@ import { plannedViews } from '../planner/viewPlanner'
 import { cameraAt } from '../planner/zoomPlanner'
 import type { RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
-import { applyMarks, applyViews, applyZooms, CAPTURE_FILES, dropHiddenActions, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo, zoomMoves } from './finalize'
+import { applyMarks, applyTopics, applyViews, applyZooms, CAPTURE_FILES, dropHiddenActions, eventsOnVideoClock, finalizeCapture, parseCapturedEvents, writeCaptureInfo, zoomMoves } from './finalize'
 
 const T0 = 1_800_000_000_000
 let dir = ''
@@ -222,6 +222,12 @@ describe('views chosen while recording', () => {
     expect(p.autoViews).toBe(true)
     expect(p.views).toEqual([{ start: 0, end: 4, view: 'face' }, { start: 4.3, end: 9, view: 'screen' }, { start: 12, end: 20, view: 'side' }])
     expect(applyViews(sanitizeProject({}), {}, T0, 20)).toEqual(sanitizeProject({}))
+  })
+
+  it('turns topics into chapters', () => {
+    const topics = [{ atMs: T0 + 2000, title: 'Hello' }, { atMs: T0 + 8000, title: 'Demo' }, { atMs: T0 + 30000, title: 'After the end' }]
+    expect(applyTopics(sanitizeProject({}), { topics }, T0, 20).chapters).toEqual([{ at: 2, title: 'Hello' }, { at: 8, title: 'Demo' }])
+    expect(applyTopics(sanitizeProject({}), {}, T0, 20)).toEqual(sanitizeProject({}))
   })
 
   it('count only when there is a camera; when much of the screen changed is noted either way', async () => {

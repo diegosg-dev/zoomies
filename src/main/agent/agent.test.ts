@@ -30,6 +30,7 @@ let cancelExport: () => void
 let steps: string
 /** what was copied into the recording's folder for an edit */
 let copies: string[]
+let topicText: string
 const meta = (): RecordingMeta => ({
   manifest: {
     version: 1, app: 'zoomies', createdAt: '2026-12-24T10:00:00Z', durationSec: 60, screen: { width: 2880, height: 1800, scaleFactor: 1.5 },
@@ -46,6 +47,7 @@ beforeEach(() => {
   project = defaultProjectFile()
   notes = []
   copies = []
+  topicText = ''
   told = []
   asked = []
   focus = null
@@ -83,6 +85,8 @@ beforeEach(() => {
       return { file: 'overlay-1.png', kind: 'image', width: 800, height: 400 }
     },
     forget: async (_dir, file) => void (copies = copies.filter((c) => c !== file)),
+    topics: () => topicText,
+    saveTopics: async (t) => void (topicText = t),
     styles: () => ['Tutorials'],
     style: async (_dir, name) => {
       if (name !== 'Tutorials') throw new Error(`There is no style "${name}"; there is "Tutorials".`)
@@ -235,6 +239,14 @@ describe('AgentService', () => {
     await call('undo')
     expect(project).toEqual(defaultProjectFile())
   })
+  it('reads and writes the list of topics, and gives the old one back', async () => {
+    expect(await said(call('topics'))).toBe('The list is empty.')
+    expect(await said(call('topics', { write: 'Welcome\n  say hello\nThe editor' }))).toBe('The list has 2 topics now: Welcome | The editor.')
+    expect(told).toEqual(['Claude Code wrote your list of topics.'])
+    expect(await said(call('topics'))).toBe('Welcome\n  say hello\nThe editor')
+    expect(await said(call('topics', { write: 'Only this' }))).toContain('It replaced this, in case the user wants it back:\nWelcome\n  say hello')
+  })
+
   it('stops an export or captions, and says so', async () => {
     expect(await said(call('cancel_job'))).toBe('Nothing is running.')
     await call('export')

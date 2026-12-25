@@ -14,6 +14,7 @@ import { effectiveCameraPath } from '../../shared/planner/projectEdits'
 import { cameraAt } from '../../shared/planner/zoomPlanner'
 import type { RecordingMeta } from '../../shared/recording/io'
 import { sanitizeProject } from '../../shared/recording/project'
+import { parseTopics } from '../../shared/recorder/topics'
 import type { StyleParts } from '../../shared/recording/styles'
 import { withNewCaptions } from '../../shared/captions/captions'
 import type { ProjectFile, ScreenSize, TimeRange } from '../../shared/recording/types'
@@ -39,6 +40,9 @@ export interface AgentHost {
   /** keep a copy of a picture or video in the recording's folder; `forget` deletes that copy */
   adopt(dir: string, path: string): Promise<AdoptedOverlay>
   forget(dir: string, file: string): Promise<void>
+  /** the user's list of topics, as text */
+  topics(): string
+  saveTopics(text: string): Promise<void>
   /** names of the user's saved styles */
   styles(): string[]
   style(dir: string, name: string): Promise<StyleParts>
@@ -131,9 +135,21 @@ export class AgentService {
       make_captions: () => this.captions(name, rest.download === true, who),
       export: () => this.export(name, rest, who),
       check_job: () => this.check(),
-      cancel_job: () => this.cancel()
+      cancel_job: () => this.cancel(),
+      topics: () => this.topics(rest.write as string | undefined, who)
     }
     return work[known.name]()
+  }
+
+  /** What the user will talk about in the next recording. */
+  private async topics(write: string | undefined, who: string): Promise<AgentContent[]> {
+    const before = this.host.topics()
+    if (write === undefined) return [text(before.trim() ? before : 'The list is empty.')]
+    const made = parseTopics(write)
+    if (write.trim() && made.length === 0) throw new Error('Nothing was done: there is no topic in that.')
+    await this.host.saveTopics(write)
+    this.host.tell(made.length > 0 ? `${who} wrote your list of topics.` : `${who} emptied your list of topics.`)
+    return [text(`The list has ${count(made.length, 'topic')} now${made.length > 0 ? `: ${made.map((t) => t.title).join(' | ')}` : ''}.${before.trim() && before !== write ? `\nIt replaced this, in case the user wants it back:\n${before}` : ''}`)]
   }
 
   /** the recording that is meant */

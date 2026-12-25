@@ -1,11 +1,12 @@
 import type { Display } from 'electron'
 import type { CaptureMarks, CaptureSettings, MarkedZoom } from '../shared/capture/capture'
-import type { AimAction, HudAction, HudState, LiveState, ViewKey, ZoomKey } from '../shared/ipc'
+import type { AimAction, HudAction, HudState, LiveState, TopicKey, ViewKey, ZoomKey } from '../shared/ipc'
 import type { HeldZoom, LiveInput } from '../shared/planner/liveCamera'
 import { nextView } from '../shared/edit/views'
 import { ZoomSteering } from '../shared/planner/steering'
 import { VIEWS, type MotionSettings, type SceneView, type ZoomSpeed } from '../shared/recording/types'
 import type { RecorderSession } from '../shared/recorder/session'
+import type { Topic } from '../shared/recorder/topics'
 import type { UiAction } from '../shared/recorder/uiState'
 
 export type RecordingRequest = Omit<CaptureSettings, 'outDir'>
@@ -20,6 +21,9 @@ export interface ControllerDeps {
   onZoomKey?(cb: ((key: ZoomKey) => void) | null): void
   /** the keys that change between face and screen, with a webcam */
   onViewKey?(cb: ((key: ViewKey) => void) | null): void
+  /** what the user wants to talk about, and the keys that go through it */
+  topics?(): Topic[]
+  onTopicKey?(cb: ((key: TopicKey) => void) | null): void
   /** the see-through window for aiming, there while Ctrl and Alt are held */
   aim?: { open(r: RecordingRequest, s: LiveState): Promise<void>; update(s: LiveState): void; input(e: LiveInput): void; close(): void }
   /**
@@ -65,6 +69,8 @@ export class RecordingController {
   private autoWanted = false
   private motion: MotionSettings = {}
   private views: NonNullable<CaptureMarks['views']> = []
+  private topics: Topic[] = []
+  private talked: NonNullable<CaptureMarks['topics']> = []
   private steering = new ZoomSteering((zoom) => this.holdZoom(zoom))
   private changedAt = -Infinity
   private cancel: (() => void) | null = null
@@ -135,6 +141,12 @@ export class RecordingController {
       if (seconds > 0) await deps.session.mark({ beginAtMs: now })
       this.pauses = []
       this.state = { startedAtMs: now, pausedMs: 0, pausedSinceMs: null, mic: request.mic, finishing: false, zoomed: false, ...(request.webcam ? { view: null } : {}) }
+      this.topics = deps.topics?.() ?? []
+      this.talked = []
+      if (this.topics.length > 0) {
+        this.goToTopic(0, now)
+        deps.onTopicKey?.((key) => this.stepTopic(key))
+      }
       const motion = Object.keys(this.motion).length > 0 ? this.motion : null
       if (!this.autoZoom || motion) void this.note({ ...(this.autoZoom ? {} : { autoZoom: false }), ...(motion ? { motion } : {}) })
       if (request.webcam && request.autoViews !== false) void this.note({ autoViews: true })
@@ -176,6 +188,7 @@ export class RecordingController {
     else if (action === 'pause') void this.togglePause()
     else if (action === 'zoom') this.toggleZoom()
     else if (action === 'restart' || action === 'discard') void this.throwAway(action === 'restart')
+    else if (action === 'next' || action === 'back') this.stepTopic(action)
     // the chosen one again: Zoomies decides from here on
     else if (VIEWS.includes(action)) this.setView(this.state.view === action ? null : action)
   }
@@ -217,6 +230,20 @@ export class RecordingController {
     this.views.push({ atMs: now, view })
     this.show({ ...this.state, view })
     void this.note({ views: this.views.map((v) => ({ ...v })) })
+  }
+
+  private goToTopic(index: number, now: number): void {
+    const topic = this.topics[index]!
+    this.talked.push({ atMs: now, title: topic.title })
+    this.show({ ...this.state!, topic: { number: index + 1, count: this.topics.length, now: topic, next: this.topics[index + 1]?.title ?? null } })
+    void this.note({ topics: this.talked.map((t) => ({ ...t })) })
+  }
+
+  /** On to the next topic, or one back. */
+  private stepTopic(key: TopicKey): void {
+    if (!this.state?.topic || this.busy) return
+    const index = this.state.topic.number - 1 + (key === 'next' ? 1 : -1)
+    if (index >= 0 && index < this.topics.length) this.goToTopic(index, Date.now())
   }
 
   private stepView(towards: ViewKey): void {
@@ -326,6 +353,7 @@ export class RecordingController {
     deps.hud.close()
     deps.onZoomKey?.(null)
     deps.onViewKey?.(null)
+    deps.onTopicKey?.(null)
     deps.aim?.close()
     try {
       await deps.session.discard()
@@ -347,6 +375,7 @@ export class RecordingController {
     this.deps.aim?.close()
     this.deps.onZoomKey?.(null)
     this.deps.onViewKey?.(null)
+    this.deps.onTopicKey?.(null)
     this.deps.countdown.close()
     this.deps.comeBack()
     this.deps.report(action)

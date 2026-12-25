@@ -2,13 +2,14 @@ import { BrowserWindow, ipcMain, session, type DesktopCapturerSource, type Displ
 import { join } from 'node:path'
 import type { AimAction, HudAction, HudState, LiveState } from '../shared/ipc'
 import { CLOSEST_ZOOM, type HeldZoom, type LiveInput } from '../shared/planner/liveCamera'
+import { linkParts } from '../shared/recorder/topics'
 import { ZOOM_SPEEDS, type ZoomSpeed } from '../shared/recording/types'
 
 /** Names of the small windows; the main window is called Zoomies. */
 export const OWN_WINDOWS = ['Zoomies', 'Zoomies countdown', 'Zoomies recorder', 'Zoomies live view', 'Zoomies aiming', 'Zoomies Live']
 
 /** `views`: with a webcam there are three buttons more */
-const HUD = { width: 412, height: 76, views: 126 }
+const HUD = { width: 412, height: 76, views: 126, mostRoom: 340 }
 
 type Load = (win: BrowserWindow, page: 'hud' | 'countdown' | 'liveView' | 'aim') => Promise<void>
 
@@ -78,14 +79,26 @@ export class Hud {
   private win: BrowserWindow | null = null
   /** since when the pointer is on the bar; null when it is elsewhere */
   hoveredSince: number | null = null
+  /** those that are on it now, the only ones it may open */
+  private links: string[] = []
 
-  constructor(private readonly load: Load, onAction: (a: HudAction) => void) {
+  constructor(private readonly load: Load, onAction: (a: HudAction) => void, onLink: (url: string) => void) {
     const mine = (sender: Electron.WebContents): boolean => !!this.win && !this.win.isDestroyed() && sender === this.win.webContents
     ipcMain.on('hud:act', (e, action: HudAction) => {
       if (mine(e.sender)) onAction(action)
     })
     ipcMain.on('hud:hover', (e, inside: boolean) => {
       if (mine(e.sender)) this.hoveredSince = inside ? (this.hoveredSince ?? Date.now()) : null
+    })
+    // the window is exactly as large as what is in it: around it, clicks belong to the program below
+    ipcMain.on('hud:room', (e, height: unknown) => {
+      if (!mine(e.sender)) return
+      const { x, y, width, height: now } = this.win!.getBounds()
+      const wanted = HUD.height + Math.min(HUD.mostRoom, Math.max(0, Math.ceil(Number(height) || 0)))
+      if (wanted !== now) this.win!.setBounds({ x, y: y + now - wanted, width, height: wanted })
+    })
+    ipcMain.on('hud:link', (e, url: unknown) => {
+      if (mine(e.sender) && this.links.includes(String(url))) onLink(String(url))
     })
   }
 
@@ -106,6 +119,7 @@ export class Hud {
   }
 
   update(state: HudState): void {
+    this.links = (state.topic?.now.notes ?? []).flatMap(linkParts).filter((p) => p.link).map((p) => p.text)
     this.send('hud:state', state)
   }
 

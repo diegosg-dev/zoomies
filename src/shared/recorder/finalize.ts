@@ -14,6 +14,7 @@ import { RECORDING_FILES, readRecordingMeta, writeRecordingMeta, type RecordingM
 import { sanitizeProject } from '../recording/project'
 import { defaultProjectFile, type ProjectFile, type RecordedEvent, type RecordingManifest, type ScreenSize, type TimeRange, type ZoomEdit } from '../recording/types'
 import { busyFrom } from './busy'
+import { topicChapters } from './topics'
 import { cameraInput, cameraPieces } from './cameraPieces'
 
 const execFileAsync = promisify(execFile)
@@ -153,6 +154,12 @@ export function applyViews(project: ProjectFile, marks: CaptureMarks, startedAtM
   return out
 }
 
+/** Topics that were talked about become chapters. */
+export function applyTopics(project: ProjectFile, marks: CaptureMarks, startedAtMs: number, durationSec: number): ProjectFile {
+  const chapters = topicChapters((marks.topics ?? []).map(({ atMs, title }) => ({ sec: Math.max(0, (atMs - startedAtMs) / 1000), title })).filter((s) => s.sec < durationSec))
+  return chapters.length > 0 ? { ...project, chapters } : project
+}
+
 /** Clicks and typing before the video begins or during a pause must not move its camera. */
 export function dropHiddenActions(events: RecordedEvent[], project: ProjectFile): RecordedEvent[] {
   const hidden = [...(project.trim ? [{ start: 0, end: project.trim.start }] : []), ...(project.cuts ?? [])]
@@ -283,6 +290,7 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
     .catch(() => defaultProjectFile())
     .then((p) => applyZooms(applyMarks(p, info, info.startedAtMs, durationSec), info, info.startedAtMs, durationSec, manifest.screen))
     .then((p) => (webcam ? applyViews(p, info, info.startedAtMs, durationSec) : p))
+    .then((p) => applyTopics(p, info, info.startedAtMs, durationSec))
     .then(sanitizeProject)
   const made: RecordingMeta = {
     manifest,

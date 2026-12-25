@@ -393,6 +393,10 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .export-name span { color: var(--text-3); }
 .export .fine { margin-top: -12px; }
 
+.dialog.topics { width: 560px; }
+.topics textarea { width: 100%; padding: 12px 14px; resize: none; color: var(--text); font: inherit; line-height: 1.6; background: var(--control); border: 1px solid var(--line-strong); border-radius: 11px; user-select: text; }
+.topics textarea::placeholder { color: var(--text-3); }
+
 .toasts { position: fixed; z-index: 50; left: 50%; bottom: 24px; display: grid; gap: 8px; width: max-content; max-width: min(560px, 90vw); transform: translateX(-50%); }
 .toast { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; background: #2a2622; border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.45); animation: dialog 220ms var(--ease); }
 .toast p { flex: 1; user-select: text; }
@@ -401,6 +405,12 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 
 @media (max-width: 1180px) {
   .editor { grid-template-columns: minmax(0, 1fr) 332px; }
+}
+/* with every button that Windows shows, the names need this much */
+@media (max-width: 1400px) {
+  .source-button .dock-text { max-width: 150px; }
+}
+@media (max-width: 1320px) {
   .dock-text { display: none; }
   .source-button .dock-text { display: block; max-width: 130px; }
 }

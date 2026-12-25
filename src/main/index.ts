@@ -4,7 +4,7 @@ import { readFile, rm } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
-import { VIEW_KEYS, ZOOM_KEYS, type CaptionProgress, type EditorFocus, type ExportOptions, type ExportResult, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
+import { TOPIC_KEYS, VIEW_KEYS, ZOOM_KEYS, type TopicKey, type CaptionProgress, type EditorFocus, type ExportOptions, type ExportResult, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
 import type { LiveInput } from '../shared/planner/liveCamera'
 import { VIEWS, type ProjectFile, type SceneView } from '../shared/recording/types'
 import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
@@ -26,6 +26,8 @@ import { cutsOf, exportFormat, exportVideo } from './exporter'
 import { adoptBackground, IMAGE_TYPES, library, makePoster, replaceFile, savePoster } from './library'
 import { adoptMedia, OVERLAY_TYPES } from './adoptMedia'
 import { Styles } from './styles'
+import { TopicList } from './topics'
+import { parseTopics } from '../shared/recorder/topics'
 import { applyStyle } from '../shared/recording/styles'
 import { withNewCaptions } from '../shared/captions/captions'
 import { ProjectFileWatch, rescueProject } from './projectFile'
@@ -68,6 +70,7 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
 /** videos made since the app was started; windows may ask for these and no other files */
 const exported = new Set<string>()
 const styles = new Styles(settings, join(app.getPath('userData'), 'styles'))
+const topics = new TopicList(join(app.getPath('userData'), 'topics.txt'), (text) => win?.webContents.send('topics:changed', text))
 const STOP_SHORTCUT = 'CommandOrControl+Shift+X'
 
 const isInside = (root: string, abs: string): boolean => abs === root || abs.startsWith(root + sep)
@@ -115,7 +118,7 @@ const hud = new Hud(page, (action) => {
   if (stream.active && action === 'zoom') stream.toggleZoom()
   else if (stream.active && views.includes(action)) stream.pressView(action as SceneView)
   else recording.act(action)
-})
+}, (url) => void shell.openExternal(url).catch((e) => console.error('opening a link:', e)))
 const liveView = new LiveView(page, {
   onHold: (zoom) => recording.holdZoom(zoom),
   onZoomBy: (steps, at) => recording.zoomBy(steps, at, true),
@@ -151,6 +154,7 @@ const everywhere = <K extends string>(keys: Record<K, string>) => (cb: ((key: K)
 }
 const onZoomKey = everywhere<ZoomKey>(ZOOM_KEYS)
 const onViewKey = everywhere<ViewKey>(VIEW_KEYS)
+const onTopicKey = everywhere<TopicKey>(TOPIC_KEYS)
 const effort = new Effort({
   stayAwake() {
     const id = powerSaveBlocker.start('prevent-display-sleep') // a dark screen cannot be filmed
@@ -212,6 +216,8 @@ const recording = new RecordingController({
   },
   onZoomKey: (cb) => { if (!stream.active) onZoomKey(cb) },
   onViewKey: (cb) => { if (!stream.active) onViewKey(cb) },
+  topics: () => parseTopics(topics.get()),
+  onTopicKey,
   leader: () => stream.shown,
   displayOf: (r) => displayOf(r.source),
   countdownSec: () => settings.get().countdown,
@@ -518,6 +524,8 @@ app.whenReady().then(() => {
     const problem = await shell.openPath(exportedFile(path))
     if (problem) throw new Error(problem)
   })
+  ipcMain.handle('topics:get', () => topics.get())
+  ipcMain.handle('topics:save', (_e, text: unknown) => topics.save(String(text)))
   ipcMain.handle('text:copy', (_e, text: unknown) => clipboard.writeText(String(text).slice(0, 20000)))
   ipcMain.on('export:drag', (e, path: string) => {
     e.sender.startDrag({ file: exportedFile(path), icon: nativeImage.createFromPath(join(__dirname, '../../assets/icon.png')).resize({ width: 64 }) })
@@ -573,6 +581,8 @@ app.whenReady().then(() => {
     busy: notWhileFilming,
     adopt: (dir, path) => adoptMedia(resolveFfmpegPath(), dir, path),
     forget: (dir, file) => rm(join(dir, file), { force: true }),
+    topics: () => topics.get(),
+    saveTopics: (text) => topics.save(text),
     styles: () => styles.names,
     style: (dir, name) => styles.for(name, dir),
     captionsDownloadBytes,

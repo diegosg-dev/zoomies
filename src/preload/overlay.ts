@@ -8,7 +8,9 @@ const api: OverlayApi = {
   onLevel: (cb) => void ipcRenderer.on('hud:level', (_e, v: number) => cb(v)),
   onCount: (cb) => void ipcRenderer.on('countdown:count', (_e, n: number) => cb(n)),
   act: (action) => ipcRenderer.send('hud:act', action),
-  hover: (inside) => ipcRenderer.send('hud:hover', inside)
+  hover: (inside) => ipcRenderer.send('hud:hover', inside),
+  room: (height) => ipcRenderer.send('hud:room', height),
+  link: (url) => ipcRenderer.send('hud:link', url)
 }
 
 const liveView: LiveViewApi = {

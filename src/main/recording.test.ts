@@ -1,18 +1,20 @@
+import type { Topic } from '../shared/recorder/topics'
 import type { Display } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { HudState, LiveState, ViewKey, ZoomKey } from '../shared/ipc'
+import type { HudState, LiveState, TopicKey, ViewKey, ZoomKey } from '../shared/ipc'
 import { recordedSec } from '../shared/recorder/hudTime'
 import type { UiAction } from '../shared/recorder/uiState'
 import { RecordingController, type ControllerDeps, type RecordingRequest } from './recording'
 
 const request: RecordingRequest = { source: { id: 'screen:1', kind: 'screen', name: 'Screen' }, mic: true, systemAudio: false, webcam: false }
 
-function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boolean; leader?: ControllerDeps['leader']; finished?: ControllerDeps['finished'] } = {}) {
+function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boolean; leader?: ControllerDeps['leader']; finished?: ControllerDeps['finished']; topics?: Topic[] } = {}) {
   const calls: string[] = []
   const reports: UiAction[] = []
   const marks: object[] = []
   let escape: (() => void) | null = null
   let zoomKey: ((key: ZoomKey) => void) | null = null
+  let topicKey: ((key: TopicKey) => void) | null = null
   let viewKey: ((key: ViewKey) => void) | null = null
   let live: LiveState | null = null
   let hudState: HudState | null = null
@@ -44,6 +46,8 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
     onZoomKey: (cb) => (zoomKey = cb),
     onViewKey: (cb) => (viewKey = cb),
     ...(over.leader ? { leader: over.leader } : {}),
+    topics: () => over.topics ?? [],
+    onTopicKey: (cb) => (topicKey = cb),
     ...(over.finished ? { finished: over.finished } : {}),
     displayOf: () => ({}) as Display,
     countdownSec: () => over.countdown ?? 3,
@@ -57,7 +61,7 @@ function setup(over: { countdown?: number; startFails?: boolean; liveFails?: boo
     const now = Date.now()
     vi.spyOn(Date, 'now').mockImplementation(() => now + ms)
   }
-  return { c, later, calls, reports, marks, session, hud, hudState: () => hudState!, escape: () => escape?.(), zoomKey: (key: ZoomKey = 'toggle') => zoomKey?.(key), viewKey: (key: ViewKey) => viewKey?.(key), viewKeys: () => viewKey !== null, zoomKeys: () => zoomKey !== null, live: () => live, types: () => reports.map((r) => r.type) }
+  return { c, later, calls, reports, marks, session, hud, hudState: () => hudState!, escape: () => escape?.(), zoomKey: (key: ZoomKey = 'toggle') => zoomKey?.(key), viewKey: (key: ViewKey) => viewKey?.(key), viewKeys: () => viewKey !== null, topicKey: (key: TopicKey) => topicKey?.(key), topicKeys: () => topicKey !== null, zoomKeys: () => zoomKey !== null, live: () => live, types: () => reports.map((r) => r.type) }
 }
 
 afterEach(() => void vi.restoreAllMocks())
@@ -97,6 +101,30 @@ describe('RecordingController', () => {
     expect(t.reports.at(-1)).toEqual({ type: 'fail', message: 'No microphone.' })
     await t.c.start(request)
     expect(t.session.start).toHaveBeenCalledTimes(2)
+  })
+
+  it('goes through the topics, notes when each began, and begins again with the first one', async () => {
+    const t = setup({ countdown: 0, topics: [{ title: 'Hello', notes: ['wave'] }, { title: 'Demo', notes: [] }] })
+    await t.c.start(request)
+    expect(t.hudState().topic).toEqual({ number: 1, count: 2, now: { title: 'Hello', notes: ['wave'] }, next: 'Demo' })
+    t.topicKey('back') // nothing before the first
+    t.topicKey('next')
+    t.topicKey('next') // nothing after the last
+    expect(t.hudState().topic).toMatchObject({ number: 2, now: { title: 'Demo' }, next: null })
+    t.c.act('back')
+    expect(t.marks.at(-1)).toEqual({ topics: ['Hello', 'Demo', 'Hello'].map((title) => ({ atMs: expect.any(Number), title })) })
+    t.c.act('restart')
+    await vi.waitFor(() => expect(t.marks.at(-1)).toEqual({ topics: [{ atMs: expect.any(Number), title: 'Hello' }] }))
+    await vi.waitFor(() => expect(t.c.active && !t.topicKeys()).toBe(false))
+    await t.c.stop()
+    expect(t.topicKeys()).toBe(false)
+  })
+
+  it('shows no topic and takes no key without a list', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start(request)
+    expect(t.hudState().topic).toBeUndefined()
+    expect(t.topicKeys()).toBe(false)
   })
 
   it('gives a finished recording its usual look before it is shown, and shows it even when that fails', async () => {

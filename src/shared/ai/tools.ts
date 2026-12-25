@@ -15,7 +15,7 @@ export interface Tool {
   annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }
 }
 
-export const TOOL_NAMES = ['list_recordings', 'open_recording', 'get_recording', 'look', 'edit', 'undo', 'make_captions', 'export', 'check_job', 'cancel_job'] as const
+export const TOOL_NAMES = ['list_recordings', 'open_recording', 'get_recording', 'look', 'edit', 'undo', 'make_captions', 'export', 'check_job', 'cancel_job', 'topics'] as const
 export type ToolName = (typeof TOOL_NAMES)[number]
 
 /** more pictures at once would fill the memory of the program that asked */
@@ -192,6 +192,13 @@ export const TOOLS: readonly Tool[] = [
     name: 'cancel_job', title: 'Stop a job', annotations: writes,
     description: 'Stop the captions or the export that you started. Nothing half finished is left behind.',
     inputSchema: object({})
+  },
+  {
+    name: 'topics', title: 'Topics for the next recording', annotations: writes,
+    description: 'The list of what the user wants to talk about. They see it while recording, one topic after the other, and it is never in the video; each topic becomes a chapter. Without write you get the list.',
+    inputSchema: object({
+      write: { type: 'string', maxLength: 50_000, description: 'the whole new list, in place of the old one: read that first. One topic on each line, a few words; under it, indented by two spaces, short notes to talk from and links' }
+    })
   }
 ]
 

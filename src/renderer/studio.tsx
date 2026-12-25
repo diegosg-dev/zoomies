@@ -10,6 +10,7 @@ import {
   api, chooseDevice, chooseSource, micId, mics, recorder, recordingSince, refreshSources, remember, settings, source, sources,
   startRecording, startStream, stream, toggleInput, webcamId, webcams, windowActive
 } from './store'
+import { TopicsButton } from './topicsDialog'
 import { Brackets, Icon, Keys, Popover, type IconName } from './ui'
 
 const REFRESH_MS = 1500
@@ -303,6 +304,7 @@ export function Studio() {
             on="While recording, your other screen shows what is filmed, with the zooms" off="Your other screen stays free while recording"
           />
         )}
+        <TopicsButton />
         <CountdownPicker />
         {api.platform === 'win32' && (
           <button type="button" class="dock-item stream-button" disabled={!now} title="Opens a clean window with the zooms and your camera, for OBS to stream" onClick={() => void startStream()}>

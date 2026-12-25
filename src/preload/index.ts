@@ -60,6 +60,9 @@ const api: ZoomiesApi = {
   revealInFolder: call('export:reveal'),
   playFile: call('export:play'),
   copyText: call('text:copy'),
+  topics: call('topics:get'),
+  saveTopics: call('topics:save'),
+  onTopics: on('topics:changed'),
   dragFile: (path) => ipcRenderer.send('export:drag', path),
   onExportProgress: on('export:progress'),
 

@@ -68,6 +68,8 @@ export interface CaptureMarks {
   autoViews?: boolean
   /** the user chose a view, which counts until the next one; null = Zoomies decides again */
   views?: Array<{ atMs: number; view: SceneView | null }>
+  /** what the user began to talk about, from their list of topics */
+  topics?: Array<{ atMs: number; title: string }>
 }
 
 export interface MarkedZoom {
