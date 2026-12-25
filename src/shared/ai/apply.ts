@@ -64,7 +64,7 @@ export interface EditRequest {
   behavior?: {
     cut_silences?: boolean; cut_repeats?: boolean; auto_zoom?: boolean; auto_views?: boolean; zoom_strength?: number
     zoom_early?: number; zoom_stay?: number
-    speed?: ZoomSpeed; motion_blur?: number; voice?: number; computer_sound?: number
+    speed?: ZoomSpeed; motion_blur?: number; clean_voice?: boolean; even_voice?: boolean; voice?: number; computer_sound?: number
   }
 }
 
@@ -186,12 +186,11 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
   // ---------- what Zoomies does by itself comes first: it decides which zooms there are ----------
   const b = ask.behavior
   if (b) {
-    const { mic, system } = { mic: b.voice, system: b.computer_sound }
     project = {
       ...project,
       ...given({ cutSilences: b.cut_silences, cutRepeats: b.cut_repeats, autoZoom: b.auto_zoom, autoViews: b.auto_views, zoomStrength: b.zoom_strength }),
       motion: { ...project.motion, ...given({ speed: b.speed, blur: b.motion_blur, leadSec: b.zoom_early, staySec: b.zoom_stay }) },
-      audio: { ...project.audio, ...given({ mic, system }) }
+      audio: { ...project.audio, ...given({ mic: b.voice, system: b.computer_sound, clean: b.clean_voice, even: b.even_voice }) }
     }
     if (b.auto_views !== undefined && !files.webcam) problems.push('behavior.auto_views: this recording has no camera')
     if (Object.keys(b).length > 0) done.push('movement and sound')

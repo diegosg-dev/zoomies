@@ -121,7 +121,9 @@ export const EDIT_FIELDS: Record<string, Schema> = {
     zoom_stay: number(0.5, 6, `automatic zooms: seconds they stay after the last click, normally ${NORMAL_STAY_SEC}`),
     speed: choice(ZOOM_SPEEDS, 'how fast the camera moves'),
     motion_blur: number(0, 2, '1 = normal'),
-    voice: number(0, 2, 'loudness of the microphone, 1 = as recorded'),
+    clean_voice: flag('take noise between the words off the microphone (fans, typing), if there is any; laughs get a little quieter'),
+    even_voice: flag('the voice evenly loud, and as loud as in other videos'),
+    voice: number(0, 2, 'loudness of the microphone, 1 = normal'),
     computer_sound: number(0, 2, 'loudness of the computer, 1 = as recorded')
   }, [], 'What Zoomies does by itself, movement and sound.')
 }

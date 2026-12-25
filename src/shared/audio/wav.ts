@@ -29,3 +29,23 @@ export function parseWav(head: Uint8Array, fileBytes: number): WavFormat {
   }
   throw new Error('no sound in the WAV file')
 }
+
+/** The start of a 16-bit WAV file whose samples take `dataBytes`. */
+export function wavHead(channels: number, sampleRate: number, dataBytes: number): Uint8Array {
+  const h = new Uint8Array(44)
+  const v = new DataView(h.buffer)
+  const tag = (at: number, text: string): void => [...text].forEach((c, i) => (h[at + i] = c.charCodeAt(0)))
+  tag(0, 'RIFF')
+  v.setUint32(4, 36 + dataBytes, true)
+  tag(8, 'WAVEfmt ')
+  v.setUint32(16, 16, true)
+  v.setUint16(20, 1, true)
+  v.setUint16(22, channels, true)
+  v.setUint32(24, sampleRate, true)
+  v.setUint32(28, sampleRate * channels * 2, true)
+  v.setUint16(32, channels * 2, true)
+  v.setUint16(34, 16, true)
+  tag(36, 'data')
+  v.setUint32(40, dataBytes, true)
+  return h
+}

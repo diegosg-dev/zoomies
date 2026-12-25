@@ -1,6 +1,7 @@
 import type { CaptureSettings, CaptureSource } from './capture/capture'
 import type { AdoptedOverlay } from './ai/apply'
 import type { CutRange } from './audio/silence'
+import type { VoiceWish } from './audio/voice'
 import type { RecordingMeta } from './recording/io'
 import type { MotionSettings, ProjectFile, RecordingManifest, SceneView, ScreenSize, TimeRange, ZoomSpeed } from './recording/types'
 import type { SavedStyle, StyleParts } from './recording/styles'
@@ -253,6 +254,8 @@ export interface ZoomiesApi {
   savePoster(dir: string, jpeg: Uint8Array, videoSec: number): Promise<void>
 
   loadRecording(dir: string): Promise<RecordingLoad>
+  /** the microphone without noise and evenly loud; null = as recorded. Takes a while the first time. */
+  voice(dir: string, wish: VoiceWish): Promise<{ url: string; cleaned: boolean } | null>
   closeRecording(): Promise<void>
   /** the preview was started or stopped; on a busy computer it goes first while it plays */
   previewPlaying(on: boolean): void

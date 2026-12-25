@@ -78,6 +78,10 @@
         ]
       },
       {
+        "from": "assets/voice.rnnn",
+        "to": "voice.rnnn"
+      },
+      {
         "from": "LICENSES.md",
         "to": "LICENSES.md"
       }

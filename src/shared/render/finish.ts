@@ -1,11 +1,14 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { rename, rm, writeFile } from 'node:fs/promises'
+import { open, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { measureLoudness } from '../audio/decode'
 import { activityTimes, timelineFromLoudness, type TimelineMap } from '../audio/silence'
+import { voiceWish } from '../audio/voice'
+import { voiceSound } from '../audio/voiceFile'
+import { parseWav } from '../audio/wav'
 import { captionsToSrt } from '../captions/captions'
 import { chapterMetadata, finishedChapters } from '../edit/chapters'
 import type { RecordingMeta } from '../recording/io'
@@ -51,6 +54,17 @@ function finished(proc: ChildProcess, what: string): Promise<void> {
 
 const lengthOf = (o: SoundOptions): string => (o.timeline ? o.timeline.durationNew : o.meta.manifest.durationSec).toFixed(3)
 
+async function channelsOf(path: string): Promise<number> {
+  const file = await open(path, 'r')
+  try {
+    const head = Buffer.alloc(4096)
+    const { bytesRead } = await file.read(head, 0, head.length, 0)
+    return parseWav(head.subarray(0, bytesRead), (await file.stat()).size).channels
+  } finally {
+    await file.close()
+  }
+}
+
 /**
  * Make the soundtrack: mix all tracks, cut what is left out, encode. It does
  * not need the picture, so the app does it while the picture is being made.
@@ -59,10 +73,12 @@ const lengthOf = (o: SoundOptions): string => (o.timeline ? o.timeline.durationN
 export async function makeSound(o: SoundOptions, outPath: string, signal?: AbortSignal): Promise<string | null> {
   const { files, durationSec } = o.meta.manifest
   const { audio } = o.meta.project
-  const tracks = [
-    { file: files.micAudio, gain: audio?.mic ?? 1 },
-    { file: files.systemAudio, gain: audio?.system ?? 1 }
-  ].flatMap(({ file, gain }) => (file && existsSync(join(o.recordingDir, file)) ? [{ path: join(o.recordingDir, file), gain }] : []))
+  const voice = await voiceSound(o.ffmpeg, o.recordingDir, o.meta, voiceWish(audio))
+  const tracks: Array<{ path: string; gain: number }> = []
+  for (const { file, gain } of [{ file: voice?.file ?? files.micAudio, gain: audio?.mic ?? 1 }, { file: files.systemAudio, gain: audio?.system ?? 1 }]) {
+    const path = file && join(o.recordingDir, file)
+    if (path && existsSync(path)) tracks.push({ path, gain: gain * ((await channelsOf(path)) === 1 ? Math.SQRT2 : 1) })
+  }
   if (tracks.length === 0) return null
   signal?.throwIfAborted()
   const mixer = spawn(

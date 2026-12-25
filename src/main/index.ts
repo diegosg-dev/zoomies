@@ -2,6 +2,8 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeI
 import { existsSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
+import { voiceWish, type VoiceWish } from '../shared/audio/voice'
+import { voiceSound } from '../shared/audio/voiceFile'
 import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
 import { MISTAKE_KEYS, TOPIC_KEYS, VIEW_KEYS, ZOOM_KEYS, type TopicKey, type CaptionProgress, type EditorFocus, type ExportOptions, type ExportResult, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
@@ -409,6 +411,11 @@ app.whenReady().then(() => {
       cuts: await cutsOf(resolveFfmpegPath(), r.dir, r.meta),
       captionsDownloadBytes: captionsDownloadBytes()
     }
+  })
+  ipcMain.handle('recording:voice', async (_e, dir: string, wish: Partial<VoiceWish> | undefined) => {
+    const r = await recordingAt(insideRecordings(dir))
+    const voice = await voiceSound(resolveFfmpegPath(), r.dir, r.meta, voiceWish(wish))
+    return voice && { url: mediaUrlFor(join(r.dir, voice.file)), cleaned: voice.cleaned }
   })
   ipcMain.handle('recording:close', () => {
     assistant.forget(projectFile.openDir)

@@ -228,6 +228,9 @@ export function sanitizeProject(input: unknown): ProjectFile {
       ...(cursor.hidden === true ? { hidden: true } : {}),
       ...(cursor.clicks === false ? { clicks: false } : {})
     }),
-    ...filled('audio', { ...option('mic', audio.mic, 0, 2), ...option('system', audio.system, 0, 2) })
+    ...filled('audio', {
+      ...option('mic', audio.mic, 0, 2), ...option('system', audio.system, 0, 2),
+      ...(audio.clean === false ? { clean: false } : {}), ...(audio.even === false ? { even: false } : {})
+    })
   }
 }

@@ -79,6 +79,8 @@ function Preview({ session }: { session: EditorSession }) {
         api.previewPlaying(p)
       },
       onPeaks: (track, values, perSec) => (session.peaks.value = { ...session.peaks.value, [track]: values, perSec }),
+      voice: (wish) => api.voice(session.dir, wish),
+      onVoice: (state) => (session.voice.value = state),
       onError: (m) => toast('error', m)
     }).then(
       (player) => {

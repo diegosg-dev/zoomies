@@ -1,4 +1,5 @@
 import { segmentsToSchedule, splitSegments, type TimelineMap } from '../shared/audio/silence'
+import { voiceWish, type VoiceWish } from '../shared/audio/voice'
 import { effectiveTimeline, nextStart } from '../shared/edit/cuts'
 import type { RecordingLoad } from '../shared/ipc'
 import type { ProjectFile } from '../shared/recording/types'
@@ -27,6 +28,9 @@ export interface PlayerTime {
   moment: number
 }
 
+/** What is known of the prepared voice. Until it is there, the recorded one is heard. */
+export type VoiceState = 'making' | 'cleaned' | 'ready' | 'failed'
+
 export interface PreviewPlayerOptions {
   canvas: HTMLCanvasElement
   load: RecordingLoad
@@ -35,6 +39,9 @@ export interface PreviewPlayerOptions {
   onPlayingChange(playing: boolean): void
   /** how loud the recording is, `perSec` values per second, 0..1 */
   onPeaks(track: 'mic' | 'system', values: Float32Array, perSec: number): void
+  /** the microphone as it should be heard; null = as recorded */
+  voice(wish: VoiceWish): Promise<{ url: string; cleaned: boolean } | null>
+  onVoice(state: VoiceState): void
   onError(message: string): void
 }
 
@@ -220,6 +227,31 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   const setGains = (): void => {
     for (const { name, gain } of tracks) gain.gain.value = project.audio?.[name] ?? 1
   }
+  const recordedMic = tracks.find((t) => t.name === 'mic')?.file
+  let voiceKey = ''
+  /** Ask for the voice as the project wants it, and go over to it as soon as it is there. */
+  const bringVoice = (): void => {
+    const mic = tracks.find((t) => t.name === 'mic')
+    const wish = voiceWish(project.audio)
+    const key = JSON.stringify(wish)
+    if (!mic || !recordedMic || key === voiceKey) return
+    voiceKey = key
+    const use = (file: SoundFile, state: VoiceState): void => {
+      if (destroyed || key !== voiceKey) return
+      mic.file = file
+      opts.onVoice(state)
+      if (!playing) return
+      pausedAt = now()
+      void startFrom(pausedAt)
+    }
+    opts.onVoice('making')
+    opts.voice(wish).then(async (v) => use(v ? await openSound(v.url) : recordedMic, v?.cleaned ? 'cleaned' : 'ready')).catch((e: unknown) => {
+      console.error('voice:', e)
+      if (destroyed || key !== voiceKey) return
+      use(recordedMic, 'failed')
+      opts.onError('Your voice could not be prepared. You hear it as it was recorded.')
+    })
+  }
   const tell = (): void => {
     const t = now()
     opts.onTime({ t, duration: duration(), moment: toOld(t) })
@@ -228,6 +260,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   const applyProject = (): void => {
     timeline = effectiveTimeline(load.cuts, project, recorded)
     setGains()
+    bringVoice()
     const { backdrop: kind, image } = project.background
     const wanted = kind === 'image' ? image : undefined
     if (wanted !== backdropFile) {

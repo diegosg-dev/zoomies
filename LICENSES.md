@@ -10,6 +10,7 @@
 | uiohook-napi 1.5.5 | MIT; contains libuiohook, LGPL-3.0 | https://github.com/SnosMe/uiohook-napi |
 | koffi 3.5.1 | MIT | https://github.com/Koromix/koffi |
 | mediabunny 1.66.8 | MPL-2.0, unmodified | https://github.com/Vanilagy/mediabunny |
+| Noise filter "somnolent-hogwash" (`resources/voice.rnnn`) | none claimed: its makers state that the trained models are not subject to copyright | https://github.com/GregorR/rnnoise-models |
 | Inter (font for captions) | OFL-1.1 | https://github.com/rsms/inter |
 | Mona Sans (font of the app) | OFL-1.1 | https://github.com/github/mona-sans |
 | Preact 11.3.0 | MIT | https://github.com/preactjs/preact |

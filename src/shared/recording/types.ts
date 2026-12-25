@@ -260,8 +260,11 @@ export interface ProjectFile {
   /** automatic cuts overlapping these ranges are not made */
   keep?: TimeRange[]
   cursor?: { size?: number; hidden?: boolean; clicks?: boolean }
-  /** loudness, 1 = as recorded */
-  audio?: { mic?: number; system?: number }
+  /**
+   * Loudness, 1 = normal. `clean`: noise between the words is taken off the microphone, `even`: it is as loud as in
+   * other videos, and evenly so; both default true.
+   */
+  audio?: { mic?: number; system?: number; clean?: boolean; even?: boolean }
 }
 
 export const defaultProjectFile = (): ProjectFile => ({

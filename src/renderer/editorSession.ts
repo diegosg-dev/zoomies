@@ -11,7 +11,7 @@ import type { RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
 import { applyStyle } from '../shared/recording/styles'
 import type { Chapter, Overlay, ProjectFile, SceneView, TimeRange } from '../shared/recording/types'
-import type { PlayerTime, PreviewPlayer } from './player'
+import type { PlayerTime, PreviewPlayer, VoiceState } from './player'
 import { api, dateOf, failed, messageOf, toast } from './store'
 
 export type Selection =
@@ -53,6 +53,7 @@ export class EditorSession {
   readonly player = signal<PreviewPlayer | null>(null)
   readonly time
   readonly playing = signal(false)
+  readonly voice = signal<VoiceState>('making')
   readonly peaks = signal<{ mic?: Float32Array; system?: Float32Array; perSec: number }>({ perSec: 1 })
   readonly selection = signal<Selection>(null)
   readonly panel = signal<Panel>('look')

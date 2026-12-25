@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseWav } from './wav'
+import { parseWav, wavHead } from './wav'
 
 const u32 = (n: number): number[] => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255]
 const text = (s: string): number[] => [...s].map((c) => c.charCodeAt(0))
@@ -26,4 +26,9 @@ describe('parseWav', () => {
     expect(() => parseWav(wav(fmt(24), chunk('data', [])), 60)).toThrow('16-bit')
     expect(() => parseWav(wav(fmt()), 60)).toThrow('no sound')
   })
+})
+
+it('writes a head that it can read', () => {
+  const head = wavHead(2, 48000, 4000)
+  expect(parseWav(head, 4044)).toEqual({ channels: 2, sampleRate: 48000, frameBytes: 4, dataStart: 44, frames: 1000 })
 })

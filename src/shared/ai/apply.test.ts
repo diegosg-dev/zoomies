@@ -133,12 +133,12 @@ describe('applyEdit', () => {
   it('sets look and behavior, and shows a chosen wallpaper or color', () => {
     const { project } = edit({
       look: { title: 'New', aspect: '9:16', wallpaper: 'lagoon', padding: 10, corners: 4, pointer: false, pointer_size: 1.5, highlight_clicks: false, camera_corner: 'tl', camera_shape: 'circle', camera_size: 1.4, camera_mirror: true },
-      behavior: { cut_silences: false, auto_views: true, zoom_strength: 0.8, speed: 'calm', zoom_early: 0.5, zoom_stay: 4, motion_blur: 0, voice: 1.5, computer_sound: 0 }
+      behavior: { cut_silences: false, auto_views: true, zoom_strength: 0.8, speed: 'calm', zoom_early: 0.5, zoom_stay: 4, motion_blur: 0, voice: 1.5, computer_sound: 0, clean_voice: false, even_voice: true }
     }, meta({ background: { ...defaultProjectFile().background, backdrop: 'solid' } }))
     expect(project).toMatchObject({
       title: 'New', aspect: '9:16', background: { backdrop: 'wallpaper', wallpaper: 'lagoon', paddingPx: 10, cornerRadiusPx: 4 }, cursor: { hidden: true, size: 1.5, clicks: false },
       webcamBubble: { enabled: true, corner: 'tl', shape: 'circle', size: 1.4, mirror: true }, cutSilences: false, autoViews: true, zoomStrength: 0.8,
-      motion: { speed: 'calm', blur: 0, leadSec: 0.5, staySec: 4 }, audio: { mic: 1.5, system: 0 }
+      motion: { speed: 'calm', blur: 0, leadSec: 0.5, staySec: 4 }, audio: { mic: 1.5, system: 0, clean: false }
     })
     expect(edit({ look: { color: '#112233' } }).project.background).toMatchObject({ backdrop: 'gradient', color: '#112233' })
     expect(sanitizeProject(project)).toEqual(project)

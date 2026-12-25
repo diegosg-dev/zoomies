@@ -17,7 +17,7 @@ export function settingsOf(p: ProjectFile, camera: boolean): { look: object; beh
     behavior: {
       cut_silences: p.cutSilences !== false, cut_repeats: p.cutRepeats !== false, auto_zoom: p.autoZoom !== false, ...(camera ? { auto_views: p.autoViews === true } : {}),
       zoom_strength: p.zoomStrength ?? 1, zoom_early: motion.leadSec ?? 0, zoom_stay: motion.staySec ?? NORMAL_STAY_SEC,
-      speed: motion.speed ?? 'normal', motion_blur: motion.blur ?? 1, voice: audio.mic ?? 1, computer_sound: audio.system ?? 1
+      speed: motion.speed ?? 'normal', motion_blur: motion.blur ?? 1, clean_voice: audio.clean !== false, even_voice: audio.even !== false, voice: audio.mic ?? 1, computer_sound: audio.system ?? 1
     },
     ...(p.captions ? { captions: { show: p.captions.enabled, size: p.captions.size ?? 1 } } : {})
   }

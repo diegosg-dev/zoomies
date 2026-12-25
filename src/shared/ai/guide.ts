@@ -165,7 +165,8 @@ All of these are optional:
 ${json(EXAMPLES.look)}
 
 \`aspect\`: 16:9, 9:16, 1:1, 4:5. \`motion.speed\`: calm, normal, quick, instant. \`backdrop\`: wallpaper, gradient, solid, blur.
-\`corner\`: tl, tr, bl, br. Loudness 1 = as recorded, up to 2.
+\`corner\`: tl, tr, bl, br. Loudness 1 = normal, up to 2. By itself noise is taken off the
+microphone and the voice made evenly loud; \`"audio": { "clean": false, "even": false }\` leaves it as recorded.
 
 Captions are in \`captions.segments\`. Fix a misheard word in \`text\` and in \`words\` alike; keep their times.
 `

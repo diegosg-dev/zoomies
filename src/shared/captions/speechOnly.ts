@@ -1,6 +1,6 @@
 import { open } from 'node:fs/promises'
 import { makeTimelineMap, type CutRange, type TimelineMap } from '../audio/silence'
-import { parseWav } from '../audio/wav'
+import { parseWav, wavHead } from '../audio/wav'
 
 /**
  * A speech program that hears nothing for a while makes something up, and takes the wrong language for the
@@ -44,20 +44,7 @@ export async function writeSpeechOnly(from: string, to: string, cuts: CutRange[]
         at += bytesRead
       }
     }
-    const h = Buffer.alloc(44)
-    h.write('RIFF', 0)
-    h.writeUInt32LE(at - 8, 4)
-    h.write('WAVEfmt ', 8)
-    h.writeUInt32LE(16, 16)
-    h.writeUInt16LE(1, 20)
-    h.writeUInt16LE(channels, 22)
-    h.writeUInt32LE(sampleRate, 24)
-    h.writeUInt32LE(sampleRate * frameBytes, 28)
-    h.writeUInt16LE(frameBytes, 32)
-    h.writeUInt16LE(16, 34)
-    h.write('data', 36)
-    h.writeUInt32LE(at - 44, 40)
-    await target.write(h, 0, 44, 0)
+    await target.write(wavHead(channels, sampleRate, at - 44), 0, 44, 0)
     return map
   } finally {
     await Promise.all([source.close(), target.close()])

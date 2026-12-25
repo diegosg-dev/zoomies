@@ -10,7 +10,8 @@ const volume = (gain = 1): string => (gain === 1 ? '' : `volume=${gain.toFixed(3
 /**
  * FFmpeg filter graph that mixes the separate audio tracks (inputs 0, 1, ...)
  * into one stereo track [aout] of exactly the recording's length, kept from
- * clipping. `gains` make tracks louder or quieter. Silence is cut afterwards,
+ * clipping. `gains` make tracks louder or quieter; one with a single channel needs √2 to stay as loud as it
+ * was, because FFmpeg shares it out between the two loudspeakers. Silence is cut afterwards,
  * on the mixed samples.
  */
 export function audioMixGraph(tracks: number, durationSec: number, gains: number[] = []): string {

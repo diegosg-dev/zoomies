@@ -35,6 +35,7 @@ const api: ZoomiesApi = {
   savePoster: call('recordings:poster'),
 
   loadRecording: call('recording:load'),
+  voice: call('recording:voice'),
   closeRecording: call('recording:close'),
   previewPlaying: (on) => ipcRenderer.send('preview:playing', on),
   onProjectChanged: on('project:changed'),

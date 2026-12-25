@@ -375,11 +375,13 @@ function Camera({ session }: P) {
 }
 
 function Sound({ session }: P) {
-  const { project, load, duration } = session
+  const { project, load, duration, voice } = session
   const { audio, cutSilences } = project.value
   const { micAudio, systemAudio } = load.media
   const quiet = load.cuts.reduce((a, c) => a + c.end - c.start, 0)
   const set = (change: NonNullable<ProjectFile['audio']>): void => session.edit((p) => ({ ...p, audio: { ...p.audio, ...change } }), `sound-${Object.keys(change).join()}`)
+  const noise = audio?.clean === false ? 'Fans, typing and hum between your words'
+    : { making: 'Listening to your recording…', cleaned: 'Found some and took it out', ready: 'None found in this recording', failed: 'This did not work; you hear the recording as it is' }[voice.value]
   const level = (v: number): string => (v === 0 ? 'Off' : `${Math.round(v * 100)}%`)
   return (
     <>
@@ -390,6 +392,12 @@ function Sound({ session }: P) {
           onChange={(on) => session.edit((p) => ({ ...p, cutSilences: on }))}
         />
       </Group>
+      {micAudio && (
+        <Group title="Your voice">
+          <Switch on={audio?.clean !== false} label="Remove noise" hint={noise} onChange={(on) => set({ clean: on ? undefined : false })} />
+          <Switch on={audio?.even !== false} label="Even loudness" hint="As loud as other videos, all the way through" onChange={(on) => set({ even: on ? undefined : false })} />
+        </Group>
+      )}
       <Group title="Volume">
         {micAudio && <Slider label="Microphone" value={audio?.mic ?? 1} min={0} max={2} normal={1} show={level} onChange={(mic) => set({ mic })} />}
         {systemAudio && <Slider label="Computer" value={audio?.system ?? 1} min={0} max={2} normal={1} show={level} onChange={(system) => set({ system })} />}
