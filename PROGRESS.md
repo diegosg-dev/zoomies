@@ -969,3 +969,45 @@ His own 55 s clip was measured (on a copy), with the installed 0.12.0.
 - 442/442 tests, typecheck.
 - Filmed a test window in the real app with the live view and a zoom: saved with `shown`, all processes went first and gave it back.
 - **Not checked:** a whole screen filmed while other work keeps the PC busy, how smooth the live view is then, Diego's eyes.
+
+## Faster and lighter — 2026-12-25 (Diego: "my friend ... said there's 10x improvements to be made, efficiency, memory, speed, but also quality") — version 0.12.2
+
+**10x in two places, not overall.** Old = 0.12.1 and new, run in turns on this laptop with other programs open:
+
+| | 0.12.1 | 0.12.2 |
+|---|---|---|
+| Names of windows and screens | 340-750 ms | 2-15 ms |
+| Start until Record can be pressed | 2.2-2.7 s | 1.6-1.7 s |
+| Opening a 10-minute recording, first time | 1.0-1.3 s | 1.2-1.4 s |
+| The same after a restart | 1.0-1.3 s | 0.44 s |
+| Editor with 10 minutes of sound, highest / settled | 1147-1540 / 903-971 MB | 723-771 / 582-602 MB |
+| Export with camera, 17.4 s of 1080p60 | 13.9-18.8 s, mean 15.9 | 12.1-12.9 s |
+| Start screen (`check:load`) | 539 MB | 517 MB |
+| Live for OBS (`check:load`) | 758 MB | 775 MB: not better |
+
+- **Export and preview waited for the graphics chip after every picture** (`gl.getError()` in `optics.ts`: 55 % of the time of
+  the export's thread, measured with the start screen's live picture running). Now once per picture size. The three lanes also threw each other's screen picture off the chip: room for four.
+- **Lanes take neighbouring parts** (`shareOut`). Taking every third one meant decoding the camera twice.
+- **The export's progress bar slowed the export:** its gliding redrew the whole window nearly all the time. It moves in steps now.
+- **Sound in the editor is read in pieces** (from `main`, but clock and sound start together once the first piece is there). Before,
+  all of it was in memory, and long recordings were played at a lower quality to make it fit: 31 kHz at 10 minutes, about
+  10 kHz at 30. Now always as recorded. Pieces join without a gap (measured: 0 samples), also after a jump.
+- **Pauses are looked for once per recording** and kept in `pauses.json` next to it. Same cuts as before. Count up `PAUSES_VERSION`
+  in `exporter.ts` when silences are found in another way.
+- **Names of windows come from Windows itself**; Electron, which looks at every window, is only asked for the pictures once the list is open.
+- The hidden window for camera and export opens when the pointer goes for Record, and closes after 100 s without work.
+- The camera writes a complete picture every 2 s (Chromium's own choice was 3.4-6.8), so cuts in new recordings have less to decode.
+- The installed app no longer tries out its own FFmpeg at every start, which stopped everything for a third of a second.
+- New: `npm run check:speed`, under a minute. Drives the real screens with a made-up recording.
+- **`check:load` was broken since 0.12.0:** at its end it pressed Record instead of Close window. Repaired.
+
+**Checked:** 457/457 tests, typecheck. In the real app: old and new export compared picture by picture (521, the worst 42 dB, half
+above 62 dB, same length and size); cancelled and exported again; vertical, 720p, without camera, one second long. A test window
+recorded with Chromium's made-up camera and microphone: starts no later than before. The new list has the same windows and names as Electron's.
+**Not checked:** a real camera or microphone, OBS, other graphics cards, `check:stream` (it takes the mouse), listening to the preview with ears,
+the effect on the preview's smoothness.
+**The packaged 0.12.2** (`dist/win-unpacked`, another session testing on the same PC): ready to record in 1.1-2.3 s in seven of nine starts, export
+11.1 s; right after building, with the virus scanner at work, 5.0 s and 25 s. One start took 14.3 s and did not happen again in six more; cause not found.
+**Tried and not used:** the camera straight from the decoder instead of over a canvas: slower (14.5-14.8 s).
+**What limits the export now:** one thread in Chromium's graphics process is 100 % busy while the chip itself is about half idle. Each picture
+goes there in about three separate drawings. See roadmap 4.2.

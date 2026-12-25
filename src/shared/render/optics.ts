@@ -117,14 +117,29 @@ export function sweep(shot: Shot): number {
   return most * scale
 }
 
+/**
+ * Pictures that stay on the graphics card. An export draws several parts of a video in turn, each with a
+ * picture of its own; with room for only one, a screen that stands still was sent again for every frame.
+ */
+const KEPT = 4
+
+interface Slot {
+  texture: WebGLTexture
+  /** the picture in it; null = none, or one that may have changed */
+  key: string | null
+  mipmaps: boolean
+  /** size of the pictures that are known to arrive */
+  checked: string
+}
+
 const UNIFORMS = ['size', 'view', 'opens', 'closes', 'scale', 'lod', 'crispness', 'samples'] as const
 
 export class Optics {
   private readonly canvas = new OffscreenCanvas(16, 16)
   private readonly gl: WebGL2RenderingContext
   private readonly at: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>
-  private shown: string | null = null
-  private mipmaps = false
+  /** the one used last comes last */
+  private readonly slots: Slot[] = []
 
   private constructor() {
     const gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true })
@@ -143,15 +158,35 @@ export class Optics {
     }
     gl.useProgram(program)
     this.at = Object.fromEntries(UNIFORMS.map((u) => [u, gl.getUniformLocation(program, u)])) as typeof this.at
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    this.addSlot()
     // The driver finishes the program when it is used for the first time, which can take seconds
     // on a busy computer. Now nobody notices; otherwise it would be in the middle of the first zoom.
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
     gl.uniform1i(this.at.samples, 1)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+  }
+
+  private addSlot(): Slot {
+    const { gl } = this
+    const slot: Slot = { texture: gl.createTexture(), key: null, mipmaps: false, checked: '' }
+    gl.bindTexture(gl.TEXTURE_2D, slot.texture)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    this.slots.push(slot)
+    return slot
+  }
+
+  /** The place that has this picture, or else the one to put it in; pictures without a name share one. */
+  private slotFor(key: string | null): Slot {
+    const { slots, gl } = this
+    let at = slots.findIndex((s) => s.key === key)
+    if (at < 0 && slots.length < KEPT) return this.addSlot()
+    if (at < 0) at = 0
+    const [slot] = slots.splice(at, 1)
+    slots.push(slot!)
+    gl.bindTexture(gl.TEXTURE_2D, slot!.texture)
+    return slot!
   }
 
   /** null where the graphics card cannot do it */
@@ -176,17 +211,25 @@ export class Optics {
       canvas.width = Math.max(canvas.width, width)
       canvas.height = Math.max(canvas.height, height)
     }
-    if (texture.key === null || texture.key !== this.shown) {
+    const slot = this.slotFor(texture.key)
+    if (texture.key === null || texture.key !== slot.key) {
       texture.send((image) => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image))
-      if (gl.getError() !== gl.NO_ERROR) return null
-      this.shown = texture.key
-      this.mipmaps = false
+      // Asking for errors waits until the graphics card has done everything it was given, which took
+      // more than half of an export. What can go wrong depends on the size, so once for each is enough.
+      const size = `${texture.width}x${texture.height}`
+      if (slot.checked !== size) {
+        slot.key = null
+        if (gl.getError() !== gl.NO_ERROR) return null
+        slot.checked = size
+      }
+      slot.key = texture.key
+      slot.mipmaps = false
     }
     const scale = width / view.w
     const smaller = scale < 0.7
-    if (smaller && !this.mipmaps) {
+    if (smaller && !slot.mipmaps) {
       gl.generateMipmap(gl.TEXTURE_2D)
-      this.mipmaps = true
+      slot.mipmaps = true
     }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, smaller ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
     gl.viewport(0, canvas.height - height, width, height)

@@ -8,6 +8,8 @@ import type { Rect } from '../../shared/recording/types'
 interface Api {
   monitorAt(x: number, y: number): string
   windowArea(hwnd: string): Rect | null
+  /** every window a user would call one, the front one first */
+  windows(): Array<{ hwnd: string; title: string }>
   /**
    * Whether Ctrl and the left Alt are down right now. Only these two are ever
    * asked for. The right one is AltGr, which many keyboards need for @ and €.
@@ -40,6 +42,30 @@ async function load(): Promise<Api> {
   const GetCursorPos = user32.func('GetCursorPos', 'bool', [koffi.out(koffi.pointer(POINT))])
   const WindowFromPoint = user32.func('WindowFromPoint', 'intptr_t', [POINT])
   const GetWindowThreadProcessId = user32.func('GetWindowThreadProcessId', 'uint32_t', ['intptr_t', koffi.out(koffi.pointer('uint32_t'))])
+  const IsWindowVisible = user32.func('IsWindowVisible', 'bool', ['intptr_t'])
+  const GetTopWindow = user32.func('GetTopWindow', 'intptr_t', ['intptr_t'])
+  const GetWindow = user32.func('GetWindow', 'intptr_t', ['intptr_t', 'uint32_t'])
+  const GetWindowLong = user32.func('GetWindowLongW', 'int32_t', ['intptr_t', 'int'])
+  const GetWindowText = user32.func('GetWindowTextW', 'int', ['intptr_t', koffi.out('uint16_t *'), 'int'])
+  const GetClassName = user32.func('GetClassNameW', 'int', ['intptr_t', koffi.out('uint16_t *'), 'int'])
+  const DwmGetWindowAttribute = koffi.load('dwmapi.dll').func('DwmGetWindowAttribute', 'int32_t', ['intptr_t', 'uint32_t', koffi.out(koffi.pointer('uint32_t')), 'uint32_t'])
+  const text = new Uint16Array(512)
+  const read = (length: number): string => String.fromCharCode(...text.subarray(0, length))
+  const NEXT = 2
+  const OWNER = 4
+  const EX_STYLE = -20
+  const APP_WINDOW = 0x40000
+  const CLOAKED = 14
+  /** the desktop itself, and the inside of apps whose frame is a window of its own */
+  const NOT_WINDOWS = ['Progman', 'WorkerW', 'Button', 'Windows.UI.Core.CoreWindow']
+  const isWindow = (h: number | bigint): boolean => {
+    if (!IsWindowVisible(h) || IsIconic(h)) return false
+    if (Number(GetWindow(h, OWNER)) !== 0 && ((GetWindowLong(h, EX_STYLE) as number) & APP_WINDOW) === 0) return false
+    // apps that sleep, and windows on another virtual desktop
+    const hidden = [0]
+    if (DwmGetWindowAttribute(h, CLOAKED, hidden, 4) === 0 && hidden[0] !== 0) return false
+    return !NOT_WINDOWS.includes(read(GetClassName(h, text, text.length) as number))
+  }
   const NEAREST = 2
   const BOTTOM = 1
   const NO_ACTIVATE = 0x0010
@@ -61,6 +87,17 @@ async function load(): Promise<Api> {
     mouseDown: () => [0x01, 0x02, 0x04].some(down),
     aimKeysDown: () => down(LEFT_ALT) && down(CTRL) && !down(RIGHT_ALT),
     monitorAt: (x, y) => String(MonitorFromPoint({ x, y }, NEAREST)),
+    windows() {
+      const out: Array<{ hwnd: string; title: string }> = []
+      // windows can change places while they are counted, so there is an end to it
+      let h = GetTopWindow(0) as number | bigint
+      for (let i = 0; Number(h) !== 0 && i < 5000; i++, h = GetWindow(h, NEXT) as number | bigint) {
+        if (!isWindow(h)) continue
+        const title = read(GetWindowText(h, text, text.length) as number)
+        if (title && !out.some((w) => w.hwnd === String(h))) out.push({ hwnd: String(h), title })
+      }
+      return out
+    },
     // the part without title bar and borders, which is what gets captured
     windowArea(hwnd) {
       const h = BigInt(hwnd)

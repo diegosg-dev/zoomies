@@ -36,9 +36,13 @@ let resolved: string | null = null
 export function resolveFfmpegPath(projectRoot = process.cwd()): string {
   if (resolved) return resolved
   const { resourcesPath } = process as { resourcesPath?: string }
+  const shipped = resourcesPath && resolve(resourcesPath, 'ffmpeg', EXE)
+  // Zoomies' own copy was checked when it was packed. Trying it out took a third of a
+  // second at every start, longer on a busy computer, and nothing else could happen meanwhile.
+  if (!process.env.ZOOMIES_FFMPEG && shipped && existsSync(shipped)) return (resolved = shipped)
   const candidates = [
     process.env.ZOOMIES_FFMPEG,
-    resourcesPath && resolve(resourcesPath, 'ffmpeg', EXE),
+    shipped,
     resolve(projectRoot, '.tools', process.platform === 'win32' ? `win/ffmpeg/${EXE}` : EXE),
     'ffmpeg'
   ].filter((c): c is string => typeof c === 'string' && c.length > 0 && (c === 'ffmpeg' || existsSync(c)))

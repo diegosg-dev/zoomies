@@ -82,7 +82,8 @@ export interface MarkedZoom {
 }
 
 export interface CaptureBackend {
-  listSources(): Promise<CaptureSource[]>
+  /** `pictures`: with a small picture and an icon of each, which takes much longer */
+  listSources(pictures?: boolean): Promise<CaptureSource[]>
   createRecorder(): Recorder
 }
 

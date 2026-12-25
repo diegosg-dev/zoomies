@@ -46,8 +46,27 @@ export interface BackendDeps {
 
 /** Records the real screen, on Windows and (for development) on Linux with X11. */
 export function createCaptureBackend(deps: BackendDeps): CaptureBackend {
+  const displaySource = (d: Display, displays: Display[]): CaptureSource => ({
+    id: `screen:${d.id}`,
+    kind: 'screen',
+    name: displays.length === 1 ? 'Entire screen' : d.id === screen.getPrimaryDisplay().id ? 'Main screen' : `Screen ${displays.indexOf(d) + 1}`,
+    rect: physicalArea(d)
+  })
+  /** Asked of Windows directly: Electron looks at every window first, which took seconds on a busy computer. */
+  const names = async (): Promise<CaptureSource[]> => {
+    const displays = screen.getAllDisplays()
+    const { windows, windowArea } = await windowsApi()
+    return [
+      ...displays.map((d) => displaySource(d, displays)),
+      ...windows().flatMap(({ hwnd, title }): CaptureSource[] => {
+        const rect = deps.isOwnWindow(title) ? null : windowArea(hwnd)
+        return rect ? [{ id: `window:${hwnd}:0`, kind: 'window', name: title, rect }] : []
+      })
+    ]
+  }
   return {
-    async listSources() {
+    async listSources(pictures = true) {
+      if (!pictures && isWindows) return names()
       const displays = screen.getAllDisplays()
       const found = await desktopCapturer.getSources({
         types: isWindows ? ['screen', 'window'] : ['screen'],
@@ -56,18 +75,10 @@ export function createCaptureBackend(deps: BackendDeps): CaptureBackend {
       })
       const out: CaptureSource[] = []
       for (const [i, s] of found.entries()) {
-        const thumbnail = s.thumbnail.isEmpty() ? undefined : s.thumbnail.toDataURL()
+        const thumbnail = s.thumbnail.isEmpty() ? undefined : `data:image/jpeg;base64,${s.thumbnail.toJPEG(82).toString('base64')}`
         if (s.id.startsWith('screen:')) {
           const d = displays.find((x) => String(x.id) === s.display_id) ?? displays[i] ?? displays[0]!
-          const area = physicalArea(d)
-          const main = d.id === screen.getPrimaryDisplay().id
-          out.push({
-            id: `screen:${d.id}`,
-            kind: 'screen',
-            name: displays.length === 1 ? 'Entire screen' : main ? 'Main screen' : `Screen ${i + 1}`,
-            rect: area,
-            thumbnail
-          })
+          out.push({ ...displaySource(d, displays), thumbnail })
         } else if (!deps.isOwnWindow(s.name)) {
           const area = (await windowsApi()).windowArea(hwndOf(s.id))
           const icon = s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.resize({ width: 32 }).toDataURL() : undefined

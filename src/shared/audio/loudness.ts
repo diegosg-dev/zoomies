@@ -10,22 +10,32 @@ export function loudness(samples: Float32Array): number {
 }
 
 /**
- * Loudest sample of each of `count` equal parts, 0..1, for drawing a waveform.
- * The result is scaled so that a quiet recording still fills the track.
+ * Loudest sample of each of `count` equal parts, 0..1, for drawing a waveform. Fed in
+ * pieces, so that long sound never has to be in memory at once.
  */
-export function peaks(samples: Float32Array, count: number): Float32Array {
-  const out = new Float32Array(count)
-  const step = samples.length / count
-  let top = 0
-  for (let i = 0; i < count; i++) {
-    let max = 0
-    const end = Math.min(samples.length, Math.floor((i + 1) * step))
-    for (let j = Math.floor(i * step); j < end; j++) max = Math.max(max, Math.abs(samples[j]!))
-    out[i] = max
-    top = Math.max(top, max)
+export class WaveformMeter {
+  private readonly tops: Float32Array
+  private seen = 0
+
+  /** `length`: samples of one channel that will come */
+  constructor(count: number, private readonly length: number) {
+    this.tops = new Float32Array(count)
   }
-  // pure noise stays small instead of being blown up to full height
-  const gain = 1 / Math.max(0.05, top)
-  for (let i = 0; i < count; i++) out[i]! *= gain
-  return out
+
+  /** 16-bit samples of all channels, taking turns; the first channel counts */
+  push(samples: Int16Array, channels = 1): void {
+    const { tops, length } = this
+    for (let i = 0; i < samples.length; i += channels) {
+      const at = Math.min(tops.length - 1, Math.floor((this.seen++ * tops.length) / length))
+      const height = Math.abs(samples[i]!) / 32768
+      if (height > tops[at]!) tops[at] = height
+    }
+  }
+
+  /** scaled so that a quiet recording still fills the track */
+  result(): Float32Array {
+    // pure noise stays small instead of being blown up to full height
+    const gain = 1 / Math.max(0.05, this.tops.reduce((a, b) => Math.max(a, b), 0))
+    return this.tops.map((v) => v * gain)
+  }
 }

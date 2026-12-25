@@ -15,6 +15,9 @@ export type RenderProgress = (done: number, total: number, picture?: Uint8Array)
 
 type Result<M extends keyof EngineMethods> = Awaited<ReturnType<EngineMethods[M]>>
 
+/** Longer than encoders are kept for an export (engine/encoders.ts). */
+const IDLE_MS = 100_000
+
 /** Runs the hidden engine window and writes what it produces to disk. */
 export class EngineClient {
   private win: BrowserWindow | null = null
@@ -24,15 +27,17 @@ export class EngineClient {
   private trackDir: string | null = null
   private video: FileHandle | null = null
   private onProgress: RenderProgress | null = null
+  private idle: NodeJS.Timeout | null = null
   /** loudness of the microphone while it is recorded */
   onLevel: ((value: number) => void) | null = null
 
-  constructor(private readonly load: (win: BrowserWindow) => Promise<void>) {
+  constructor(private readonly load: (win: BrowserWindow) => Promise<void>, private readonly idleMs = IDLE_MS) {
     const mine = (e: IpcMainEvent | IpcMainInvokeEvent): boolean => e.sender === this.win?.webContents
     ipcMain.on('engine:result', (e, id: number, r: { value?: unknown; error?: string }) => {
       if (!mine(e)) return
       const call = this.calls.get(id)
       this.calls.delete(id)
+      this.restLater()
       if (r.error !== undefined) call?.reject(new Error(r.error))
       else call?.resolve(r.value)
     })
@@ -56,6 +61,7 @@ export class EngineClient {
 
   private window(): Promise<BrowserWindow> {
     if (this.ready) return this.ready
+    if (this.idle) clearTimeout(this.idle) // it was meant for the window before
     const ready = (async () => {
       const win = new BrowserWindow({
         show: false,
@@ -102,6 +108,7 @@ export class EngineClient {
       started.catch(() => {}) // load() below may fail first
       await this.load(win)
       await started
+      this.restLater()
       return win
     })()
     this.ready = ready
@@ -128,6 +135,13 @@ export class EngineClient {
     void this.window().catch((e) => console.error('engine:', e))
   }
 
+  /** Close the window once nothing has been asked of it for a while; whoever needs it next opens it again. */
+  private restLater(): void {
+    if (this.idle) clearTimeout(this.idle)
+    this.idle = setTimeout(() => this.rest(), this.idleMs)
+    this.idle.unref()
+  }
+
   /** Close the window until it is needed again, unless it is at work. */
   rest(): void {
     if (this.calls.size === 0 && !this.trackDir && !this.video) this.win?.destroy()
@@ -148,6 +162,7 @@ export class EngineClient {
       await this.call('stopTracks')
     } finally {
       this.trackDir = null
+      this.restLater()
     }
   }
 

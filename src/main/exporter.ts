@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, rm, stat } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { CutRange } from '../shared/audio/silence'
 import { CUT_GRID_FPS, effectiveTimeline } from '../shared/edit/cuts'
@@ -9,18 +9,42 @@ import type { VideoAspect } from '../shared/recording/types'
 import { finishExport, makeSound, planCuts } from '../shared/render/finish'
 import { videoSizes } from '../shared/render/scenePlan'
 import type { EngineClient, RenderProgress } from './engineClient'
+import { replaceFile } from './library'
 
 const silences = new Map<string, Promise<CutRange[]>>()
+const PAUSES = 'pauses.json'
+/** Count this up when silences are found in another way, or recordings keep the old ones. */
+const PAUSES_VERSION = 1
+
+/** What was found when the recording was opened before. Null: not yet, or it cannot be read. */
+async function savedPauses(dir: string, key: string): Promise<CutRange[] | null> {
+  try {
+    const saved = JSON.parse(await readFile(join(dir, PAUSES), 'utf8')) as { version?: unknown; of?: unknown; pauses?: unknown }
+    if (saved.version !== PAUSES_VERSION || saved.of !== key || !Array.isArray(saved.pauses)) return null
+    const pauses = saved.pauses as CutRange[]
+    return pauses.every((p) => Number.isFinite(p?.start) && Number.isFinite(p.end) && p.start < p.end) ? pauses : null
+  } catch {
+    return null
+  }
+}
 
 /**
  * The silences of a recording, whether or not they are being cut. The recording
- * never changes, so listening through it once is enough.
+ * never changes, so listening through it once is enough: what was found is kept
+ * next to it. An hour of sound takes several seconds to listen to.
  */
 export function cutsOf(ffmpeg: string, dir: string, meta: RecordingMeta): Promise<CutRange[]> {
-  const key = `${dir}|${meta.manifest.createdAt}|${meta.manifest.durationSec}`
+  const of = `${meta.manifest.createdAt}|${meta.manifest.durationSec}`
+  const key = `${dir}|${of}`
   let found = silences.get(key)
   if (!found) {
-    found = planCuts(ffmpeg, dir, meta, CUT_GRID_FPS).then((t) => t?.cuts ?? [])
+    found = savedPauses(dir, of).then(async (saved) => {
+      if (saved) return saved
+      const pauses = (await planCuts(ffmpeg, dir, meta, CUT_GRID_FPS))?.cuts ?? []
+      // only saves time; a full disk must not keep the recording from opening
+      await replaceFile(join(dir, PAUSES), JSON.stringify({ version: PAUSES_VERSION, of, pauses }) + '\n').catch((e) => console.error('pauses:', e))
+      return pauses
+    })
     silences.set(key, found)
     found.catch(() => silences.delete(key)) // try again next time
   }

@@ -4,8 +4,8 @@ import { rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { decodeAudioPcm } from '../audio/decode'
-import { activityTimes, buildTimelineMap, type TimelineMap } from '../audio/silence'
+import { measureLoudness } from '../audio/decode'
+import { activityTimes, timelineFromLoudness, type TimelineMap } from '../audio/silence'
 import { captionsToSrt } from '../captions/captions'
 import type { RecordingMeta } from '../recording/io'
 import { audioMixGraph, MIX_RATE, PcmCutter } from './audioMix'
@@ -16,8 +16,7 @@ import { audioMixGraph, MIX_RATE, PcmCutter } from './audioMix'
 export async function planCuts(ffmpeg: string, recordingDir: string, meta: RecordingMeta, fps = 30): Promise<TimelineMap | null> {
   const file = meta.manifest.files.micAudio ?? meta.manifest.files.systemAudio
   if (!file || !existsSync(join(recordingDir, file))) return null
-  const pcm = await decodeAudioPcm(ffmpeg, join(recordingDir, file), 16000)
-  return buildTimelineMap(pcm.samples, pcm.sampleRate, meta.manifest.durationSec, {
+  return timelineFromLoudness(await measureLoudness(ffmpeg, join(recordingDir, file), 16000), meta.manifest.durationSec, {
     fps,
     activity: [...activityTimes(meta.events.events), ...(meta.manifest.shown ?? [])]
   })

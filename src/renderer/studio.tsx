@@ -194,7 +194,7 @@ function SourcePicker() {
     <Popover
       side="above" class="source-popover"
       button={(open, toggle) => (
-        <button type="button" class="dock-item source-button" aria-expanded={open} onClick={() => { if (!open) void refreshSources(); toggle() }}>
+        <button type="button" class="dock-item source-button" aria-expanded={open} onClick={() => { if (!open) void refreshSources(true); toggle() }}>
           {now?.icon ? <img src={now.icon} alt="" width={18} height={18} /> : <Icon name={now?.kind === 'window' ? 'window' : 'monitor'} size={18} />}
           <span class="dock-text">{now?.name ?? 'Nothing to record'}</span>
           <Icon name="chevron" size={14} />
@@ -310,7 +310,7 @@ export function Studio() {
             <span class="dock-text">Go live</span>
           </button>
         )}
-        <button type="button" class="record" disabled={!now} onClick={() => void startRecording()}>
+        <button type="button" class="record" disabled={!now} onPointerEnter={api.recordSoon} onFocus={api.recordSoon} onClick={() => void startRecording()}>
           <i /> Record
         </button>
       </div>
@@ -357,7 +357,7 @@ export function StreamingNow() {
         </div>
       )}
       <div class="live-actions">
-        <button type="button" class="record" disabled={phase !== 'on'} onClick={() => void startRecording()}>
+        <button type="button" class="record" disabled={phase !== 'on'} onPointerEnter={api.recordSoon} onFocus={api.recordSoon} onClick={() => void startRecording()}>
           <i /> Record
         </button>
         <button type="button" class="button close-stream" disabled={phase !== 'on'} onClick={() => void api.stopStream()}>Close window</button>

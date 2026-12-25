@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { avcCodec, lanesFor, planSegments } from './segments'
+import { avcCodec, lanesFor, MOST_IN_A_ROW, planSegments, shareOut } from './segments'
 
 const every = (sec: number, until: number): number[] => Array.from({ length: Math.ceil(until / sec) }, (_, i) => i * sec)
 const same = (fps: number) => (j: number): number => j / fps
@@ -39,6 +39,31 @@ describe('planSegments', () => {
       const at = time(p.start)
       expect(every(2, 25).some((k) => k > before && k <= at + 1e-9)).toBe(true)
     }
+  })
+})
+
+describe('shareOut', () => {
+  const all = (count: number, lanes: number): Array<{ from: number; to: number }> => {
+    const next = shareOut(count, lanes)
+    const out = []
+    for (let r = next(); r; r = next()) out.push(r)
+    return out
+  }
+
+  it('gives every part to one lane, in order', () => {
+    for (const count of [0, 1, 2, 5, 9, 100]) {
+      for (const lanes of [1, 2, 3]) {
+        const parts = all(count, lanes).flatMap(({ from, to }) => Array.from({ length: to - from }, (_, i) => from + i))
+        expect(parts).toEqual(Array.from({ length: count }, (_, i) => i))
+      }
+    }
+  })
+
+  it('gives neighbours to the same lane, and little at a time towards the end', () => {
+    const sizes = all(60, 3).map((r) => r.to - r.from)
+    expect(sizes[0]).toBe(MOST_IN_A_ROW)
+    expect(Math.max(...sizes)).toBe(MOST_IN_A_ROW)
+    expect(sizes.slice(-3)).toEqual([1, 1, 1])
   })
 })
 

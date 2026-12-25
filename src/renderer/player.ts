@@ -1,5 +1,4 @@
-import { peaks } from '../shared/audio/loudness'
-import { segmentsToSchedule, type TimelineMap } from '../shared/audio/silence'
+import { segmentsToSchedule, splitSegments, type TimelineMap } from '../shared/audio/silence'
 import { effectiveTimeline, nextStart } from '../shared/edit/cuts'
 import type { RecordingLoad } from '../shared/ipc'
 import type { ProjectFile } from '../shared/recording/types'
@@ -10,12 +9,13 @@ import { drawScene, type Picture, type SceneFrame } from '../shared/render/scene
 import { SmoothClock } from '../shared/render/smoothClock'
 import { appOutputSize, planScene, sceneAt, type ScenePlan } from '../shared/render/scenePlan'
 import { CutVideo } from './cutVideo'
+import { openSound, type SoundFile } from './soundFile'
 
 /**
  * Live preview of the editor. It draws the same scene plan with the same
  * code as the export and uses the same cuts, so this file only deals with
- * clocks: the recorded video plays in a hidden element, the sound is scheduled
- * on the audio clock, and every screen refresh draws what belongs to that time.
+ * clocks: the recorded video plays in a hidden element, the sound is read in
+ * pieces and scheduled on the audio clock, and every screen refresh draws what belongs to that time.
  */
 
 export interface PlayerTime {
@@ -54,8 +54,9 @@ export interface PreviewPlayer {
 /** the preview is never drawn larger than this, whatever the window size */
 const MAX_PREVIEW_PIXELS = 1600 * 900
 const PEAKS_PER_SEC = 60
-/** decoded sound may take this much memory; long recordings are previewed at a lower sampling rate */
-const MAX_SOUND_BYTES = 300e6
+/** Sound is read in pieces this long, up to this far ahead: a long recording's would fill the memory. */
+const SOUND_PIECE_SEC = 4
+const SOUND_AHEAD_SEC = 12
 
 function openVideo(url: string, what: string): Promise<HTMLVideoElement> {
   const v = document.createElement('video')
@@ -109,33 +110,31 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     video.dropped = letGo
     return video
   }
+  const sounds = (['mic', 'system'] as const).map((name) => {
+    const url = name === 'mic' ? media.micAudio : media.systemAudio
+    // the preview still works without it
+    return url ? openSound(url).then((file) => ({ name, file }), () => (opts.onError('Could not read the sound of this recording.'), null)) : null
+  })
   const screen = await cutVideo(media.video, 'the recorded video')
   const webcam = media.webcam ? await cutVideo(media.webcam, 'the webcam video').catch(() => null) : null
   const screenPicture = pictureOf(screen)
   const webcamPicture = webcam ? pictureOf(webcam) : null
 
-  const audio = new AudioContext()
-  const tracks: Array<{ name: 'mic' | 'system'; buffer: AudioBuffer; gain: GainNode }> = []
-  const loadSound = async (name: 'mic' | 'system', url: string | null): Promise<void> => {
-    if (!url) return
-    const res = await fetch(url)
-    if (!res.ok) throw new Error('Could not read the sound of this recording.')
-    // stereo, 4 bytes per sample, two tracks
-    const rate = Math.max(8000, Math.min(48000, Math.floor(MAX_SOUND_BYTES / 16 / Math.max(1, recorded))))
-    const buffer = await new OfflineAudioContext(1, 1, rate).decodeAudioData(await res.arrayBuffer())
-    if (destroyed) return
+  const found = (await Promise.all(sounds)).filter((t) => t !== null)
+  // at the files' own rate, so that neighbouring pieces join without a click
+  const audio = new AudioContext(found[0] ? { sampleRate: found[0].file.sampleRate } : {})
+  const tracks: Array<{ name: 'mic' | 'system'; file: SoundFile; gain: GainNode }> = found.map(({ name, file }) => {
     const gain = audio.createGain()
     gain.connect(audio.destination)
-    tracks.push({ name, buffer, gain })
-    opts.onPeaks(name, peaks(buffer.getChannelData(0), Math.max(1, Math.ceil(buffer.duration * PEAKS_PER_SEC))), PEAKS_PER_SEC)
-  }
+    return { name, file, gain }
+  })
   let destroyed = false
-  // sound may still be loading when the picture is ready; one track after the
-  // other, because a long recording takes a lot of memory while it is decoded
-  const soundReady = loadSound('mic', media.micAudio)
-    .then(() => loadSound('system', media.systemAudio))
-    .then(() => setGains())
-    .catch((e: unknown) => opts.onError(e instanceof Error ? e.message : String(e)))
+  const showWaveforms = async (): Promise<void> => {
+    for (const { name, file } of tracks) {
+      const values = await file.waveform(PEAKS_PER_SEC, () => destroyed)
+      if (values) opts.onPeaks(name, values, PEAKS_PER_SEC)
+    }
+  }
 
   let project = opts.project
   let plan!: ScenePlan
@@ -148,7 +147,11 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   /** the time of the sound, evened out for the picture; null when it has just started */
   let shown: number | null = null
   let raf = 0
-  let sources: AudioBufferSourceNode[] = []
+  const sources = new Set<AudioBufferSourceNode>()
+  /** counts up with every start and stop, so that reading for an earlier one ends */
+  let soundRun = 0
+  /** the first piece of sound is still being read; the picture stands still until then */
+  let waiting = false
   let backdrop: SceneFrame['backdropImage'] = null
   let backdropFile: string | undefined
   void audio.suspend()
@@ -156,7 +159,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   const duration = (): number => timeline?.durationNew ?? recorded
   const toOld = (t: number): number => (timeline ? timeline.toOld(t) : t)
   const heard = (): number => startedFrom + audio.currentTime - startedClock
-  const now = (): number => (playing ? Math.min(duration(), shown ?? heard()) : pausedAt)
+  const now = (): number => (playing && !waiting ? Math.min(duration(), shown ?? heard()) : pausedAt)
   const restart = (): void => {
     startedFrom = pausedAt
     startedClock = audio.currentTime
@@ -208,20 +211,40 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   }
 
   const stopSound = (): void => {
+    soundRun++
     for (const s of sources) s.stop()
-    sources = []
+    sources.clear()
   }
-  const startSound = (from: number): void => {
+  /** Start clock and sound together, as soon as the first piece of sound has been read. */
+  const startFrom = async (from: number): Promise<void> => {
     stopSound()
+    const run = soundRun
+    waiting = true
+    const read = (offsetSec: number, sec: number): Promise<Array<AudioBuffer | null>> =>
+      Promise.all(tracks.map(({ file }) => file.read(audio, offsetSec, sec).catch(() => null)))
+    const pieces = splitSegments(segmentsToSchedule(timeline, recorded, from), SOUND_PIECE_SEC)
+    const first = pieces[0] ? await read(pieces[0].offsetSec, pieces[0].durationSec) : []
+    if (run !== soundRun) return
+    waiting = false
+    restart()
+    const { sampleRate } = audio
     const t0 = audio.currentTime
-    for (const seg of segmentsToSchedule(timeline, recorded, from)) {
-      for (const { buffer, gain } of tracks) {
+    for (const [i, piece] of pieces.entries()) {
+      // at whole samples, or the pieces would not join exactly
+      const at = t0 + Math.round(piece.atSec * sampleRate) / sampleRate
+      while (run === soundRun && at - audio.currentTime > SOUND_AHEAD_SEC) await new Promise((r) => setTimeout(r, 500))
+      const buffers = i === 0 ? first : run === soundRun ? await read(piece.offsetSec, piece.durationSec) : []
+      if (run !== soundRun) return
+      buffers.forEach((buffer, k) => {
+        const late = Math.max(0, audio.currentTime - at)
+        if (!buffer || late >= buffer.duration) return
         const src = audio.createBufferSource()
         src.buffer = buffer
-        src.connect(gain)
-        src.start(t0 + seg.atSec, seg.offsetSec, seg.durationSec)
-        sources.push(src)
-      }
+        src.connect(tracks[k]!.gain)
+        src.onended = () => sources.delete(src)
+        src.start(at + late, late)
+        sources.add(src)
+      })
     }
   }
 
@@ -239,6 +262,10 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
 
   const tick = (refresh: number): void => {
     if (!playing || destroyed) return
+    if (waiting) {
+      raf = requestAnimationFrame(tick)
+      return
+    }
     shown = clock.tick(heard(), refresh / 1000)
     const t = now()
     if (t >= duration()) {
@@ -257,14 +284,12 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   const player: PreviewPlayer = {
     async play() {
       if (playing || destroyed) return
-      await soundReady
       await audio.resume()
       if (playing || destroyed) return
       if (pausedAt >= duration() - 0.05) pausedAt = 0
       place(pausedAt)
-      restart()
       playing = true
-      startSound(pausedAt)
+      void startFrom(pausedAt)
       opts.onPlayingChange(true)
       raf = requestAnimationFrame(tick)
     },
@@ -284,10 +309,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     seek(t) {
       pausedAt = Math.max(0, Math.min(t, duration()))
       place(pausedAt)
-      if (playing) {
-        restart()
-        startSound(pausedAt)
-      }
+      if (playing) void startFrom(pausedAt)
       draw()
       tell()
     },
@@ -328,5 +350,6 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   applyProject()
   draw()
   player.seek(0) // with the start trimmed off, this is not the first recorded frame
+  void showWaveforms().catch((err: unknown) => console.error('waveform:', err)) // reads all of the sound, so the picture comes first
   return player
 }

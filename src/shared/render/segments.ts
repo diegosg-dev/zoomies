@@ -50,6 +50,25 @@ export function planSegments(total: number, fps: number, keyTimes: readonly numb
   return out
 }
 
+/** A lane takes at most this many parts in a row. */
+export const MOST_IN_A_ROW = 3
+
+/**
+ * Hands out the parts of a video to lanes, a few neighbours at a time. A camera has
+ * complete pictures only every few seconds, so a lane that takes every third part
+ * decodes everything in between as well, for nothing. Towards the end the runs get
+ * shorter, so that no lane is left with much to do while the others have finished.
+ */
+export function shareOut(count: number, lanes: number): () => { from: number; to: number } | null {
+  let next = 0
+  return () => {
+    if (next >= count) return null
+    const from = next
+    next += Math.max(1, Math.min(MOST_IN_A_ROW, Math.ceil((count - from) / lanes / 1.5)))
+    return { from, to: Math.min(count, next) }
+  }
+}
+
 /** How many parts are made at the same time. Every one needs an encoder, decoders and pictures in memory. */
 export function lanesFor(width: number, height: number, cores: number): number {
   const pixels = width * height

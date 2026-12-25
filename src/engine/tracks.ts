@@ -199,7 +199,10 @@ export async function startTracks(bridge: EngineBridge, req: TrackRequest): Prom
     }
     if (open.webcam) {
       const type = firstSupported(['video/x-matroska;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8'])
-      started.webcam = await beginCamera(bridge, open.webcam, { mimeType: type, videoBitsPerSecond: 12_000_000 })
+      // a complete picture every two seconds, like the screen: without being asked, Chromium writes one only
+      // every three to seven, and every cut and jump has to work through all the pictures since then
+      const options: MediaRecorderOptions & { videoKeyFrameIntervalDuration: number } = { mimeType: type, videoBitsPerSecond: 12_000_000, videoKeyFrameIntervalDuration: 2000 }
+      started.webcam = await beginCamera(bridge, open.webcam, options)
     }
     if (open.mic) stopMeter = meter(bridge, open.mic)
     return started

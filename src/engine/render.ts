@@ -9,12 +9,14 @@ import { loadBackdrop } from '../shared/render/backdropImage'
 import { loadCaptionFont } from '../shared/render/captionFont'
 import { drawScene, type Picture, type SceneFrame, type SceneKit } from '../shared/render/scene'
 import { planScene, sceneAt } from '../shared/render/scenePlan'
-import { KEY_SEC, planSegments } from '../shared/render/segments'
+import { KEY_SEC, MOST_IN_A_ROW, planSegments, shareOut } from '../shared/render/segments'
 import { closeEncoders, takeEncoders, type LaneEncoder } from './encoders'
 import { looksSame } from '../shared/render/unchanged'
 
 export const CANCELLED = 'Export cancelled'
 const PROGRESS_MS = 400
+/** the picture is seldom: taking one makes the graphics card stop everything else */
+const PEEK_MS = 1200
 /** width of the picture that shows how the export is coming along */
 const PEEK_WIDTH = 640
 /** frames an encoder may have waiting; more only costs memory */
@@ -132,8 +134,8 @@ function follow(source: Source, times: Iterable<number>, keepAll = false) {
  * process adds the sound afterwards.
  *
  * One encoder in Chromium uses only a small part of what a graphics card can
- * do. So the video is split into parts of a few seconds, several "lanes" each
- * make every n-th part, and the parts are written in their order.
+ * do. So the video is split into parts of a few seconds, several "lanes" make
+ * them side by side, and the parts are written in their order.
  *
  * A picture that looks like the one before is not drawn or encoded again: the
  * earlier one is simply shown for longer.
@@ -237,7 +239,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
         bridge.progress(done, total)
       }
       // the picture follows the part that is written next, or it would jump back and forth
-      if (!showing || peeking || !peekCtx || now - peeked < PROGRESS_MS) return
+      if (!showing || peeking || !peekCtx || now - peeked < PEEK_MS) return
       peeked = now
       peeking = true
       peekCtx.drawImage(canvas, 0, 0, peek.width, peek.height)
@@ -250,14 +252,26 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     }
 
     // finished parts wait in memory until it is their turn
-    const ahead = 3 * lanes
+    const ahead = (MOST_IN_A_ROW + 1) * lanes
     const keyEvery = Math.round(KEY_SEC * fps)
     // some players and editing programs dislike pictures that stay for long
     const longest = Math.round(LONGEST_SEC * fps)
+    const nextParts = shareOut(segments.length, lanes)
     const lane = async (first: number): Promise<void> => {
-      const mine = segments.map((s, i) => ({ ...s, i })).filter(({ i }) => i % lanes === first)
+      const mine: Array<{ start: number; end: number; i: number }> = []
+      /** the parts of this lane, taken when they are needed: decoders ask first, as they work ahead */
+      function* parted(): Generator<(typeof mine)[number]> {
+        for (let k = 0; ; k++) {
+          if (k === mine.length) {
+            const more = nextParts()
+            if (!more) return
+            for (let i = more.from; i < more.to; i++) mine.push({ ...segments[i]!, i })
+          }
+          yield mine[k]!
+        }
+      }
       function* times(offset: number): Generator<number> {
-        for (const s of mine) for (let j = s.start; j < s.end; j++) yield Math.max(0, aim(j) - offset)
+        for (const s of parted()) for (let j = s.start; j < s.end; j++) yield Math.max(0, aim(j) - offset)
       }
       const canvas = new OffscreenCanvas(out.width, out.height)
       const ctx = canvas.getContext('2d', { alpha: false })
@@ -272,7 +286,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
       const screenFrames = follow(screen, times(0))
       const webcamFrames = webcam ? follow(webcam, times(meta.manifest.webcamOffsetSec ?? 0), true) : null
       try {
-        for (const s of mine) {
+        for (const s of parted()) {
           if (s.i >= writing + ahead) {
             await encoder.flush() // it may be holding back frames that others wait for
             while (s.i >= writing + ahead) {

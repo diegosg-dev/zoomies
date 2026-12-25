@@ -5,7 +5,10 @@ import {
   floatToInt16,
   makeTimelineMap,
   quantizeCutsToFrameGrid,
+  LoudnessMeter,
   segmentsToSchedule,
+  splitSegments,
+  timelineFromLoudness,
   defaultSilenceOptions,
   protectActivity
 } from './silence'
@@ -228,5 +231,31 @@ describe('protectActivity', () => {
   it('leaves cuts without activity alone and drops ones full of it', () => {
     expect(protectActivity([{ start: 1, end: 3 }], [5, 9])).toEqual([{ start: 1, end: 3 }])
     expect(protectActivity([{ start: 1, end: 3 }], [1.2, 1.7, 2.2, 2.7])).toEqual([])
+  })
+})
+
+describe('LoudnessMeter', () => {
+  it('finds the same cuts whether the sound comes whole or in uneven pieces', () => {
+    const rate = 16000
+    const samples = new Int16Array(rate * 6)
+    for (let i = 0; i < samples.length; i++) if (i < rate * 2 || i > rate * 4) samples[i] = 9000 * Math.sin(i / 9)
+    const meter = new LoudnessMeter(rate)
+    for (let at = 0, n = 1; at < samples.length; at += n, n = (n * 7 + 13) % 5000 || 1) meter.push(samples.slice(at, at + n))
+    const opts = { fps: 30, activity: [2.6] }
+    const pieces = timelineFromLoudness(meter, 6, opts)
+    expect(pieces?.cuts.length).toBeGreaterThan(0)
+    expect(pieces?.cuts).toEqual(buildTimelineMap(samples, rate, 6, opts)?.cuts)
+  })
+})
+
+describe('splitSegments', () => {
+  it('covers each segment without gaps or overlaps', () => {
+    const parts = splitSegments([{ atSec: 0, offsetSec: 1, durationSec: 9 }, { atSec: 9, offsetSec: 12, durationSec: 4 }], 4)
+    expect(parts).toEqual([
+      { atSec: 0, offsetSec: 1, durationSec: 4 },
+      { atSec: 4, offsetSec: 5, durationSec: 4 },
+      { atSec: 8, offsetSec: 9, durationSec: 1 },
+      { atSec: 9, offsetSec: 12, durationSec: 4 }
+    ])
   })
 })

@@ -99,16 +99,22 @@ const dispatch = (action: UiAction): void => {
   recorder.value = reduceUi(recorder.value, action)
 }
 
-export async function refreshSources(): Promise<void> {
+/** `pictures`: also what each one looks like, for choosing between them; the names are there long before. */
+export async function refreshSources(pictures = false): Promise<void> {
   const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
   // "default" and "communications" are aliases of devices that are listed anyway
   const real = devices.filter((d) => d.deviceId && !['default', 'communications'].includes(d.deviceId))
   mics.value = real.filter((d) => d.kind === 'audioinput')
   webcams.value = real.filter((d) => d.kind === 'videoinput')
-  try {
-    sources.value = await api.listSources()
+  const take = (list: CaptureSource[]): void => {
+    const known = new Map(sources.value?.map((s) => [s.id, s]))
+    sources.value = list.map((s) => ({ ...s, thumbnail: s.thumbnail ?? known.get(s.id)?.thumbnail, icon: s.icon ?? known.get(s.id)?.icon }))
     // one press on record should be enough, so something is always chosen
     if (source.value && source.value.id !== recorder.value.sourceId) dispatch({ type: 'selectSource', id: source.value.id })
+  }
+  try {
+    take(await api.listSources(false))
+    if (pictures) take(await api.listSources(true))
   } catch (e) {
     sources.value ??= []
     failed('Could not list your screens.')(e)
@@ -256,4 +262,6 @@ export async function boot(): Promise<void> {
     failed('Could not read the settings.')(e)
   }
   await Promise.all([refreshSources(), refreshLibrary()])
+  // the button shows the icon of a chosen program; that can wait until everything else is there
+  if (source.value?.kind === 'window') setTimeout(() => void refreshSources(true), 2000)
 }

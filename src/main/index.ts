@@ -162,7 +162,6 @@ const stream = new StreamWindow({
     if (s.phase === 'off') recording.leaderGone()
     // no export is possible while live, and the hidden window for it takes memory; a recording opens it again
     if (s.phase === 'on') engine.rest()
-    else if (s.phase === 'off' && win) engine.warmUp() // not while Zoomies is closing
     if (win && !win.isDestroyed()) win.webContents.send('stream:status', s)
   }
 })
@@ -298,7 +297,7 @@ app.whenReady().then(() => {
     return { dir: safe, meta: await readRecordingMeta(safe) }
   }
 
-  ipcMain.handle('sources:list', () => backend.listSources())
+  ipcMain.handle('sources:list', (_e, pictures: unknown) => backend.listSources(pictures === true))
   ipcMain.on('pictures:watch', (e, id: unknown) => {
     const { sender } = e
     stopPictures(sender)
@@ -323,6 +322,8 @@ app.whenReady().then(() => {
   const notWhileStreaming = (): void => {
     if (stream.active) throw new Error('Close the window for OBS first.')
   }
+  // opened when the pointer goes for the button; until then, and after a while without work, it would only take memory
+  ipcMain.on('record:soon', () => engine.warmUp())
   ipcMain.handle('record:start', (_e, request: RecordingRequest) => {
     // while live, what is shown is what is recorded
     void recording.start(stream.source ? { ...request, source: stream.source } : request)
@@ -478,8 +479,7 @@ app.whenReady().then(() => {
   globalShortcut.register(STOP_SHORTCUT, () => void recording.stop())
 
   createWindow()
-  // both take a moment the first time; do it now, not when record is pressed
-  engine.warmUp()
+  // takes a moment the first time; do it now, not when record is pressed
   try {
     void captureEncoder(resolveFfmpegPath())
   } catch (err) {

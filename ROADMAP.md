@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-24)
 
-Work goes on in **this branch, `zoomies`** (0.12.1): the redesign under the new name,
+Work goes on in **this branch, `zoomies`** (0.12.2): the redesign under the new name,
 with a logo, an installer and the window for OBS. Two older lines stay as they were: `redesign-0.4` (0.8.1,
 where this branch comes from) and `main` (0.3.3), which still has one thing this
 branch needs, see 1.3.
@@ -23,9 +23,7 @@ branch needs, see 1.3.
 - [x] **1.2b The start screen's picture of a window was slow** (0.10.4, 2026-12-24): a window that stood
   still never sent its first picture, so slow single pictures took over. Now it comes within
   0.7 s (1.8 s with the PC busy), and a moving window shows 31-44 per second with the PC busy.
-- [ ] **1.2c The list of sources can be slow** (found 2026-12-24): opening it took over 8 s twice and over 12 s once while
-  other work kept the PC busy; Electron makes a small picture of every window first.
-  *Done when* the names are there within 1 s and the pictures follow.
+- [x] **1.2c The list of sources was slow** (0.12.2, 2026-12-25): the names are there in 2-15 ms, the pictures follow once the list is open.
 - [ ] **1.2d Smooth on a busy PC** (Diego, 2026-12-24, his first real clip lagged). Done in 0.12.1: no freeze at cuts, no cuts through
   what is being shown. Left: pictures are still dropped when other programs take the processor.
   *Done when* a whole screen filmed and played while a build runs keeps 50 pictures per second in recording, live view and preview.
@@ -34,6 +32,7 @@ branch needs, see 1.3.
   `link.ts`), sound read in pieces, one file thread.
   Begun (0.10.3, 2026-12-24): start screen 948 -> 539 MB, live 926 -> 718 MB, measured with
   `npm run check:load`. What is left is mostly the graphics driver, which the graphics helper would keep off the start screen.
+  Sound read in pieces is done (0.12.2, 2026-12-25): the editor with 10 minutes 903-971 -> 582-602 MB.
   *Done when* the goals in the table at the end are met.
 - [ ] **1.4 Retire the old lines. Diego.** Rename the GitHub repository to `zoomies` and make
   this branch the main one, with tags on the old ones.
@@ -128,6 +127,8 @@ code, an AI program or an ordinary editor. It gets no AI chat and no comments of
   not to be worth it.
 - [ ] **4.2 Export with webcam twice as fast.** It takes 95 s where the same video without
   one takes 35 s. *Done when* it takes under 50 s, with the same picture.
+  A fifth faster in 0.12.2. The rest needs another way of drawing: background, screen, camera and pointer in **one** WebGL pass
+  per picture instead of about three canvas drawings, because the thread that hands them to the chip is full, not the chip.
 - [ ] **4.3 Other graphics cards.** NVIDIA, AMD and Windows 10 have never been tried.
   *Done when* `check:windows` passes on one PC of each kind. **Diego** if that means
   borrowing or renting one.
@@ -160,7 +161,7 @@ Accounts, cloud, tracking, a full video editor, streaming without OBS, Mac or Li
 
 ## Numbers that must not get worse
 
-Diego's PC (i7-1355U, Iris Xe). `npm run check:load` for the first group; runs differ by
+Diego's PC (i7-1355U, Iris Xe). `npm run check:load` for the first group, `npm run check:speed` for waiting times; runs differ by
 about 30 MB. Peak reserved memory; Task Manager shows about a third less.
 
 | | `main` 0.3.2 | `redesign-0.4` 0.8.1 | Goal |

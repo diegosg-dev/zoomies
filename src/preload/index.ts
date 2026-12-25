@@ -15,6 +15,7 @@ const api: ZoomiesApi = {
   listSources: call('sources:list'),
   pictures,
   sourcePicture: call('sources:picture'),
+  recordSoon: () => ipcRenderer.send('record:soon'),
   startRecording: call('record:start'),
   stopRecording: call('record:stop'),
   onRecorder: on('record:event'),

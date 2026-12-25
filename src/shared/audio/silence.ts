@@ -39,6 +39,43 @@ export const defaultSilenceOptions = (): SilenceOptions => ({
 const MIN_CUT_SEC = 0.25
 const dbOf = (rms: number): number => 20 * Math.log10(rms + 1e-9)
 
+/** Loudness over time. Fed in pieces of any size, so that long sound never has to be in memory at once. */
+export class LoudnessMeter {
+  /** level of each frame in dBFS, one per hop */
+  readonly levels: number[] = []
+  private readonly frameLen: number
+  private readonly hop: number
+  private rest = new Int16Array(0)
+
+  constructor(readonly sampleRate: number, opts: SilenceOptions = defaultSilenceOptions()) {
+    this.frameLen = Math.max(1, Math.round(opts.frameSec * sampleRate))
+    this.hop = Math.max(1, Math.round(opts.hopSec * sampleRate))
+  }
+
+  push(piece: Int16Array): void {
+    let samples = piece
+    if (this.rest.length > 0) {
+      samples = new Int16Array(this.rest.length + piece.length)
+      samples.set(this.rest)
+      samples.set(piece, this.rest.length)
+    }
+    let start = 0
+    for (; start + this.frameLen <= samples.length; start += this.hop) {
+      let sum = 0
+      for (let i = start; i < start + this.frameLen; i++) {
+        const s = samples[i]! / 32768
+        sum += s * s
+      }
+      this.levels.push(dbOf(Math.sqrt(sum / this.frameLen)))
+    }
+    this.rest = samples.slice(start)
+  }
+
+  timeOf(frame: number): number {
+    return (frame * this.hop) / this.sampleRate
+  }
+}
+
 /**
  * Detect silent pauses in PCM audio and return the ranges to CUT (already
  * padded so words are not clipped, guarded at the recording edges). Pure
@@ -56,19 +93,13 @@ export function detectSilences(
   durationSec: number,
   opts: SilenceOptions = defaultSilenceOptions()
 ): CutRange[] {
-  const frameLen = Math.max(1, Math.round(opts.frameSec * sampleRate))
-  const hop = Math.max(1, Math.round(opts.hopSec * sampleRate))
-  const frameDbs: number[] = []
-  const frameTimes: number[] = []
-  for (let start = 0; start + frameLen <= samples.length; start += hop) {
-    let sum = 0
-    for (let i = start; i < start + frameLen; i++) {
-      const s = samples[i]! / 32768
-      sum += s * s
-    }
-    frameDbs.push(dbOf(Math.sqrt(sum / frameLen)))
-    frameTimes.push(start / sampleRate)
-  }
+  const meter = new LoudnessMeter(sampleRate, opts)
+  meter.push(samples)
+  return silencesIn(meter, durationSec, opts)
+}
+
+function silencesIn(meter: LoudnessMeter, durationSec: number, opts: SilenceOptions): CutRange[] {
+  const frameDbs = meter.levels
   if (frameDbs.length === 0) return []
 
   const sorted = [...frameDbs].sort((a, b) => a - b)
@@ -82,7 +113,7 @@ export function detectSilences(
     if (isSilent && runStart < 0) runStart = i
     if (runStart >= 0 && (!isSilent || i === frameDbs.length - 1)) {
       const endIdx = isSilent ? i : i - 1
-      runs.push({ start: frameTimes[runStart]!, end: frameTimes[endIdx]! + opts.frameSec })
+      runs.push({ start: meter.timeOf(runStart), end: meter.timeOf(endIdx) + opts.frameSec })
       runStart = -1
     }
   }
@@ -218,10 +249,23 @@ export function buildTimelineMap(
   samples: Int16Array,
   sampleRate: number,
   durationSec: number,
-  opts: { enabled?: boolean; fps?: number; silence?: SilenceOptions; activity?: Activity[] } = {}
+  opts: TimelineOptions & { enabled?: boolean } = {}
 ): TimelineMap | null {
   if (opts.enabled === false) return null
-  const raw = detectSilences(samples, sampleRate, durationSec, opts.silence ?? defaultSilenceOptions())
+  const meter = new LoudnessMeter(sampleRate, opts.silence)
+  meter.push(samples)
+  return timelineFromLoudness(meter, durationSec, opts)
+}
+
+export interface TimelineOptions {
+  fps?: number
+  silence?: SilenceOptions
+  activity?: Activity[]
+}
+
+/** The same, for sound that was measured piece by piece. */
+export function timelineFromLoudness(meter: LoudnessMeter, durationSec: number, opts: TimelineOptions = {}): TimelineMap | null {
+  const raw = silencesIn(meter, durationSec, opts.silence ?? defaultSilenceOptions())
   const cuts = quantizeCutsToFrameGrid(protectActivity(raw, opts.activity ?? []), opts.fps ?? 30)
   if (cuts.length === 0) return null
   return makeTimelineMap(cuts, durationSec)
@@ -265,4 +309,15 @@ export function segmentsToSchedule(
     })
   }
   return out
+}
+
+/** The segments in pieces of at most `maxSec`, so that only the next few seconds of sound need loading. */
+export function splitSegments(segments: ScheduledSegment[], maxSec: number): ScheduledSegment[] {
+  return segments.flatMap((s) =>
+    Array.from({ length: Math.max(0, Math.ceil(s.durationSec / maxSec - 1e-9)) }, (_, i) => ({
+      atSec: s.atSec + i * maxSec,
+      offsetSec: s.offsetSec + i * maxSec,
+      durationSec: Math.min(maxSec, s.durationSec - i * maxSec)
+    }))
+  )
 }

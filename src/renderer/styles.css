@@ -57,7 +57,7 @@ img { display: block; }
 .title-input:hover { background: var(--control); }
 .title-input:focus { background: var(--control); border-color: var(--line-strong); outline: none; user-select: text; }
 .export-chip { position: relative; height: 32px; padding: 0 14px; overflow: hidden; background: var(--control); border: 0; border-radius: 9px; font-variant-numeric: tabular-nums; isolation: isolate; }
-.export-chip i { position: absolute; inset: 0; z-index: -1; background: var(--accent-soft); transform: scaleX(var(--part)); transform-origin: left; transition: transform 300ms linear; }
+.export-chip i { position: absolute; inset: 0; z-index: -1; background: var(--accent-soft); transform: scaleX(var(--part)); transform-origin: left; }
 .titlebar .button { margin-left: 6px; }
 
 /* ---------- controls ---------- */
@@ -105,7 +105,8 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .segmented [aria-checked='true'] { color: var(--text); background: #413b34; }
 
 .bar { height: 4px; overflow: hidden; background: var(--control); border-radius: 2px; }
-.bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; transform: scaleX(var(--part)); transform-origin: left; transition: transform 300ms linear; }
+/* no gliding: it redraws the window all the time, with power the export needs */
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; transform: scaleX(var(--part)); transform-origin: left; }
 
 .popover-root { position: relative; }
 .popover { position: absolute; z-index: 20; padding: 6px; background: #1f1c1a; border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.5); animation: pop 140ms var(--ease); }

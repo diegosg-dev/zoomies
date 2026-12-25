@@ -152,7 +152,7 @@ const main = async (): Promise<void> => {
     await wait(5000)
     await measure('live', app.pid!, 8)
     console.log(`             ${String(await ui(`document.querySelector('.streaming-now .hint .tabular')?.textContent`))}`)
-    await ui(`document.querySelector('.streaming-now .record').click()`)
+    await ui(`document.querySelector('.streaming-now .close-stream').click()`)
     await until(`!!document.querySelector('.stream-button')`)
     await wait(4000)
     await measure('start again', app.pid!, 5)

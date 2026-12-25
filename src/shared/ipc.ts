@@ -188,11 +188,14 @@ export interface StreamWindowApi {
 export interface ZoomiesApi {
   version: string
   platform: string
-  listSources(): Promise<CaptureSource[]>
+  /** `pictures`: with a small picture and an icon of each, which takes much longer */
+  listSources(pictures: boolean): Promise<CaptureSource[]>
   /** current picture of a source as JPEG; null when it is gone */
   pictures: PicturesApi
   /** a single picture, where `pictures` are unavailable */
   sourcePicture(id: string): Promise<Uint8Array | null>
+  /** a recording will probably begin in a moment */
+  recordSoon(): void
   /** begins the countdown; everything after that is reported through onRecorder */
   startRecording(settings: Omit<CaptureSettings, 'outDir'>): Promise<void>
   /** `viaButton`: the user came back to the app to stop, which is cut off the end */
