@@ -1127,5 +1127,5 @@ where windows are. `check:agent`, `check:load`, `check:speed`, `check:stream` an
 | Back on start screen (`check:load`) | 542 / 628 MB (`GPU+` 325 MB) | 519 / 573 MB (`GPU+` 238 MB), 2.7% CPU |
 
 - **Documented next step:** wrote `NATIVE-HELPER.md` covering the selective Rust/Win32/D3D11/WGC helper plan (Phase 1: thumbnails + start preview; Phase 2: native `Zoomies Live` window) for when we revisit pushing RAM under 350–450 MB.
-- **Checked:** `tsc --noEmit`, `npm test` (503/503 tests across 65 files, 4 new tests), `npm run build`, `check:speed`, and `check:load`.
+- **Checked:** `tsc --noEmit`, `npm test` (606/606 tests across 76 files after rebasing onto 0.15.0, 4 new perf tests), `npm run build`, `check:speed`, and `check:load`.
 - **Not checked:** real 5-minute webcam recording/export visual inspection, OBS itself, `check:stream` (takes the mouse), a physical 4 GB / 2-core PC, and NVIDIA/AMD GPUs.
