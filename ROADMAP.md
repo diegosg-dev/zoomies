@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-25)
 
-Work goes on in **`main`** (0.13.1): Zoomies with the timeline editor, OBS live window,
+Work goes on in **`main`** (0.14.0): Zoomies with the timeline editor, OBS live window,
 face-and-screen views, speed improvements, and AI program tools. All older lines
 (`redesign-0.4`, `zoomies`, `zoomies-agent`, and the pre-redesign `main`) have been retired.
 
@@ -50,6 +50,8 @@ Most checks so far used made-up recordings or a small test window.
 - [ ] **2.3 Captions with real speech.** So far only tried with a stand-in for the speech
   program. Use a freely licensed speech recording.
   *Done when* the words are right and each lights up within 0.2 s of being said.
+  **Tried in 0.14.0** (2026-12-25, `npm run check:speech`, read English, on Linux): 14 of 436 words wrong, first words after a pause
+  on time. Open: when words inside a sentence light up is not measured, and the program for Windows has not run.
 - [ ] **2.4 Breaking it on purpose:** unplug the microphone, close the filmed window, fill
   the disk, lock the screen, sleep, change the display scaling, kill the app.
   *Done when* each one ends in a usable recording or a clear message.
@@ -67,6 +69,8 @@ Diego's complaints so far: clunky, too fast, too much in and out, zooms at the w
 - [ ] **3.2 Zoom to the thing, not the click.** Frame the dialog, field or window that was
   clicked, so text is not cut off, also in vertical video.
   *Done when* no zoomed picture in the 20 recordings cuts through the clicked control.
+  **Built in 0.14.0**, tried with made-up recordings only: the Windows calls behind it have never run (TRY-ON-WINDOWS.md 3b).
+  Controls are only known in classic Windows programs, not in browsers. Live zooms do not do it yet (3.3).
 - [ ] **3.3 Live zooms match recorded ones.** Same calm camera in the OBS window.
   *Done when* the same clicks give the same zooms live and recorded, apart from the 1 s.
 - [ ] **3.4 Rate it by hand. Diego**, 10 minutes: watch three results and say what is annoying.
@@ -87,18 +91,22 @@ Do 2.3 (captions with real speech) before 3b.2.
 - [ ] **3b.1b The same while live** (Diego: "while filming (and live streaming) I can control and click and zoom").
   **Built in 0.12.0** (2026-12-24): the camera and the three views in the window for OBS, and Record while live, so that
   everything chosen live can be edited afterwards. *Done when* Diego has done one stream with it, in OBS, and edited it.
-- [ ] **3b.2 Mistakes cut out by themselves.** A sentence that is started, dropped and said again: only the
+- [x] **3b.2 Mistakes cut out by themselves.** A sentence that is started, dropped and said again: only the
   last take stays. At first only obvious repeats. Every cut shows in the timeline and comes back with
   one click, like silences. A pure function, words in, cuts out, on this computer. "Um" comes later.
   *Done when* on 10 recordings with real speech at least 8 of 10 repeats are cut, nothing that was
   repeated on purpose is, and no word is clipped.
+  **Done in 0.14.0** (2026-12-25): 10 of 10 repeats cut, none by mistake, none clipped, with read sentences by ten real voices put together by
+  a script. One false alarm in 20,138 words of read books. Needs captions first. Still worth hearing from Diego: his own way of starting over.
 - [ ] **3b.3 An hour in one go,** with webcam and sound: 2.2, but longer.
   *Done when* 60 minutes keep picture, face and voice together and can be reviewed without waiting.
 - [ ] **3b.4 List of topics.** Links and notes to talk about, beside the recording and never in it. A key goes
   to the next one; each becomes a chapter. The list is a plain text file, so an AI program can write it.
-- [ ] **3b.5 Something on top.** Put a video, animation or picture at a moment; the voice goes on under it.
+  **Chapters built in 0.14.0:** made in the editor (key C) or by an AI program, saved in the video, ready to paste. Open: the list and its key.
+- [x] **3b.5 Something on top.** Put a video, animation or picture at a moment; the voice goes on under it.
   *Done when* an animation made in code sits on the right word, in preview and export alike.
-- [ ] **3b.6 Saved styles:** background, layout, captions, camera. Choose one, or make it the usual one.
+  **Done in 0.14.0** (2026-12-25), tried here with a picture, a video and two see-through animations. Their own sound is not used.
+- [x] **3b.6 Saved styles:** background, layout, captions, camera. Choose one, or make it the usual one. (0.14.0, 2026-12-25)
 
 ## 3c. Works with other tools (Diego, 2026-12-24)
 
@@ -113,7 +121,9 @@ code, an AI program or an ordinary editor. It gets no AI chat and no comments of
   folder; changes to `project.json` appear in the open editor and can be undone. Open: the separate clean files.
 - [ ] **3c.1b Tools for AI programs** (Diego, 2026-12-25: a friend said the AI part is not good enough, and was right). **Built in
   0.13.0**: read, look at the finished picture, edit with every mistake explained, undo, captions, export; as a command and
-  over MCP, connected in Settings. *Done when* Diego has changed one real video with it and Claude Code.
+  over MCP, connected in Settings. **More in 0.14.0:** it is warned about bad cuts, sees movement as a strip of pictures, knows what is
+  selected, can stop a job, and is judged by 14 fixed wishes (`npm run score:ai`; so far only done by the Claude that wrote them, so no
+  fair result yet). *Done when* Diego has changed one real video with it and Claude Code.
 - [ ] **3c.1c May an AI program record? Diego decides.** "Record a demo of this app" would film the screen because a program
   asked, so it needs at least a question on the screen every time.
 - [ ] **3c.2 For ordinary editors:** the cuts as a timeline DaVinci Resolve or Premiere can open (with 2.5).

@@ -1054,3 +1054,30 @@ export 13.1 and 14.1 s against 14.1 and 13.7 s, ready to record 2.4 and 1.7 agai
   second; the example edits pass the check of the app's `edit` tool. Not checked: Firefox, Safari, a real phone.
 - **Found on the way:** while recording or live, only opening, captions and export are refused to AI programs. Reading, looking and editing
   still work, unlike the 0.13.0 entry says. The page only promises what is true.
+
+## AI programs, repeated sentences, whole windows, things on top, chapters, styles — 2026-12-25 (Diego: "Please build all") — version 0.14.0
+
+Made on the server (Linux, no screen, no Windows). Nothing below has run on Windows.
+
+- **AI programs** are told what a viewer would notice about a cut (a word clipped, a zoom of which next to nothing is left), get a strip of pictures across
+  a cut or zoom (`look` with `across`), know the playhead and what is selected, can stop a job, set everything the panels can, and undo after a restart.
+- **Repeated sentences** (`captions/repeats.ts`): found when captions are made; the last attempt stays. Captions of recordings that begin quietly had wrong
+  times, repaired (`settle.ts`).
+- **Zooms frame the window, dialog or field** that was clicked (`planner/frames.ts`). Places and sizes of windows are recorded, never their titles.
+- **On top** (`render/overlays.ts`, `engine/overlays.ts`, `main/adoptMedia.ts`): pictures and videos, also see-through ones, filling the video or a part of it. A copy goes into the
+  recording's folder, converted if Chromium cannot play it. They begin and end at moments of the recording, so cuts move them along. Not used: their sound. A copy
+  stays in the folder when it is taken off the video, so that this can be undone.
+- **Chapters** (`edit/chapters.ts`): follow the cuts, are saved in the MP4 and come as lines for the description, with a word when YouTube would not show them.
+- **Saved styles** (`recording/styles.ts`, `main/styles.ts`): everything about the look and nothing about one recording. One can be the usual one for new recordings.
+- **14 wishes to judge AI programs** (`npm run score:ai`), three of them new for the last three points.
+- The engine page may start workers made in the page itself (`worker-src blob:` in its security rule, only there): see-through videos need one. Without it
+  every picture with such a video failed; only trying it in the real app showed that.
+
+**Checked:** 576/576 tests, typecheck, build. Real voices: 10 of 10 repeats cut, none by mistake, none clipped, repeated after the last change.
+In the real app here, with a made-up recording: a picture, a video, a transparent WebM and a transparent MOV on top, in preview, still pictures and exported MP4; chapters read
+back from the MP4; moving, resizing, removing, undo, chapter flags, saving and using a style, "Said twice", the smallest window size, the export dialog.
+**Not checked:** anything on Windows, above all the calls that ask where windows are, and the usual style after a real recording (unit tests only); the speed of an export with something on
+top on a real graphics card; how well an AI program other than the author of the wishes does; when words *inside* a sentence light up; German beyond one example.
+`check:agent`, `check:load`, `check:speed`, `check:stream` and `check:install` need Windows and were not run. No installer was built.
+**Still open:** the list of topics with a key while recording (3b.4), live zooms on whole windows (3.3), whether an AI program may record (3c.1c, Diego).
+The website (branch `website`) still says that repeated sentences are not cut; that is out of date once this is released.

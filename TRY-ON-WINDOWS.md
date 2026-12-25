@@ -4,7 +4,8 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Install it with `dist\Zoomies-Setup-0.13.1.exe`, or unpack `Zoomies-0.13.1-win.zip` and
+0.14.0 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
+Install it with `dist\Zoomies-Setup-0.14.0.exe`, or unpack `Zoomies-0.14.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -115,6 +116,17 @@ Never tried on Windows: the calls that ask where a window is were written on Lin
 3. `events.json` in the folder of the recording has lines with `"type": "window"`. They hold places and sizes only.
    If a title of a window is in there, or there are no such lines at all, tell Claude.
 4. Record one with two screens or with 125 % scaling: do the places still fit?
+
+## 3c. New in 0.14.0 (5 minutes)
+
+Tried in the real app on Linux with made-up recordings, not on Windows.
+
+1. **Said twice:** record two minutes with your voice, break off a sentence twice and say it again. In the editor: Captions, **Make captions**.
+   *Expected:* the broken-off attempts are cut out, nothing else. The switch "Cut out repeated sentences" brings them back.
+2. **On top** (right side): add a picture, a video, and if you have one a see-through animation (PNG, WebM or MOV). Drag it in the video,
+   pull its ends in the timeline, export. *Expected:* the export looks like the preview, and your voice goes on.
+3. **Chapters:** press **C** at three places, type titles, export, **Copy chapters**. *Expected:* VLC shows them in its time bar.
+4. **Look**, at the bottom: **Save this look**, then **Make usual**. *Expected:* the next recording opens with it.
 
 ## 4. Other things to record
 
