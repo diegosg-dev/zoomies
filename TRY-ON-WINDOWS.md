@@ -15,7 +15,7 @@ app is not signed: "More info", "Run anyway".
    three times, cough, press **Ctrl+Alt+M** after a slip, zoom by hand once.
 2. Stop. *Expected:* the editor opens with **Ask** at the right. A grey arrow in the timeline = that mistake is cut, a red one = it is still in.
 3. Press **Make a first cut** and watch. *Expected:* the best take of everything stays; your face where you tell something, the screen where you
-   show something; the small camera hides nothing; the zoom you made by hand is still there.
+   show something; the small camera hides nothing. The zoom you made by hand is only a hint: Claude may keep, change or remove it.
 4. Play all of it without touching anything. **Write down the first moment that is wrong, and why.** That decides what comes next.
 5. Captions, **You speak**: choose English if your captions ever came out in another language, then **Listen again**.
 6. Camera: click a part in the lane under the zooms. Corner, closeness and the small camera can be changed for that part only.

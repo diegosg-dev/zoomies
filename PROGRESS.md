@@ -1188,7 +1188,7 @@ Made on the server (Linux, no screen, no Windows).
   that cut nothing, sounds that are no words, cut words, jumps, long pauses, clicks out of the picture or under the small camera; and gives the text as a viewer hears it.
 - **The camera for a while** (`cameraMoves` in project.json, `camera_moves` for programs): corner, size, away, closer to the face, for a stretch. At a cut a closer picture is there at once.
   In the editor: Camera, with a part chosen in the timeline.
-- **Wishes:** "Fix my mistakes" and "Direct the camera" are new, "Make a first cut" also chooses takes, directs the camera and checks itself. A new recording opens with Ask, if Claude Code is there.
+- **Wishes:** "Fix my mistakes" and "Direct the camera" are new, "Make a first cut" also chooses takes, directs the camera and checks itself. Zooms and views chosen while filming are hints for it, not rules (Diego). A new recording opens with Ask, if Claude Code is there.
 - **Three faults repaired:** the mistake key said "Left out" also when nothing was cut (now "Marked", and the timeline shows red when it is still in); the spoken language can be chosen;
   correcting a word by hand keeps the highlight when the number of words stays the same.
 

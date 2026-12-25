@@ -237,7 +237,7 @@ Work like this: get_recording, then look at the moments that matter, then edit, 
 - "This", "here" or "the selected part" is what get_recording has under user: where the playhead is and what is selected in Zoomies.
 - For a whole video: check_video, decide on the takes and cuts first, then on face and screen, then on zooms, then check_video again and repair what it still finds. Everything has to fit together: what is talked about is what is seen.
 - Several takes: the last one is usually the good one, but read them. One complete take is better than pieces of two.
-- chosen_live marks zooms the user made while filming, and mistakes and views can come from there too. They are what the user meant: keep them unless the wish says otherwise.
+- chosen_live marks zooms the user made while filming, and mistakes and views can come from there too. They show what the user found important at that moment, but they were made in passing: change, move or remove them freely when the video gets better.
 - With a camera: views decide who fills the picture, camera_moves puts the small camera into another corner, away, or gets closer to the face. The face for what is told, the screen as soon as it is about something on it. Few changes, each at the beginning of a sentence.
 - After cutting, use look with across at the cuts: that is where a video looks broken.
 - x and y are pixels of the recorded screen. Use look with raw to find them.
