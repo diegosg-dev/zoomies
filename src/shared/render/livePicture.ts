@@ -30,7 +30,9 @@ export class LivePictureView {
 
   close(): void {
     cancelAnimationFrame(this.raf)
+    this.raf = 0
     this.line = []
+    PictureScreen.dispose(this.canvas)
   }
 
   private show = (): void => {

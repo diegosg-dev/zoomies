@@ -52,6 +52,7 @@ export class EditorSession {
   readonly title
   readonly cuts
   readonly trim
+  readonly finishedDuration
   /** the recording with the current edits; what the planners take */
   readonly current
   readonly zooms
@@ -81,8 +82,20 @@ export class EditorSession {
     this.title = computed(() => this.project.value.title ?? dateOf(this.meta.manifest.createdAt))
     this.cuts = computed(() => effectiveCuts(load.cuts, this.project.value, this.duration))
     this.trim = computed(() => trimOf(this.project.value, this.duration))
+    this.finishedDuration = computed(() => effectiveTimeline(load.cuts, this.project.value, this.duration)?.durationNew ?? this.duration)
     this.current = computed<RecordingMeta>(() => ({ ...this.meta, project: this.project.value }))
-    this.zooms = computed(() => zoomBlocks(this.current.value))
+    let lastZoomKey = ''
+    let lastZooms: ZoomBlock[] = []
+    this.zooms = computed(() => {
+      const p = this.project.value
+      const motion = p.motion ? `${p.motion.speed ?? ''}:${p.motion.leadSec ?? ''}:${p.motion.staySec ?? ''}` : ''
+      const key = `${p.autoZoom !== false}|${p.zoomStrength ?? 1}|${motion}|${JSON.stringify(p.zooms)}`
+      if (key !== lastZoomKey) {
+        lastZoomKey = key
+        lastZooms = zoomBlocks(this.current.value)
+      }
+      return lastZooms
+    })
     this.selectedZoom = computed(() => {
       const s = this.selection.value
       return s?.kind === 'zoom' ? (this.zooms.value.find((z) => z.id === s.id && !z.disabled) ?? null) : null
@@ -92,10 +105,22 @@ export class EditorSession {
       const s = this.selection.value
       return s?.kind === 'overlay' ? (this.project.value.overlays?.find((o) => o.id === s.id) ?? null) : null
     })
+    let lastViewsKey = ''
+    let lastViews: ViewStretch[] | null = null
     this.views = computed<ViewStretch[] | null>(() => {
-      const project = this.project.value
-      if (!load.media.webcam || project.webcamBubble?.enabled === false) return null
-      return recordedViews(this.current.value, this.timeline.value)
+      const p = this.project.value
+      if (!load.media.webcam || p.webcamBubble?.enabled === false) {
+        lastViewsKey = ''
+        return (lastViews = null)
+      }
+      const tl = this.timeline.value
+      const tlKey = tl ? tl.cuts.map((c) => `${c.start}:${c.end}`).join('|') : ''
+      const key = `${tlKey}|${p.autoViews === true}|${JSON.stringify(p.views ?? [])}|${JSON.stringify(p.zooms)}`
+      if (key !== lastViewsKey) {
+        lastViewsKey = key
+        lastViews = recordedViews(this.current.value, tl)
+      }
+      return lastViews
     })
     this.selectedView = computed(() => {
       const s = this.selection.value
@@ -125,8 +150,17 @@ export class EditorSession {
 
   /** `key`: changes with the same key in quick succession are one undo step */
   edit(change: (p: ProjectFile) => ProjectFile, key: string | null = null): void {
-    const next = sanitizeProject(change(this.project.value))
-    if (JSON.stringify(next) === JSON.stringify(this.project.value)) return
+    const prev = this.project.value
+    const next = sanitizeProject(change(prev))
+    if (next === prev) return
+    // Avoid serializing large caption arrays on every slider step when captions did not change
+    if (next.captions === prev.captions) {
+      const { captions: _a, ...a } = next
+      const { captions: _b, ...b } = prev
+      if (JSON.stringify(a) === JSON.stringify(b)) return
+    } else if (JSON.stringify(next) === JSON.stringify(prev)) {
+      return
+    }
     this.history.value = record(this.history.value, next, key, Date.now())
     this.changed()
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RecordedEvent } from '../recording/types'
-import { cursorStateAt, defaultCursorOptions } from './cursor'
+import { cursorPosAt, cursorStateAt, defaultCursorOptions } from './cursor'
 
 describe('cursorStateAt', () => {
   it('is invisible before any mouse event', () => {
@@ -62,5 +62,19 @@ describe('cursorStateAt', () => {
     const start = performance.now()
     for (let j = 0; j < 36000; j++) cursorStateAt(events, j / 60, defaultCursorOptions())
     expect(performance.now() - start).toBeLessThan(3000)
+  })
+
+  it('filters recent clicks with binary search and supports zero-click position lookups', () => {
+    const events: RecordedEvent[] = [
+      { t: 1, type: 'click', x: 10, y: 20, button: 'left' },
+      { t: 5, type: 'click', x: 30, y: 40, button: 'left' },
+      { t: 5.2, type: 'click', x: 50, y: 60, button: 'left' }
+    ]
+    const recent = cursorStateAt(events, 5.3, defaultCursorOptions(), 0.5)
+    expect(recent.clicks.map((c) => c.t)).toEqual([5, 5.2])
+    const pos = cursorPosAt(events, 5.3, defaultCursorOptions())
+    expect(pos.visible).toBe(true)
+    expect(pos.x).toBeCloseTo(recent.x, 6)
+    expect(pos.y).toBeCloseTo(recent.y, 6)
   })
 })

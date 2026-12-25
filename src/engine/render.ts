@@ -7,7 +7,7 @@ import type { EngineBridge, RenderRequest } from '../shared/engineApi'
 import { browserKit } from '../shared/render/browserKit'
 import { loadBackdrop } from '../shared/render/backdropImage'
 import { loadCaptionFont } from '../shared/render/captionFont'
-import { drawScene, type Picture, type SceneFrame, type SceneKit } from '../shared/render/scene'
+import { composeScene, drawScene, type Picture, type SceneFrame, type SceneKit } from '../shared/render/scene'
 import { planScene, sceneAt } from '../shared/render/scenePlan'
 import { openOverlays, type OpenOverlays, type OverlayReader } from './overlays'
 import { KEY_SEC, MOST_IN_A_ROW, planSegments, shareOut } from '../shared/render/segments'
@@ -66,7 +66,7 @@ async function keyTimes(track: InputVideoTrack): Promise<number[]> {
  * converting its colors every time, so one that is needed again is kept as a
  * canvas; the camera always is, because its rounded shape is drawn faster from one.
  */
-export function follow(source: Source, times: Iterable<number>, keepAll = false) {
+export function follow(source: Source, times: Iterable<number>, keepAll = false, keyPrefix = 's') {
   const frames = new VideoSampleSink(source.track, source.hardware ? { hardwareAcceleration: 'prefer-hardware' } : {}).samplesAtTimestamps(times)
   let shown: VideoSample | null = null
   let still: { canvas: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D; of: number | null } | null = null
@@ -94,7 +94,7 @@ export function follow(source: Source, times: Iterable<number>, keepAll = false)
       if (!shown) return null
       const sample = shown
       return {
-        width: source.width, height: source.height, key: String(sample.timestamp),
+        width: source.width, height: source.height, key: `${keyPrefix}:${sample.timestamp}`,
         send: (take) => {
           const frame = sample.toVideoFrame()
           take(frame)
@@ -123,6 +123,11 @@ export function follow(source: Source, times: Iterable<number>, keepAll = false)
     async close(): Promise<void> {
       shown?.close()
       shown = null
+      if (still) {
+        still.canvas.width = 0
+        still.canvas.height = 0
+        still = null
+      }
       await frames.return(undefined).catch(() => undefined)
     }
   }
@@ -164,6 +169,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     if (cancelled) throw new Error(CANCELLED)
     if (failed) throw failed
   }
+  let peek: OffscreenCanvas | null = null
   try {
     const screen = await openSource(media.video, req.software)
     opened.push(screen)
@@ -179,13 +185,16 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     const image = meta.project.background.image
     const backdrop = image && meta.project.background.backdrop === 'image' ? await loadBackdrop(folder, image) : null
     onTop = await openOverlays(plan, folder, req.software)
-    kit = browserKit(req.software) // drawing one frame is never interrupted, so all lanes can share its helper canvases
+    const memGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+    const lowMem = memGb !== undefined && memGb <= 4
+    const queueLimit = lowMem ? 2 : QUEUE
+    kit = browserKit(req.software, { poolSlots: Math.max(2, lanes + 1), cacheBare: false }) // drawing one frame is never interrupted, so all lanes can share its helper canvases
 
     output = new Output({
       format: new Mp4OutputFormat({ fastStart: false }),
       target: new StreamTarget(
         new WritableStream<StreamTargetChunk>({ write: (c) => bridge.write({ position: c.position }, c.data) }),
-        { chunked: true, chunkSize: 4 * 1024 * 1024 }
+        { chunked: true, chunkSize: (lowMem ? 1 : 4) * 1024 * 1024 }
       )
     })
     const video = new EncodedVideoPacketSource('avc')
@@ -228,13 +237,13 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     }
 
     // ---------- how it is coming along ----------
-    const peek = new OffscreenCanvas(PEEK_WIDTH, Math.max(2, Math.round((PEEK_WIDTH * out.height) / out.width)))
+    peek = new OffscreenCanvas(PEEK_WIDTH, Math.max(2, Math.round((PEEK_WIDTH * out.height) / out.width)))
     const peekCtx = peek.getContext('2d', { alpha: false })
     let peeking = false
     let done = 0
     let reported = -Infinity
     let peeked = -Infinity
-    const report = (canvas: OffscreenCanvas, showing: boolean): void => {
+    const report = (canvas: HTMLCanvasElement | OffscreenCanvas | null, showing: boolean): void => {
       done++
       const now = performance.now()
       if (now - reported > PROGRESS_MS || done === total) {
@@ -242,7 +251,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
         bridge.progress(done, total)
       }
       // the picture follows the part that is written next, or it would jump back and forth
-      if (!showing || peeking || !peekCtx || now - peeked < PEEK_MS) return
+      if (!canvas || !showing || peeking || !peek || !peekCtx || now - peeked < PEEK_MS) return
       peeked = now
       peeking = true
       peekCtx.drawImage(canvas, 0, 0, peek.width, peek.height)
@@ -255,7 +264,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     }
 
     // finished parts wait in memory until it is their turn
-    const ahead = (MOST_IN_A_ROW + 1) * lanes
+    const ahead = lowMem ? Math.max(2, lanes * 2) : (MOST_IN_A_ROW + 1) * lanes
     const keyEvery = Math.round(KEY_SEC * fps)
     // some players and editing programs dislike pictures that stay for long
     const longest = Math.round(LONGEST_SEC * fps)
@@ -276,9 +285,16 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
       function* times(offset: number): Generator<number> {
         for (const s of parted()) for (let j = s.start; j < s.end; j++) yield Math.max(0, aim(j) - offset)
       }
-      const canvas = new OffscreenCanvas(out.width, out.height)
-      const ctx = canvas.getContext('2d', { alpha: false })
-      if (!ctx) throw new Error('canvas is not available')
+      // Lazily created only if a frame falls back to the 2D canvas path (e.g. software mode or magnifying glass)
+      const fallback: { canvas: OffscreenCanvas | null; ctx: OffscreenCanvasRenderingContext2D | null } = { canvas: null, ctx: null }
+      const ensureFallback = (): { canvas: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D } => {
+        if (!fallback.canvas || !fallback.ctx) {
+          fallback.canvas = new OffscreenCanvas(out.width, out.height)
+          fallback.ctx = fallback.canvas.getContext('2d', { alpha: false })
+          if (!fallback.ctx) throw new Error('canvas is not available')
+        }
+        return { canvas: fallback.canvas, ctx: fallback.ctx }
+      }
       const partOf = (j: number): number => mine.find((s) => j < s.end)!.i
       const { encoder } = encoders[first]!
       encoders[first]!.onError = fail
@@ -286,8 +302,11 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
         parts[partOf(Math.round((chunk.timestamp * fps) / 1e6))]!.packets.push(EncodedPacket.fromEncodedChunk(chunk))
         queue = queue.then(flushParts).catch(fail)
       }
-      const screenFrames = follow(screen, times(0))
-      const webcamFrames = webcam ? follow(webcam, times(meta.manifest.webcamOffsetSec ?? 0), true) : null
+      const useGpuCompose = !req.software && kit!.optics !== null
+      const screenFrames = follow(screen, times(0), false, 's')
+      // With single-pass WebGL2 compositing, webcam frames upload straight from VideoFrame to GPU texture
+      // with zero intermediate 1080p 2D canvas copy.
+      const webcamFrames = webcam ? follow(webcam, times(meta.manifest.webcamOffsetSec ?? 0), !useGpuCompose, 'w') : null
       let tops: OverlayReader | null = null
       try {
         for (const s of parted()) {
@@ -313,28 +332,37 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
             const repeats = last !== null && j < total - 1 && j - last.j < longest &&
               last.screen === now.screen && last.webcam === now.webcam && last.tops === now.tops && looksSame(last.scene, scene)
             if (repeats) {
-              report(canvas, s.i === writing)
+              report(null, s.i === writing)
               continue
             }
             last = now
             size++
             const isKey = j - key >= keyEvery
             if (isKey) key = j
-            drawScene(ctx, kit!, scene)
-            const frame = new VideoFrame(canvas, { timestamp: Math.round((j * 1e6) / fps), duration: Math.round(1e6 / fps), alpha: 'discard' })
+            let surface = composeScene(kit!, scene)
+            if (!surface) {
+              const fb = ensureFallback()
+              drawScene(fb.ctx, kit!, scene)
+              surface = fb.canvas
+            }
+            const frame = new VideoFrame(surface, { timestamp: Math.round((j * 1e6) / fps), duration: Math.round(1e6 / fps), alpha: 'discard' })
             encoder.encode(frame, { keyFrame: isKey })
             frame.close()
-            while (encoder.encodeQueueSize >= QUEUE) {
+            report(surface, s.i === writing)
+            while (encoder.encodeQueueSize >= queueLimit) {
               check()
               await new Promise((r) => encoder.addEventListener('dequeue', r, { once: true }))
             }
-            report(canvas, s.i === writing)
           }
           parts[s.i]!.size = size
           queue = queue.then(flushParts).catch(fail)
         }
         await encoder.flush()
       } finally {
+        if (fallback.canvas) {
+          fallback.canvas.width = 0
+          fallback.canvas.height = 0
+        }
         await Promise.all([screenFrames.close(), webcamFrames?.close(), tops?.close()])
       }
     }
@@ -349,6 +377,10 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     if (output && output.state !== 'finalized') await output.cancel().catch(() => undefined)
     throw cancelled ? new Error(CANCELLED) : (failed ?? e)
   } finally {
+    if (peek) {
+      peek.width = 0
+      peek.height = 0
+    }
     closeEncoders(encoders)
     kit?.dispose()
     onTop?.dispose()

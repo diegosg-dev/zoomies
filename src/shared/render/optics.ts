@@ -117,82 +117,456 @@ export function sweep(shot: Shot): number {
   return most * scale
 }
 
+export interface OverlayTexture {
+  key: string
+  /** Optional when the GPU slot already holds this key (`hasBackOverlay`). */
+  image: TexImageSource | null
+}
+
+export interface ComposeClick {
+  x: number
+  y: number
+  radius: number
+  alpha: number
+}
+
+export interface ComposeInput {
+  out: { width: number; height: number }
+  /** where the main picture sits, in pixels of `out` */
+  content: Rect
+  radius: number
+  /** the camera fills `content` instead of the screen */
+  covered: boolean
+  /** blurred copy of the screen behind `content` */
+  blurred: boolean
+  darken: number
+  screen: { texture: Texture; shot: Shot } | null
+  back: OverlayTexture | null
+  webcam: {
+    texture: Texture
+    rect: Rect
+    radius: number
+    mirror: boolean
+    uv: Rect
+    lod: number
+    borderPx: number
+    borderColor: readonly [number, number, number]
+    borderAlpha: number
+    shadow: { overlay: OverlayTexture; rect: Rect; alpha: number } | null
+  } | null
+  clicks: { color: readonly [number, number, number]; items: ComposeClick[] } | null
+  cursor: {
+    overlay: OverlayTexture
+    side: number
+    room: number
+    a: readonly [number, number]
+    m: readonly [number, number]
+    b: readonly [number, number]
+    first: number
+    length: number
+    steps: number
+    bounds: Rect
+  } | null
+  caption: { overlay: OverlayTexture; rect: Rect } | null
+}
+
+const COMPOSE_FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D u_screen, u_back, u_cam, u_camShadow, u_cursor, u_caption;
+uniform vec2 u_out, u_screenSize;
+uniform vec4 u_content, u_view, u_opens, u_closes;
+uniform float u_radius, u_scale, u_lod, u_crispness, u_darken;
+uniform int u_samples, u_covered, u_blurred, u_hasBack;
+
+uniform int u_camActive, u_camHasShadow;
+uniform vec4 u_camRect, u_camUv, u_camShadowRect, u_camBorderColor;
+uniform float u_camRadius, u_camMirror, u_camLod, u_camBorderPx, u_camShadowAlpha;
+
+uniform int u_clickCount;
+uniform vec3 u_clickColor;
+uniform vec4 u_clicks[4];
+
+uniform int u_cursorSteps;
+uniform vec4 u_cursorBounds;
+uniform vec2 u_cursorA, u_cursorM, u_cursorB;
+uniform float u_cursorSide, u_cursorRoom, u_cursorFirst, u_cursorLen;
+
+uniform int u_capActive;
+uniform vec4 u_capRect;
+
+out vec4 outColor;
+
+vec3 plain(vec2 p) { return textureLod(u_screen, p / u_screenSize, u_lod).rgb; }
+
+vec2 weigh(float d) {
+  float a = abs(d);
+  float curve = a < 1.0 ? (1.5 * a - 2.5) * a * a + 1.0 : a < 2.0 ? ((-0.5 * a + 2.5) * a - 4.0) * a + 2.0 : 0.0;
+  float broad = a < 1.0 ? (3.0 * a * a * a - 6.0 * a * a + 4.0) / 6.0 : a < 2.0 ? (2.0 - a) * (2.0 - a) * (2.0 - a) / 6.0 : 0.0;
+  return vec2(curve, broad);
+}
+
+vec3 crisp(vec2 p) {
+  vec2 base = floor(p - 0.5);
+  vec2 f = p - 0.5 - base;
+  vec3 curve = vec3(0.0), broad = vec3(0.0), low = vec3(1.0), high = vec3(0.0);
+  ivec2 last = ivec2(u_screenSize) - 1;
+  for (int y = -1; y <= 2; y++) {
+    vec2 wy = weigh(float(y) - f.y);
+    for (int x = -1; x <= 2; x++) {
+      vec2 w = weigh(float(x) - f.x) * wy;
+      vec3 c = texelFetch(u_screen, clamp(ivec2(base) + ivec2(x, y), ivec2(0), last), 0).rgb;
+      curve += c * w.x;
+      broad += c * w.y;
+      if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+        low = min(low, c);
+        high = max(high, c);
+      }
+    }
+  }
+  return clamp(curve + (curve - broad) * ${SHARPNESS.toFixed(2)}, low, high);
+}
+
+float sdRoundBox(vec2 p, vec4 rect, float rad) {
+  vec2 halfSize = rect.zw * 0.5;
+  float r = min(rad, min(halfSize.x, halfSize.y));
+  vec2 q = abs(p - (rect.xy + halfSize)) - (halfSize - vec2(r));
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+vec3 sampleWebcam(vec2 px, vec4 rect) {
+  vec2 uv = (px - rect.xy) / rect.zw;
+  if (u_camMirror > 0.5) uv.x = 1.0 - uv.x;
+  vec2 base = u_camUv.xy + uv * u_camUv.zw;
+  if (u_camLod > 0.0) {
+    // 4-tap supersample inside the bubble only: avoids generating an 11-level mipmap pyramid
+    // across the full 1080p webcam texture 30 times/sec
+    vec2 d = (u_camUv.zw / rect.zw) * 0.25;
+    return (
+      texture(u_cam, base + vec2(-d.x, -d.y)).rgb +
+      texture(u_cam, base + vec2( d.x, -d.y)).rgb +
+      texture(u_cam, base + vec2(-d.x,  d.y)).rgb +
+      texture(u_cam, base + vec2( d.x,  d.y)).rgb
+    ) * 0.25;
+  }
+  return texture(u_cam, base).rgb;
+}
+
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, u_out.y - gl_FragCoord.y);
+  vec2 outUv = px / u_out;
+  vec4 bg = u_hasBack != 0 ? texture(u_back, outUv) : vec4(0.0);
+
+  vec3 col = vec3(0.0);
+  bool inContent = px.x >= u_content.x - 1.0 && px.x <= u_content.x + u_content.z + 1.0 &&
+                   px.y >= u_content.y - 1.0 && px.y <= u_content.y + u_content.w + 1.0;
+
+  if (u_blurred != 0) {
+    // Blurred, darkened copy of the screen behind everything
+    vec3 blurBg = textureLod(u_screen, outUv, 6.0).rgb * (1.0 - u_darken);
+    col = bg.rgb + blurBg * (1.0 - bg.a);
+  }
+
+  if (inContent && (u_blurred != 0 || bg.a < 0.999)) {
+    vec3 mainCol;
+    if (u_covered != 0) {
+      mainCol = sampleWebcam(px, u_content);
+    } else {
+      vec2 at = (px - u_content.xy) / u_content.zw;
+      vec2 p = u_view.xy + at * u_view.zw;
+      vec2 a = u_opens.xy + at * u_opens.zw;
+      vec2 b = u_closes.xy + at * u_closes.zw;
+      float way = distance(a, b) * u_scale;
+      float moving = u_samples > 1 ? smoothstep(0.4, 2.5, way) : 0.0;
+      vec3 still = vec3(0.0);
+      if (moving < 1.0) {
+        still = plain(p);
+        if (u_crispness > 0.0) still = mix(still, crisp(p), u_crispness);
+      }
+      vec3 swept = vec3(0.0);
+      if (moving > 0.0) {
+        for (int i = 0; i < u_samples; i++) swept += plain(mix(a, b, (float(i) + 0.5) / float(u_samples)));
+        swept /= float(u_samples);
+      }
+      mainCol = mix(still, swept, moving);
+
+      for (int i = 0; i < 4; i++) {
+        if (i >= u_clickCount) break;
+        vec4 cl = u_clicks[i];
+        float d = length(px - cl.xy) / cl.z;
+        if (d < 1.0) {
+          float ca = d < 0.55 ? mix(cl.w, cl.w * 0.6, d / 0.55) : mix(cl.w * 0.6, 0.0, (d - 0.55) / 0.45);
+          mainCol = mix(mainCol, u_clickColor, ca);
+        }
+      }
+
+      if (u_cursorSteps > 0 &&
+          px.x >= u_cursorBounds.x && px.x <= u_cursorBounds.x + u_cursorBounds.z &&
+          px.y >= u_cursorBounds.y && px.y <= u_cursorBounds.y + u_cursorBounds.w) {
+        if (u_cursorSteps == 1) {
+          vec2 cuv = (px - (u_cursorM - vec2(u_cursorRoom))) / u_cursorSide;
+          if (cuv.x >= 0.0 && cuv.x <= 1.0 && cuv.y >= 0.0 && cuv.y <= 1.0) {
+            vec4 cur = texture(u_cursor, cuv);
+            mainCol = cur.rgb + mainCol * (1.0 - cur.a);
+          }
+        } else {
+          vec4 curSum = vec4(0.0);
+          for (int i = 0; i < 51; i++) {
+            if (i >= u_cursorSteps) break;
+            float s = ((float(i) + 0.5) / float(u_cursorSteps)) * u_cursorLen;
+            vec2 cp = s < u_cursorFirst
+              ? mix(u_cursorA, u_cursorM, s / max(1e-6, u_cursorFirst))
+              : mix(u_cursorM, u_cursorB, (s - u_cursorFirst) / max(1e-6, u_cursorLen - u_cursorFirst));
+            vec2 cuv = (px - (cp - vec2(u_cursorRoom))) / u_cursorSide;
+            if (cuv.x >= 0.0 && cuv.x <= 1.0 && cuv.y >= 0.0 && cuv.y <= 1.0) {
+              curSum += texture(u_cursor, cuv);
+            }
+          }
+          curSum /= float(u_cursorSteps);
+          mainCol = curSum.rgb + mainCol * (1.0 - curSum.a);
+        }
+      }
+    }
+
+    if (u_blurred != 0) {
+      float mask = clamp(0.5 - sdRoundBox(px, u_content, u_radius), 0.0, 1.0);
+      col = mix(col, mainCol, mask);
+    } else {
+      col = bg.rgb + mainCol * (1.0 - bg.a);
+    }
+  } else if (u_blurred == 0) {
+    col = bg.rgb;
+  }
+
+  if (u_camActive != 0 && u_covered == 0) {
+    if (u_camHasShadow != 0 &&
+        px.x >= u_camShadowRect.x && px.x <= u_camShadowRect.x + u_camShadowRect.z &&
+        px.y >= u_camShadowRect.y && px.y <= u_camShadowRect.y + u_camShadowRect.w) {
+      vec2 suv = (px - u_camShadowRect.xy) / u_camShadowRect.zw;
+      vec4 sh = texture(u_camShadow, suv) * u_camShadowAlpha;
+      col = sh.rgb + col * (1.0 - sh.a);
+    }
+    if (px.x >= u_camRect.x - 1.0 && px.x <= u_camRect.x + u_camRect.z + 1.0 &&
+        px.y >= u_camRect.y - 1.0 && px.y <= u_camRect.y + u_camRect.w + 1.0) {
+      float dist = sdRoundBox(px, u_camRect, u_camRadius);
+      float mask = clamp(0.5 - dist, 0.0, 1.0);
+      if (mask > 0.0) {
+        vec3 camCol = sampleWebcam(px, u_camRect);
+        col = mix(col, camCol, mask);
+        if (u_camBorderPx > 0.0 && u_camBorderColor.a > 0.0) {
+          float inner = clamp(0.5 - (dist + u_camBorderPx), 0.0, 1.0);
+          float border = max(0.0, mask - inner);
+          col = mix(col, u_camBorderColor.rgb, border * u_camBorderColor.a);
+        }
+      }
+    }
+  }
+
+  if (u_capActive != 0 &&
+      px.x >= u_capRect.x && px.x <= u_capRect.x + u_capRect.z &&
+      px.y >= u_capRect.y && px.y <= u_capRect.y + u_capRect.w) {
+    vec4 cap = texture(u_caption, (px - u_capRect.xy) / u_capRect.zw);
+    col = cap.rgb + col * (1.0 - cap.a);
+  }
+
+  outColor = vec4(col, 1.0);
+}`
+
 /**
- * Pictures that stay on the graphics card. An export draws several parts of a video in turn, each with a
- * picture of its own; with room for only one, a screen that stands still was sent again for every frame.
+ * Video textures that stay on the graphics card, kept in separate pools for screen
+ * and webcam so rapidly changing webcam frames never evict still screen textures.
  */
-const KEPT = 4
+const DEFAULT_POOL_SLOTS = 4
+
+export interface OpticsOptions {
+  /** Existing canvas to render directly into (zero-copy presentation); defaults to an OffscreenCanvas. */
+  canvas?: HTMLCanvasElement | OffscreenCanvas
+  /** Video texture slots per pool (1 for live/preview, 4 for multi-lane export). */
+  poolSlots?: number
+}
 
 interface Slot {
   texture: WebGLTexture
   /** the picture in it; null = none, or one that may have changed */
   key: string | null
   mipmaps: boolean
-  /** size of the pictures that are known to arrive */
-  checked: string
+}
+
+interface OverlaySlot {
+  texture: WebGLTexture
+  key: string | null
 }
 
 const UNIFORMS = ['size', 'view', 'opens', 'closes', 'scale', 'lod', 'crispness', 'samples'] as const
+const COMPOSE_UNIFORMS = [
+  'u_screen', 'u_back', 'u_cam', 'u_camShadow', 'u_cursor', 'u_caption',
+  'u_out', 'u_screenSize', 'u_content', 'u_view', 'u_opens', 'u_closes',
+  'u_radius', 'u_scale', 'u_lod', 'u_crispness', 'u_darken',
+  'u_samples', 'u_covered', 'u_blurred', 'u_hasBack',
+  'u_camActive', 'u_camHasShadow', 'u_camRect', 'u_camUv', 'u_camShadowRect', 'u_camBorderColor',
+  'u_camRadius', 'u_camMirror', 'u_camLod', 'u_camBorderPx', 'u_camShadowAlpha',
+  'u_clickCount', 'u_clickColor', 'u_clicks',
+  'u_cursorSteps', 'u_cursorBounds', 'u_cursorA', 'u_cursorM', 'u_cursorB',
+  'u_cursorSide', 'u_cursorRoom', 'u_cursorFirst', 'u_cursorLen',
+  'u_capActive', 'u_capRect'
+] as const
+
+function compileProgram(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string): WebGLProgram {
+  const program = gl.createProgram()
+  for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]] as const) {
+    const shader = gl.createShader(type)!
+    gl.shaderSource(shader, source)
+    gl.compileShader(shader)
+    gl.attachShader(program, shader)
+  }
+  gl.linkProgram(program)
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(`shader: ${gl.getAttachedShaders(program)?.map((s) => gl.getShaderInfoLog(s)).join(' ')} ${gl.getProgramInfoLog(program)}`)
+  }
+  return program
+}
 
 export class Optics {
-  private readonly canvas = new OffscreenCanvas(16, 16)
+  readonly canvas: HTMLCanvasElement | OffscreenCanvas
   private readonly gl: WebGL2RenderingContext
+  private readonly poolSlots: number
+  private readonly drawProgram: WebGLProgram
+  private readonly composeProgram: WebGLProgram
+  private activeProgram: WebGLProgram
   private readonly at: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>
-  /** the one used last comes last */
-  private readonly slots: Slot[] = []
+  private readonly cat: Record<(typeof COMPOSE_UNIFORMS)[number], WebGLUniformLocation | null>
+  /** Separate LRU pools for screen (unit 0) and webcam (unit 2) so neither evicts the other */
+  private readonly screenSlots: Slot[] = []
+  private readonly webcamSlots: Slot[] = []
+  /** Sizes already verified with gl.getError() — avoids synchronous GPU pipeline stalls on slot reuse */
+  private readonly checkedSizes = new Set<string>()
+  private readonly overlays: { back: OverlaySlot; camShadow: OverlaySlot; cursor: OverlaySlot; caption: OverlaySlot }
+  private readonly clickData = new Float32Array(16)
 
-  private constructor() {
-    const gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true })
+  private constructor(opts: OpticsOptions = {}) {
+    this.canvas = opts.canvas ?? new OffscreenCanvas(16, 16)
+    this.poolSlots = Math.max(1, opts.poolSlots ?? DEFAULT_POOL_SLOTS)
+    const gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true }) as WebGL2RenderingContext | null
     if (!gl) throw new Error('no graphics card for WebGL')
     this.gl = gl
-    const program = gl.createProgram()
-    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-      const shader = gl.createShader(type)!
-      gl.shaderSource(shader, source)
-      gl.compileShader(shader)
-      gl.attachShader(program, shader)
+    this.drawProgram = compileProgram(gl, VERTEX, FRAGMENT)
+    this.composeProgram = compileProgram(gl, VERTEX, COMPOSE_FRAGMENT)
+    this.at = Object.fromEntries(UNIFORMS.map((u) => [u, gl.getUniformLocation(this.drawProgram, u)])) as typeof this.at
+    this.cat = Object.fromEntries(COMPOSE_UNIFORMS.map((u) => [u, gl.getUniformLocation(this.composeProgram, u)])) as typeof this.cat
+
+    gl.useProgram(this.composeProgram)
+    gl.uniform1i(this.cat.u_screen, 0)
+    gl.uniform1i(this.cat.u_back, 1)
+    gl.uniform1i(this.cat.u_cam, 2)
+    gl.uniform1i(this.cat.u_camShadow, 3)
+    gl.uniform1i(this.cat.u_cursor, 4)
+    gl.uniform1i(this.cat.u_caption, 5)
+
+    const makeOverlay = (): OverlaySlot => {
+      const texture = gl.createTexture()
+      gl.activeTexture(gl.TEXTURE1)
+      gl.bindTexture(gl.TEXTURE_2D, texture)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+      return { texture, key: null }
     }
-    gl.linkProgram(program)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error(`shader: ${gl.getAttachedShaders(program)?.map((s) => gl.getShaderInfoLog(s)).join(' ')} ${gl.getProgramInfoLog(program)}`)
+    this.overlays = {
+      back: makeOverlay(),
+      camShadow: makeOverlay(),
+      cursor: makeOverlay(),
+      caption: makeOverlay()
     }
-    gl.useProgram(program)
-    this.at = Object.fromEntries(UNIFORMS.map((u) => [u, gl.getUniformLocation(program, u)])) as typeof this.at
-    this.addSlot()
-    // The driver finishes the program when it is used for the first time, which can take seconds
+
+    gl.useProgram(this.composeProgram)
+    this.activeProgram = this.composeProgram
+    gl.activeTexture(gl.TEXTURE0)
+    this.addSlot(this.screenSlots)
+    // The driver finishes both programs when used for the first time, which can take seconds
     // on a busy computer. Now nobody notices; otherwise it would be in the middle of the first zoom.
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+    gl.uniform2f(this.cat.u_out, 16, 16)
+    gl.uniform4f(this.cat.u_content, 0, 0, 16, 16)
+    gl.uniform1i(this.cat.u_samples, 1)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.useProgram(this.drawProgram)
+    this.activeProgram = this.drawProgram
     gl.uniform1i(this.at.samples, 1)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
-  private addSlot(): Slot {
+  private addSlot(pool: Slot[]): Slot {
     const { gl } = this
-    const slot: Slot = { texture: gl.createTexture(), key: null, mipmaps: false, checked: '' }
+    const slot: Slot = { texture: gl.createTexture(), key: null, mipmaps: false }
     gl.bindTexture(gl.TEXTURE_2D, slot.texture)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    this.slots.push(slot)
+    pool.push(slot)
     return slot
   }
 
-  /** The place that has this picture, or else the one to put it in; pictures without a name share one. */
-  private slotFor(key: string | null): Slot {
-    const { slots, gl } = this
-    let at = slots.findIndex((s) => s.key === key)
-    if (at < 0 && slots.length < KEPT) return this.addSlot()
+  /** The place that has this picture, or else the one to put it in; unkeyed streams get one slot per unit. */
+  private slotFor(pool: Slot[], key: string, unit: number): Slot {
+    const { gl } = this
+    gl.activeTexture(gl.TEXTURE0 + unit)
+    let at = pool.findIndex((s) => s.key === key)
+    if (at < 0 && pool.length < this.poolSlots) return this.addSlot(pool)
     if (at < 0) at = 0
-    const [slot] = slots.splice(at, 1)
-    slots.push(slot!)
+    const [slot] = pool.splice(at, 1)
+    pool.push(slot!)
     gl.bindTexture(gl.TEXTURE_2D, slot!.texture)
     return slot!
   }
 
+  private uploadVideo(pool: Slot[], texture: Texture, unit: number, needMipmaps: boolean): Slot | null {
+    const { gl } = this
+    const alwaysUpload = texture.key === null
+    const slotKey = texture.key ?? `__unit_${unit}`
+    const slot = this.slotFor(pool, slotKey, unit)
+    if (alwaysUpload || slot.key !== slotKey) {
+      texture.send((image) => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image))
+      // Asking for errors waits until the graphics card has done everything it was given, which took
+      // more than half of an export. What can go wrong depends on the size, so once per size is enough.
+      const size = `${texture.width}x${texture.height}`
+      if (!this.checkedSizes.has(size)) {
+        slot.key = null
+        if (gl.getError() !== gl.NO_ERROR) return null
+        this.checkedSizes.add(size)
+      }
+      slot.key = slotKey
+      slot.mipmaps = false
+    }
+    if (needMipmaps && !slot.mipmaps) {
+      gl.generateMipmap(gl.TEXTURE_2D)
+      slot.mipmaps = true
+    }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, needMipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
+    return slot
+  }
+
+  /** True when the GPU already holds the static surroundings texture for `key`. */
+  hasBackOverlay(key: string): boolean {
+    return this.overlays.back.key === key
+  }
+
+  private bindOverlay(slot: OverlaySlot, overlay: OverlayTexture, unit: number): void {
+    const { gl } = this
+    gl.activeTexture(gl.TEXTURE0 + unit)
+    gl.bindTexture(gl.TEXTURE_2D, slot.texture)
+    if (slot.key !== overlay.key && overlay.image) {
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, overlay.image)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0)
+      slot.key = overlay.key
+    }
+  }
+
   /** null where the graphics card cannot do it */
-  static create(): Optics | null {
+  static create(opts?: OpticsOptions): Optics | null {
     try {
-      return new Optics()
+      return new Optics(opts)
     } catch (e) {
       console.warn('drawing without the graphics card:', e)
       return null
@@ -203,7 +577,7 @@ export class Optics {
    * Draw a part of a picture; the result lies in the top left corner of the
    * canvas that is returned and has to be used at once. null = not possible.
    */
-  draw(texture: Texture, shot: Shot): OffscreenCanvas | null {
+  draw(texture: Texture, shot: Shot): HTMLCanvasElement | OffscreenCanvas | null {
     const { gl, canvas, at } = this
     if (gl.isContextLost()) return null
     const { width, height, view, from, to } = shot
@@ -211,27 +585,13 @@ export class Optics {
       canvas.width = Math.max(canvas.width, width)
       canvas.height = Math.max(canvas.height, height)
     }
-    const slot = this.slotFor(texture.key)
-    if (texture.key === null || texture.key !== slot.key) {
-      texture.send((image) => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image))
-      // Asking for errors waits until the graphics card has done everything it was given, which took
-      // more than half of an export. What can go wrong depends on the size, so once for each is enough.
-      const size = `${texture.width}x${texture.height}`
-      if (slot.checked !== size) {
-        slot.key = null
-        if (gl.getError() !== gl.NO_ERROR) return null
-        slot.checked = size
-      }
-      slot.key = texture.key
-      slot.mipmaps = false
-    }
     const scale = width / view.w
     const smaller = scale < 0.7
-    if (smaller && !slot.mipmaps) {
-      gl.generateMipmap(gl.TEXTURE_2D)
-      slot.mipmaps = true
+    if (!this.uploadVideo(this.screenSlots, texture, 0, smaller)) return null
+    if (this.activeProgram !== this.drawProgram) {
+      gl.useProgram(this.drawProgram)
+      this.activeProgram = this.drawProgram
     }
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, smaller ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
     gl.viewport(0, canvas.height - height, width, height)
     gl.uniform2f(at.size, texture.width, texture.height)
     gl.uniform4f(at.view, view.x, view.y, view.w, view.h)
@@ -247,7 +607,167 @@ export class Optics {
     return canvas
   }
 
+  /**
+   * Draw the entire scene (background, screen with upscaling/motion blur, webcam with
+   * rounded corners/shadow/border, clicks, cursor and captions) in one GPU pass.
+   * The returned canvas has exact size `out` and has to be used before the next call.
+   */
+  compose(input: ComposeInput): HTMLCanvasElement | OffscreenCanvas | null {
+    const { gl, canvas, cat } = this
+    if (gl.isContextLost()) return null
+    const { out, content, screen, webcam, back, clicks, cursor, caption } = input
+    if (canvas.width !== out.width || canvas.height !== out.height) {
+      canvas.width = out.width
+      canvas.height = out.height
+    }
+
+    if (screen) {
+      const scale = screen.shot.width / screen.shot.view.w
+      const needMips = input.blurred || scale < 0.7
+      if (!this.uploadVideo(this.screenSlots, screen.texture, 0, needMips)) return null
+    }
+    if (back) this.bindOverlay(this.overlays.back, back, 1)
+    if (webcam) {
+      if (!this.uploadVideo(this.webcamSlots, webcam.texture, 2, false)) return null
+      if (webcam.shadow) this.bindOverlay(this.overlays.camShadow, webcam.shadow.overlay, 3)
+    }
+    if (cursor) this.bindOverlay(this.overlays.cursor, cursor.overlay, 4)
+    if (caption) this.bindOverlay(this.overlays.caption, caption.overlay, 5)
+
+    if (this.activeProgram !== this.composeProgram) {
+      gl.useProgram(this.composeProgram)
+      this.activeProgram = this.composeProgram
+    }
+    gl.viewport(0, 0, out.width, out.height)
+    gl.uniform2f(cat.u_out, out.width, out.height)
+    gl.uniform4f(cat.u_content, content.x, content.y, content.w, content.h)
+    gl.uniform1f(cat.u_radius, input.radius)
+    gl.uniform1i(cat.u_covered, input.covered ? 1 : 0)
+    gl.uniform1i(cat.u_blurred, input.blurred ? 1 : 0)
+    gl.uniform1f(cat.u_darken, input.darken)
+    gl.uniform1i(cat.u_hasBack, back ? 1 : 0)
+
+    if (screen) {
+      const { view, from, to, width } = screen.shot
+      const scale = width / view.w
+      const smaller = scale < 0.7
+      const u = Math.min(1, Math.max(0, (scale - 1) / 0.35))
+      gl.uniform2f(cat.u_screenSize, screen.texture.width, screen.texture.height)
+      gl.uniform4f(cat.u_view, view.x, view.y, view.w, view.h)
+      gl.uniform4f(cat.u_opens, from.x, from.y, from.w, from.h)
+      gl.uniform4f(cat.u_closes, to.x, to.y, to.w, to.h)
+      gl.uniform1f(cat.u_scale, scale)
+      gl.uniform1f(cat.u_lod, smaller ? -Math.log2(scale) : 0)
+      gl.uniform1f(cat.u_crispness, u * u * (3 - 2 * u))
+      gl.uniform1i(cat.u_samples, Math.max(1, Math.min(MAX_SAMPLES, Math.ceil(sweep(screen.shot) / STEP_PX))))
+    } else {
+      gl.uniform1i(cat.u_samples, 1)
+    }
+
+    if (webcam) {
+      gl.uniform1i(cat.u_camActive, 1)
+      gl.uniform4f(cat.u_camRect, webcam.rect.x, webcam.rect.y, webcam.rect.w, webcam.rect.h)
+      gl.uniform4f(cat.u_camUv, webcam.uv.x, webcam.uv.y, webcam.uv.w, webcam.uv.h)
+      gl.uniform1f(cat.u_camRadius, webcam.radius)
+      gl.uniform1f(cat.u_camMirror, webcam.mirror ? 1 : 0)
+      gl.uniform1f(cat.u_camLod, webcam.lod)
+      gl.uniform1f(cat.u_camBorderPx, webcam.borderPx)
+      gl.uniform4f(cat.u_camBorderColor, webcam.borderColor[0] / 255, webcam.borderColor[1] / 255, webcam.borderColor[2] / 255, webcam.borderAlpha)
+      if (webcam.shadow) {
+        const s = webcam.shadow
+        gl.uniform1i(cat.u_camHasShadow, 1)
+        gl.uniform4f(cat.u_camShadowRect, s.rect.x, s.rect.y, s.rect.w, s.rect.h)
+        gl.uniform1f(cat.u_camShadowAlpha, s.alpha)
+      } else {
+        gl.uniform1i(cat.u_camHasShadow, 0)
+      }
+    } else {
+      gl.uniform1i(cat.u_camActive, 0)
+      gl.uniform1i(cat.u_camHasShadow, 0)
+    }
+
+    const clickCount = clicks ? Math.min(4, clicks.items.length) : 0
+    gl.uniform1i(cat.u_clickCount, clickCount)
+    if (clickCount > 0 && clicks) {
+      gl.uniform3f(cat.u_clickColor, clicks.color[0] / 255, clicks.color[1] / 255, clicks.color[2] / 255)
+      for (let i = 0; i < clickCount; i++) {
+        const c = clicks.items[i]!
+        this.clickData[i * 4] = c.x
+        this.clickData[i * 4 + 1] = c.y
+        this.clickData[i * 4 + 2] = c.radius
+        this.clickData[i * 4 + 3] = c.alpha
+      }
+      gl.uniform4fv(cat.u_clicks, this.clickData)
+    }
+
+    if (cursor) {
+      gl.uniform1i(cat.u_cursorSteps, cursor.steps)
+      gl.uniform4f(cat.u_cursorBounds, cursor.bounds.x, cursor.bounds.y, cursor.bounds.w, cursor.bounds.h)
+      gl.uniform2f(cat.u_cursorA, cursor.a[0], cursor.a[1])
+      gl.uniform2f(cat.u_cursorM, cursor.m[0], cursor.m[1])
+      gl.uniform2f(cat.u_cursorB, cursor.b[0], cursor.b[1])
+      gl.uniform1f(cat.u_cursorSide, cursor.side)
+      gl.uniform1f(cat.u_cursorRoom, cursor.room)
+      gl.uniform1f(cat.u_cursorFirst, cursor.first)
+      gl.uniform1f(cat.u_cursorLen, cursor.length)
+    } else {
+      gl.uniform1i(cat.u_cursorSteps, 0)
+    }
+
+    if (caption) {
+      gl.uniform1i(cat.u_capActive, 1)
+      gl.uniform4f(cat.u_capRect, caption.rect.x, caption.rect.y, caption.rect.w, caption.rect.h)
+    } else {
+      gl.uniform1i(cat.u_capActive, 0)
+    }
+
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    return canvas
+  }
+
+  /** Present an already-drawn 2D canvas directly to this WebGL2 surface (used for rare transition fallbacks). */
+  presentImage(image: TexImageSource, width: number, height: number): boolean {
+    const { gl, canvas, cat } = this
+    if (gl.isContextLost()) return false
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width
+      canvas.height = height
+    }
+    this.overlays.back.key = null
+    this.bindOverlay(this.overlays.back, { key: '__present', image }, 1)
+    this.overlays.back.key = null
+    if (this.activeProgram !== this.composeProgram) {
+      gl.useProgram(this.composeProgram)
+      this.activeProgram = this.composeProgram
+    }
+    gl.viewport(0, 0, width, height)
+    gl.uniform2f(cat.u_out, width, height)
+    gl.uniform4f(cat.u_content, -10, -10, 0, 0)
+    gl.uniform1i(cat.u_covered, 0)
+    gl.uniform1i(cat.u_blurred, 0)
+    gl.uniform1i(cat.u_hasBack, 1)
+    gl.uniform1i(cat.u_camActive, 0)
+    gl.uniform1i(cat.u_camHasShadow, 0)
+    gl.uniform1i(cat.u_clickCount, 0)
+    gl.uniform1i(cat.u_cursorSteps, 0)
+    gl.uniform1i(cat.u_capActive, 0)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    return true
+  }
+
   dispose(): void {
-    this.gl.getExtension('WEBGL_lose_context')?.loseContext()
+    const { gl } = this
+    if (!gl.isContextLost()) {
+      for (const s of this.screenSlots) gl.deleteTexture(s.texture)
+      for (const s of this.webcamSlots) gl.deleteTexture(s.texture)
+      for (const o of Object.values(this.overlays)) gl.deleteTexture(o.texture)
+      gl.deleteProgram(this.drawProgram)
+      gl.deleteProgram(this.composeProgram)
+    }
+    this.screenSlots.length = 0
+    this.webcamSlots.length = 0
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    this.canvas.width = 0
+    this.canvas.height = 0
   }
 }

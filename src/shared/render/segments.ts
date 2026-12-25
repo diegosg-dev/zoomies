@@ -70,9 +70,12 @@ export function shareOut(count: number, lanes: number): () => { from: number; to
 }
 
 /** How many parts are made at the same time. Every one needs an encoder, decoders and pictures in memory. */
-export function lanesFor(width: number, height: number, cores: number): number {
+export function lanesFor(width: number, height: number, cores: number, memoryGb?: number, software = false): number {
   const pixels = width * height
-  const room = pixels <= 3.8e6 ? 3 : 2
+  let room = pixels <= 3.8e6 ? 3 : 2
+  // Low-RAM machines (<=4 GB) and CPU software encoders thrash with too many concurrent lanes
+  if (memoryGb !== undefined && memoryGb <= 4) room = Math.min(room, pixels <= 1.2e6 ? 2 : 1)
+  if (software) room = Math.min(room, cores <= 4 ? 1 : 2)
   return Math.max(1, Math.min(room, Math.floor(cores / 2)))
 }
 

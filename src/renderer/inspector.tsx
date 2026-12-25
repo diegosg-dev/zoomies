@@ -436,8 +436,19 @@ function Captions({ session }: P) {
   const work = session.captioning.value
   const { micAudio, systemAudio } = session.load.media
   const active = useComputed(() => {
+    const segs = session.project.value.captions?.segments
+    if (!segs || segs.length === 0) return null
     const { moment } = session.time.value
-    return session.project.value.captions?.segments.find((s) => moment >= s.startSec && moment < s.endSec)?.id ?? null
+    let lo = 0
+    let hi = segs.length - 1
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1
+      const s = segs[mid]!
+      if (moment < s.startSec) hi = mid - 1
+      else if (moment >= s.endSec) lo = mid + 1
+      else return s.id
+    }
+    return null
   }).value
   const bytes = session.modelBytes.value
   if (work) {

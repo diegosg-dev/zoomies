@@ -79,16 +79,23 @@ export function captureMethods(t: ScreenTarget): CaptureMethod[] {
 /** Live pictures have at most this many pixels: more would come late, and too seldom. */
 const LIVE_PIXELS = 1280 * 720
 
+export interface LivePictureLimits {
+  maxPixels?: number
+  maxFps?: number
+}
+
 /**
  * Pictures of the running screen for Zoomies' own windows, as plain NV12 on
  * the standard output, shrunk while they are still on the graphics chip. With
  * the pointer, unlike the recording. Null where this way does not exist.
  */
-export function livePictureArgs(t: ScreenTarget): { width: number; height: number; args: string[] } | null {
+export function livePictureArgs(t: ScreenTarget, limits?: LivePictureLimits): { width: number; height: number; args: string[] } | null {
   const target = t.hwnd ? `hwnd=${t.hwnd}` : t.hmonitor ? `hmonitor=${t.hmonitor}` : null
   if (t.platform !== 'win32' || !target) return null
   const { w, h } = t.area
-  const shrink = Math.min(1, Math.sqrt(LIVE_PIXELS / (w * h)))
+  const maxPixels = limits?.maxPixels ?? LIVE_PIXELS
+  const maxRate = limits?.maxFps ?? t.fps * 2
+  const shrink = Math.min(1, Math.sqrt(maxPixels / (w * h)))
   const even = (v: number): number => Math.max(2, Math.floor((v * shrink) / 2) * 2)
   const width = even(w)
   const height = even(h)
@@ -96,11 +103,11 @@ export function livePictureArgs(t: ScreenTarget): { width: number; height: numbe
     width,
     height,
     args: [
-      '-hide_banner', '-nostats', '-loglevel', 'error', '-filter_complex',
+      '-hide_banner', '-nostats', '-loglevel', 'error', '-filter_complex_threads', '1', '-filter_complex',
       // the limit is twice what is wanted, for the same reason as in captureMethods; equal pictures
       // are left out, or showing one on the filmed screen would cause the next, without end.
       // NV12 comes last: mpdecimate does not know it, and what follows it would be yuv420p
-      `gfxcapture=${target}:capture_cursor=1:max_framerate=${t.fps * 2}:width=${width}:height=${height}:resize_mode=scale_aspect,` +
+      `gfxcapture=${target}:capture_cursor=1:max_framerate=${maxRate}:width=${width}:height=${height}:resize_mode=scale_aspect,` +
         'hwdownload,format=bgra,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,mpdecimate=hi=0:lo=0:frac=0,format=nv12[v]',
       // one thread: with more, FFmpeg keeps each picture back until the next one comes, so a
       // window that stands still was never shown, and others were always one change behind

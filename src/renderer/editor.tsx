@@ -1,3 +1,4 @@
+import { useComputed } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { clock } from '../shared/edit/timeAxis'
 import { VIEWS } from '../shared/recording/types'
@@ -112,11 +113,13 @@ function Preview({ session }: { session: EditorSession }) {
 }
 
 const Timecode = ({ session }: { session: EditorSession }) => {
-  const { t, duration } = session.time.value
+  // Only re-render when the displayed 0.1 s text changes, instead of 60-144 times per second
+  const shown = useComputed(() => clock(session.time.value.t, 1)).value
+  const total = useComputed(() => clock(session.finishedDuration.value, 1)).value
   return (
     <div class="timecode tabular" aria-label="Position in the finished video">
-      <b>{clock(t, 1)}</b>
-      <span>{clock(duration, 1)}</span>
+      <b>{shown}</b>
+      <span>{total}</span>
     </div>
   )
 }
@@ -124,7 +127,7 @@ const Timecode = ({ session }: { session: EditorSession }) => {
 function Transport({ session }: { session: EditorSession }) {
   const playing = session.playing.value
   const chosen = session.selection.value
-  const saved = session.duration - session.time.value.duration
+  const saved = session.duration - session.finishedDuration.value
   return (
     <div class="transport">
       <div class="transport-side">

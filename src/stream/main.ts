@@ -1,7 +1,7 @@
 import type { StreamMessage, StreamWindowApi } from '../shared/ipc'
 import { defaultProjectFile, type Rect, type SceneView, type ScreenSize, type ZoomSpeed } from '../shared/recording/types'
 import { browserKit } from '../shared/render/browserKit'
-import { drawScene, type Picture } from '../shared/render/scene'
+import { composeScene, drawScene, type Picture, type SceneFrame } from '../shared/render/scene'
 import { uiScaleFor } from '../shared/render/scenePlan'
 import { defaultRenderStyle, styleFromProject } from '../shared/render/style'
 import { STREAM_DELAY_SEC, StreamDirector, type StreamPicture } from '../shared/stream/director'
@@ -21,8 +21,11 @@ declare global {
 
 const api = window.stream
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
-const ctx = canvas.getContext('2d', { alpha: false })!
-const kit = browserKit()
+// Render directly onto the display canvas via WebGL2 (zero 2D Skia copy, 1 video texture slot per track)
+const kit = browserKit(false, { canvas, poolSlots: 1, cacheBare: false })
+const directGpu = kit.optics !== null
+const ctx2d = directGpu ? null : canvas.getContext('2d', { alpha: false })
+let fallback: { canvas: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D } | null = null
 const style = { ...defaultRenderStyle(), ...styleFromProject(defaultProjectFile()) }
 
 let director: StreamDirector | null = null
@@ -39,6 +42,26 @@ let ticks = 0
 let before: StreamPicture | null = null
 /** what the window shows now; drawing it again would only cost power */
 let shown = ''
+let stopped = false
+let raf = 0
+
+const cleanup = (): void => {
+  if (stopped) return
+  stopped = true
+  cancelAnimationFrame(raf)
+  clearInterval(fpsTimer)
+  video.close()
+  camera?.close()
+  camera = null
+  if (fallback) {
+    fallback.canvas.width = 0
+    fallback.canvas.height = 0
+    fallback = null
+  }
+  kit.dispose()
+  canvas.width = 0
+  canvas.height = 0
+}
 
 const picture = (f: VideoFrame, key: string): Picture => ({
   width: f.displayWidth,
@@ -54,13 +77,23 @@ const uiScale = (): number => uiScaleFor(canvas, { width: canvas.width, height: 
 /** Only a part of the picture: without the camera the stream goes on. */
 const openCamera = async (id: string, speed: ZoomSpeed): Promise<void> => {
   const cam = await LiveCamera.open(id, clock)
+  if (stopped) {
+    cam.close()
+    return
+  }
   face = new LiveFace({ out: out(), screen, webcam: cam.size, paddingPx: style.paddingPx, uiScale: uiScale(), circle: style.webcamCircle, speed })
   if (early) face.show(early.view, early.t)
   camera = cam
 }
 
 const onMessage = (m: StreamMessage): void => {
+  if (stopped) return
   clockOffset = Math.max(clockOffset, m.now - performance.now() / 1000)
+  if (m.type === 'close') {
+    cleanup()
+    api.closed()
+    return
+  }
   if (m.type === 'init') {
     // the window's real pixel size, so nothing is scaled twice
     canvas.width = m.picture.width
@@ -79,10 +112,15 @@ const onMessage = (m: StreamMessage): void => {
     if (face) face.show(m.view, m.t)
     else early = m
   } else if (m.packet.kind === 'config') {
+    // On <=4 GB RAM PCs, software H.264 decode avoids allocating a ~150 MB DXVA GPU decode pool;
+    // on larger machines hardware decode keeps CPU around ~6% so OBS/games have more headroom.
+    const memGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+    const preferSoftware = memGb !== undefined && memGb <= 4 && screen.width * screen.height <= 1920 * 1200
     video.configure({
       codec: m.packet.codec,
       description: m.packet.description,
       optimizeForLatency: true,
+      ...(preferSoftware ? { hardwareAcceleration: 'prefer-software' } : {}),
       colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false }
     })
   } else {
@@ -90,8 +128,31 @@ const onMessage = (m: StreamMessage): void => {
   }
 }
 
+const drawFrame = (scene: SceneFrame): void => {
+  if (directGpu) {
+    if (composeScene(kit, scene)) {
+      // Release any temporary transition canvas once back on the direct GPU path
+      if (fallback) {
+        fallback.canvas.width = 0
+        fallback.canvas.height = 0
+        fallback = null
+      }
+      return
+    }
+    if (!fallback || fallback.canvas.width !== scene.out.width || fallback.canvas.height !== scene.out.height) {
+      const c = new OffscreenCanvas(scene.out.width, scene.out.height)
+      fallback = { canvas: c, ctx: c.getContext('2d', { alpha: false })! }
+    }
+    drawScene(fallback.ctx, kit, scene)
+    kit.optics!.presentImage(fallback.canvas, scene.out.width, scene.out.height)
+  } else if (ctx2d) {
+    drawScene(ctx2d, kit, scene)
+  }
+}
+
 const tick = (): void => {
-  requestAnimationFrame(tick)
+  if (stopped) return
+  raf = requestAnimationFrame(tick)
   if (!director) return
   const t = clock() - STREAM_DELAY_SEC
   const frame = video.at(t)
@@ -109,7 +170,7 @@ const tick = (): void => {
   const look = `${video.count} ${round(last)} ${round(now)} ${beside}`
   if (!glowing && look === shown) return
   shown = look
-  drawScene(ctx, kit, {
+  drawFrame({
     out: out(),
     screen,
     view: now.view,
@@ -129,10 +190,11 @@ const tick = (): void => {
 const report = (e: unknown): void => api.failed(e instanceof Error ? e.message : String(e))
 window.addEventListener('error', (e) => report(e.error ?? e.message))
 window.addEventListener('unhandledrejection', (e) => report(e.reason))
+window.addEventListener('pagehide', cleanup)
 
 api.onMessage(onMessage)
-requestAnimationFrame(tick)
-setInterval(() => {
+raf = requestAnimationFrame(tick)
+const fpsTimer = setInterval(() => {
   api.fps(ticks)
   ticks = 0
 }, 1000)

@@ -172,10 +172,11 @@ export async function startTracks(bridge: EngineBridge, req: TrackRequest): Prom
         .getUserMedia({ audio: { ...pick(req.mic), echoCancellation: false, noiseSuppression: true, autoGainControl: true } })
         .catch((e) => Promise.reject(explain('The microphone', e)))
     }
+    const lowSpec = (navigator.hardwareConcurrency || 4) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4
     if (req.webcam !== null) {
-      // the face can fill the whole video, so it is recorded as large as that
+      // the face can fill the whole video, so it is recorded as large as that (720p on low-spec PCs)
       open.webcam = await mediaDevices
-        .getUserMedia({ video: { ...pick(req.webcam), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } })
+        .getUserMedia({ video: { ...pick(req.webcam), width: { ideal: lowSpec ? 1280 : 1920 }, height: { ideal: lowSpec ? 720 : 1080 }, frameRate: { ideal: 30 } } })
         .catch((e) => Promise.reject(explain('The webcam', e)))
     }
     if (req.systemAudio) {
@@ -201,7 +202,7 @@ export async function startTracks(bridge: EngineBridge, req: TrackRequest): Prom
       const type = firstSupported(['video/x-matroska;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8'])
       // a complete picture every two seconds, like the screen: without being asked, Chromium writes one only
       // every three to seven, and every cut and jump has to work through all the pictures since then
-      const options: MediaRecorderOptions & { videoKeyFrameIntervalDuration: number } = { mimeType: type, videoBitsPerSecond: 12_000_000, videoKeyFrameIntervalDuration: 2000 }
+      const options: MediaRecorderOptions & { videoKeyFrameIntervalDuration: number } = { mimeType: type, videoBitsPerSecond: lowSpec ? 6_000_000 : 12_000_000, videoKeyFrameIntervalDuration: 2000 }
       started.webcam = await beginCamera(bridge, open.webcam, options)
     }
     if (open.mic) stopMeter = meter(bridge, open.mic)

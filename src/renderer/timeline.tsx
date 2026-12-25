@@ -56,18 +56,26 @@ function Waveform({ session, scale, scrollLeft, width }: { session: EditorSessio
     const draw = (values: Float32Array | undefined, color: string, size: number): void => {
       if (!values) return
       ctx.fillStyle = color
+      ctx.beginPath()
+      const maxH = h - 14
+      const invPx = 1 / scale.px
+      const stepSec = 3 * invPx
       for (let x = 0; x < width; x += 3) {
-        const t0 = (x + scrollLeft - EDGE) / scale.px
+        const t0 = (x + scrollLeft - EDGE) * invPx
         const a = Math.floor(t0 * perSec)
-        const b = Math.max(a + 1, Math.floor((t0 + 3 / scale.px) * perSec))
+        const b = Math.max(a + 1, Math.floor((t0 + stepSec) * perSec))
         if (b <= 0 || a >= values.length) continue
         let top = 0
-        for (let i = Math.max(0, a); i < Math.min(values.length, b); i++) top = Math.max(top, values[i]!)
-        const bar = Math.max(2, top * (h - 14) * size)
-        ctx.beginPath()
+        const from = a < 0 ? 0 : a
+        const to = b > values.length ? values.length : b
+        for (let i = from; i < to; i++) {
+          const v = values[i]!
+          if (v > top) top = v
+        }
+        const bar = Math.max(2, top * maxH * size)
         ctx.roundRect(x, (h - bar) / 2, 2, bar, 1)
-        ctx.fill()
       }
+      ctx.fill()
     }
     draw(system, css.getPropertyValue('--wave-system'), mic ? 0.8 : 1)
     draw(mic, css.getPropertyValue('--wave-mic'), 1)
@@ -316,8 +324,12 @@ function Trim({ session, scale }: { session: EditorSession; scale: Scale }) {
 function Playhead({ session, scale, keepInView }: { session: EditorSession; scale: Scale; keepInView(x: number): void }) {
   const x = scale.x(session.time.value.moment)
   const playing = session.playing.value
+  const lastX = useRef(-Infinity)
   useLayoutEffect(() => {
-    if (playing) keepInView(x)
+    if (playing && Math.abs(x - lastX.current) >= 2) {
+      lastX.current = x
+      keepInView(x)
+    }
   }, [x, playing])
   return <div class="tl-playhead" style={{ transform: `translateX(${x}px)` }} aria-hidden="true"><i /></div>
 }
