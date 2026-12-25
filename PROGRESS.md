@@ -1042,3 +1042,26 @@ export 13.1 and 14.1 s against 14.1 and 13.7 s, ready to record 2.4 and 1.7 agai
 
 - Retired old branches (`redesign-0.4`, `zoomies`, `zoomies-agent`, pre-redesign `main`), the old `v0.2.0` release/tag, and remaining former-name/old-branch references so `main` (`0.13.1`) is the single active branch on `origin` (`github.com/diegosg-dev/zoomies`).
 - Cloned and registered `Zoomies` on AI Home Lab (`211a9ae85466`, `/home/dev/.t3/projects/zoomies`) and set up a clean `C:\Users\diego\zoomies` checkout for this machine.
+
+## Single-pass WebGL2 compositor, memory cuts, and low-end PC scaling — 2026-12-25
+
+- **Single-pass WebGL2 scene compositor** (`src/shared/render/optics.ts`, `scene.ts`, `src/engine/render.ts`): background/shadow, screen (with crisp upscaling + motion blur), webcam (direct from `VideoFrame` texture with analytical rounded-rect/circle SDF, 4-tap downscale, shadow, mirror, border — no 1080p 2D intermediate copy), click ripples, cached cursor sprite, and cached caption pills now render in **one GPU draw call**, handed straight to `VideoFrame` with zero 2D blit. Separate 4-slot screen/webcam GPU texture pools and a global checked-size set eliminated synchronous `gl.getError()` stalls and texture thrashing across export lanes.
+- **Planning, audio, and UI hot paths:** memoized `planScene` sub-plans (`scenePlan.ts`) and `EditorSession` zooms/views so style/audio sliders never recompute 60 Hz camera/bubble paths; reused cached bare background + quarter-res shadow in `surroundingsOf`; made `TimelineMap.toOld`/`toNew`, cursor click lookup, and active caption lookup O(log N); rewrote `protectActivity` from O(A×C) to O(A log A + C); added sliding prefix-sum RMS in `LoudnessMeter`, direct Node WAV loudness reading (`decode.ts`), per-bin `WaveformMeter` (`loudness.ts`), and single-path batched timeline waveforms (`timeline.tsx`); decoupled `Transport` and `Timecode` from 60–144 Hz playback ticks; skipped redundant preview redraws via `requestVideoFrameCallback` + `looksSame` (`player.ts`); throttled `MicMeter` (~16 Hz, zero DOM writes when silent); ran source listing in parallel with lazy `enumerateDevices`; deferred startup `captureEncoder` probe; parallelized post-recording `finalizeCapture`.
+- **Memory & low-end PC scaling:** bounded `SceneKit.scratch` (LRU cap + zeroing canvas dimensions on eviction/dispose), disposed `PictureScreen` WebGL context on unmount, rendered `Zoomies Live` directly onto its WebGL2 `<canvas>` (1 video slot per track, releasing duplicate 2D surroundings after GPU upload), shrank `DelayedVideo` decode-ahead from 0.2 s to 0.06 s, added clean `close` handshake on `StreamWindow.stop()` to release decoders/VideoFrames/WebGL before destroy, lazy-opened the `Aim` overlay only while `Ctrl+Alt` is held (20 s idle destroy), disabled Chromium HTTP cache / out-of-process audio / unused browser features (`index.ts`), set `cache: 'no-store'` + 1 MB waveform chunks (`soundFile.ts`), shortened post-job engine idle timeout to 15 s (`engineClient.ts`), and added low-RAM/low-core caps across preview resolution, export lanes/queues/chunks, webcam resolution/bitrate (720p / 6 Mbps), 30 fps screen capture on <=2-core/<=4 GB PCs, single-thread libx264/filter buffers, and low-RAM software stream decode.
+- **Measured on this laptop** (`npm run check:speed` and `npm run check:load`):
+
+| | Before (baseline) | After |
+|---|---|---|
+| Start: buttons are there | 1.9 s | 0.34–0.72 s |
+| Start: ready to record | 3.0 s | 0.39–0.77 s |
+| Names of sources | 15 ms | 1–2 ms |
+| Sources with thumbnails | 789 ms | 319–414 ms |
+| Export with camera, 1080p60 (17.4 s) | 17.4 s (1.00×) | 9.4 s (1.86×) |
+| Start screen (`check:load`) | 490 / 537 MB, 7.7% CPU, 6 procs | 468 / 520 MB, 2.2% CPU, 5 procs |
+| Live for OBS (`check:load`) | 732 / 770 MB, 6.6% CPU, 8 procs (`GPU+` 392 MB) | 695 / 745 MB, 3.6% CPU, 6 procs (`GPU+` 335 MB), 60 fps, ready in 0.6 s |
+| Back on start screen (`check:load`) | 542 / 628 MB (`GPU+` 325 MB) | 519 / 573 MB (`GPU+` 238 MB), 2.7% CPU |
+
+- **Documented next step:** wrote `NATIVE-HELPER.md` covering the selective Rust/Win32/D3D11/WGC helper plan (Phase 1: thumbnails + start preview; Phase 2: native `Zoomies Live` window) for when we revisit pushing RAM under 350–450 MB.
+- **Checked:** `tsc --noEmit`, `npm test` (503/503 tests across 65 files, 4 new tests), `npm run build`, `check:speed`, and `check:load`.
+- **Not checked:** real 5-minute webcam recording/export visual inspection, OBS itself, `check:stream` (takes the mouse), a physical 4 GB / 2-core PC, and NVIDIA/AMD GPUs.
+

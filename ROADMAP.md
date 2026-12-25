@@ -30,8 +30,9 @@ face-and-screen views, speed improvements, and AI program tools. All older lines
   keep the graphics driver off the start screen via a separate graphics helper process,
   one file thread, and reading sound in pieces.
   Begun (0.10.3, 2026-12-24): start screen 948 -> 539 MB, live 926 -> 718 MB, measured with
-  `npm run check:load`. What is left is mostly the graphics driver, which a separate graphics helper would keep off the start screen.
-  Sound read in pieces is done (0.12.2, 2026-12-25): the editor with 10 minutes 903-971 -> 582-602 MB.
+  `npm run check:load`. Sound read in pieces done (0.12.2, 2026-12-25): editor with 10 minutes 903-971 -> 582-602 MB.
+  Further trimmed (2026-12-25): start screen 468 MB avg / 520 MB peak at 2.2% CPU (5 processes; `audio` in-process, `Aim` lazy-opened, direct WebGL2 live canvas, post-live `GPU+` 325 -> 238 MB).
+  What is left (`GPU+` 153 MB, `ffmpeg` 76 MB, `video_capture` 55 MB) needs the selective native Windows helper outlined in `NATIVE-HELPER.md`.
   *Done when* the goals in the table at the end are met.
 - [x] **1.4 Retire the old lines.** (2026-12-25) Retired all old branches, tags, releases,
   and pre-rename references so there is one repository (`zoomies`), one branch (`main`),
@@ -124,14 +125,10 @@ code, an AI program or an ordinary editor. It gets no AI chat and no comments of
 
 ## 4. Light and fast
 
-- [ ] **4.1 Live under 450 MB.** What is left is one graphics driver, a decoder and an
-  encoder. Going lower means drawing the live window without Chromium: try it as an
-  experiment first. *Done when* it is under 450 MB without torn pictures, or shown
-  not to be worth it.
-- [ ] **4.2 Export with webcam twice as fast.** It takes 95 s where the same video without
-  one takes 35 s. *Done when* it takes under 50 s, with the same picture.
-  A fifth faster in 0.12.2. The rest needs another way of drawing: background, screen, camera and pointer in **one** WebGL pass
-  per picture instead of about three canvas drawings, because the thread that hands them to the chip is full, not the chip.
+- [ ] **4.1 Live under 450 MB.** Improved from 732-775 MB / 8 processes to 695 MB avg (745 MB peak) / 6 processes at 60 fps and 3.6% CPU (2026-12-25). Going under 450 MB means moving `Zoomies Live` out of Chromium into a small native Win32 D3D11 + WGC helper — see `NATIVE-HELPER.md` (Phase 2). *Done when* it is under 450 MB without torn pictures, or shown not to be worth it.
+- [ ] **4.2 Export with webcam twice as fast.** It took 95 s where the same video without
+  one took 35 s. *Done when* it takes under 50 s, with the same picture.
+  A fifth faster in 0.12.2; single-pass WebGL2 compositor + zero-copy `VideoFrame` export built on 2026-12-25 took `check:speed` 1080p60 webcam export from 17.4 s (1.00x) to 9.4 s (1.86x realtime). Needs a real 2:23 test clip to confirm under 50 s and tick off.
 - [ ] **4.3 Other graphics cards.** NVIDIA, AMD and Windows 10 have never been tried.
   *Done when* `check:windows` passes on one PC of each kind. **Diego** if that means
   borrowing or renting one.
