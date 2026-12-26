@@ -2,7 +2,7 @@
 // Draws everything in brand/files from kit.ts and art.ts: node brand/make.mjs
 // Needs Edge or Chrome (BROWSER=<path> to choose one). Loads nothing from the internet.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -45,6 +45,8 @@ const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 
 writeFileSync(join(out, 'mark.svg'), svg(`<rect x="16" y="16" width="480" height="480" rx="112" fill="${C.ember}"/>${z('#fff')}${ball}`))
 writeFileSync(join(out, 'mark-small.svg'), svg(`<rect width="512" height="512" rx="120" fill="${C.ember}"/>${z('#fff')}<circle cx="354" cy="354" r="50" fill="${C.ball}"/>`))
 writeFileSync(join(out, 'mark-one-colour.svg'), svg(`${z(C.ink)}<circle cx="354" cy="354" r="50" fill="${C.ink}"/>`))
+// the app's icon is the same logo; `npm run icon` turns it into the PNG and the ICO
+for (const [from, to] of [['mark.svg', 'icon.svg'], ['mark-small.svg', 'icon-small.svg']]) copyFileSync(join(out, from), join(here, '../assets', to))
 const word = (letters, dot) => letteringSvg().replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace(' aria-hidden="true"', '').replace('currentColor', letters).replace(/fill="#ff5b2e"/, `fill="${dot}"`) + '\n'
 writeFileSync(join(out, 'wordmark-on-colour.svg'), word('#fff', C.ball))
 writeFileSync(join(out, 'wordmark-on-light.svg'), word(C.ink, C.ember))

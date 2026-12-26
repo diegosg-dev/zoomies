@@ -60,11 +60,11 @@ export const Icon = ({ name, size = 16 }: { name: IconName; size?: number }) => 
   />
 )
 
-/** Zoomies' sign: a Z drawn in one go, ending in the record dot. */
+/** Zoomies' sign: a Z drawn in one go, ending in the ball. */
 export const Mark = ({ size = 20 }: { size?: number }) => (
   <svg class="mark" width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path d="M4.1 4.1H18.5L5 18h6.2" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
-    <circle cx="18.6" cy="18" r="3.5" fill="var(--accent)" />
+    <circle cx="18.6" cy="18" r="3.5" fill="#e6f23a" />
   </svg>
 )
 

@@ -1295,3 +1295,13 @@ The MCP part of `check:agent`, changed for Linux in a temporary copy, with a rea
 - There were three logos: a Z on a gradient (app), a ring with a ball (browser tab), the lettering with the dog (website). Now one proposal: the app's Z with the website's ball
   as its dot. `BRAND.md` says what Zoomies says and looks like; `node brand/make.mjs` draws 10 pictures and 5 logos into `brand/files`.
 - **Checked:** every picture looked at. **Not checked:** the logo in the taskbar. The app and the website are unchanged until Diego says yes.
+
+## The brand in the app and on the website — 2026-12-26 (Diego: "Yes, put the brand into the app and website")
+
+- **App** (branch `brand`): new icon in all nine sizes (up to 48 px from `icon-small.svg`, where the ball has no lines), and the same sign in the window and in Settings.
+  `node brand/make.mjs`, then `npm run icon`, makes them again.
+- **Website** (branch `website-brand`, on top of the unpublished "Edit with AI" work): headline, the three points in the order of `BRAND.md`, new browser and sharing pictures. Its server hands out
+  `/download/latest.yml` and the installer, nothing else; without them the page says "not out just yet". Waitlist off, on the page and on the server.
+- **Checked:** app 751/751 tests, typecheck, build, the real app opened with a profile of its own. Website 22 + 5 tests, typecheck, build; its own server with and without the real 0.20.1
+  installer, at 1440 and 390 px; the 149 MB arrive with the right checksum. **Not checked:** the Docker image, the icon in the taskbar and in a new installer (none was built), a download over the internet.
+- **Not pushed, not deployed.** The live site is unchanged.

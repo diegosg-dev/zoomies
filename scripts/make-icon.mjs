@@ -1,17 +1,16 @@
 #!/usr/bin/env node
 // Turns assets/icon.svg into the PNG for dragging videos out and the ICO that
-// the app, its installer, the taskbar and the Explorer use.
+// the app, its installer, the taskbar and the Explorer use. Small sizes come from
+// icon-small.svg: no margin, and a ball without its lines. Both are made by brand/make.mjs.
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const at = (name) => new URL(`../assets/${name}`, import.meta.url)
 const svg = await loadImage(readFileSync(at('icon.svg')))
+const small = await loadImage(readFileSync(at('icon-small.svg')))
 const draw = (size) => {
   const canvas = createCanvas(size, size)
-  // the margin around the tile only wastes pixels at small sizes
-  const cut = size <= 48 ? 16 : 0
-  const scale = size / (512 - 2 * cut)
-  canvas.getContext('2d').drawImage(svg, -cut * scale, -cut * scale, 512 * scale, 512 * scale)
+  canvas.getContext('2d').drawImage(size <= 48 ? small : svg, 0, 0, size, size)
   return canvas
 }
 

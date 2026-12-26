@@ -197,6 +197,7 @@ controllable live". So the editor has a place to ask for changes, done by the us
   updates over an open copy, uninstalls without touching recordings. `npm run check:install`.
 - [ ] **5.2b Download from the website.** Diego, 2026-12-26: no public repository, this one stays private. So the website serves the installer and
   `latest.yml` itself, from a folder on the server that survives a rebuild (156 MB, never in git).
+  **Built on `website-brand`** (2026-12-26): the buttons turn into a download as soon as the installer and `latest.yml` lie in `/data/download`.
   *Done when* the button on the page downloads an installer that installs. Putting it online: **Diego**.
 - [ ] **5.2c Updates by itself**, once 5.2b has a place to look for them. On the computer that builds it this works
   since 0.15.1 (it looks in its own `dist`). For others, set the website's download folder as default (the updater
@@ -204,10 +205,8 @@ controllable live". So the editor has a place to ask for changes, done by the us
 - [ ] **5.3 Signing. Diego**, costs money. Without it Windows warns about an unknown publisher.
 - [ ] **5.4 First five minutes:** what a new user sees before the first recording.
   *Done when* someone who has never seen it gets a finished video without help.
-- [ ] **5.5 One brand, then the website.** `BRAND.md` and `brand/` (2026-12-26): one logo, one line, colours, rules and frames for videos.
-  *Done when* Diego has said yes to it; then the app's icon and mark (`npm run icon`, `Mark` in `renderer/ui.tsx`) and the website use it.
-  After that the website: the one line as headline, AI second, the download (5.2b). No waitlist for now (Diego): it is built on
-  the branch `t3/website-highlight-edit-with-ai-real-demo` and stays there.
+- [x] **5.5 One brand** (2026-12-26, Diego said yes): `BRAND.md` and `brand/`. The app has it on the branch `brand`, the website on `website-brand`:
+  the one line as headline, AI second, one logo. The waitlist is switched off there (Diego), not removed.
 - [ ] **5.6 The 30-second demo, made in code** (Diego, 2026-12-26: noted for later). Scenes are planned in `BRAND.md`. Needs one real minute recorded with Zoomies.
 - [ ] **5.7 Licence.** `package.json` says MIT, which lets any buyer pass the app on. **Diego decides** before the download is public; the source of the
   GPL and LGPL parts has to be offered next to it.
