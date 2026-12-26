@@ -42,7 +42,7 @@ The repository is private, so VPSAgent needs a saved GitHub token that can read 
 - [ ] The app's `package.json` says MIT, which lets any buyer pass the app on for free. Decide the licence.
 - [ ] The app ships FFmpeg (GPL) and libuiohook (LGPL): their source has to be offered with it.
 - [ ] Terms, refunds, privacy notice, and who the seller is. Not written, because they are legal choices.
-- [ ] `og:image` in `index.html` names https://zoomies.vps.sgdev.es. Change it with the domain.
+- [ ] `og:url` and `og:image` in `index.html` name https://zoomies.sgdev.es. Change them with the domain: a dead address there means posts without a picture.
 - [ ] Every promise below is true for the version that is sold.
 
 | The page says | Comes from | Still to prove |
@@ -88,3 +88,4 @@ It was cut to less than half on 2026-12-26 (Diego: "too much information", AI mu
 
 Font: Mona Sans, SIL Open Font License ([src/fonts/OFL.txt](src/fonts/OFL.txt)).
 `public/share.png` and `public/icon.svg` come from the brand kit (`brand/files` on the app's branch, `share.png` and `mark-small.svg`); `BRAND.md` there says how everything sounds and looks.
+In this `share.png` the word (y 262, not 300) and the line (y 492, not 545) stand higher than in the kit's, because X lays the page title over the bottom left.
