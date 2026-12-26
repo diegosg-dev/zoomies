@@ -14,6 +14,8 @@ import { joined, pointing } from '../planner/viewPlanner'
 import { defaultPlannerOptions } from '../planner/zoomPlanner'
 import { RECORDING_FILES, readRecordingMeta, writeRecordingMeta, type RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
+import { isReadable } from '../screen/layout'
+import { readLayout } from '../screen/read'
 import { defaultProjectFile, type ProjectFile, type RecordedEvent, type RecordingManifest, type ScreenSize, type TimeRange, type ZoomEdit } from '../recording/types'
 import { busyFrom } from './busy'
 import { mistakeCuts } from './mistakes'
@@ -281,14 +283,16 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
     return { webcam, webcamOffsetSec, webcamEndSec }
   }
 
-  const [micAudio, systemAudio, camResult, log] = await Promise.all([
+  const log = await readFile(join(dir, CAPTURE_FILES.events), 'utf8').catch(() => '')
+  const events = eventsOnVideoClock(parseCapturedEvents(log), info.startedAtMs, durationSec)
+  const [micAudio, systemAudio, camResult, layout] = await Promise.all([
     audio(info.mic, RECORDING_FILES.micAudio),
     audio(info.systemAudio, RECORDING_FILES.systemAudio),
     remuxWebcam(),
-    readFile(join(dir, CAPTURE_FILES.events), 'utf8').catch(() => '')
+    // without it the automatic zooms go to the clicks; that must not cost the user the recording
+    readLayout(ffmpeg, video, { width: probe.width, height: probe.height }, durationSec, events).catch(() => null)
   ])
   const { webcam, webcamOffsetSec, webcamEndSec } = camResult
-  const events = eventsOnVideoClock(parseCapturedEvents(log), info.startedAtMs, durationSec)
   const busy = busyFrom(changes, probe.width * probe.height).filter((r) => r.start < durationSec)
   const screen = { width: probe.width, height: probe.height }
   const shown = joined([...busy, ...pointing(events, screen), ...zoomMoves(info, info.startedAtMs, durationSec)], 0.5)
@@ -322,7 +326,8 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
     manifest,
     // an attempt that was cut can be brought back, and its clicks with it
     events: { version: 1, clock: 'seconds-since-record-start', events: dropHiddenActions(events, first) },
-    project
+    project,
+    ...(layout && isReadable(layout, durationSec) ? { layout } : {})
   }
   const until = info.autoUntilMs === undefined ? Infinity : (info.autoUntilMs - info.startedAtMs) / 1000
   await writeRecordingMeta(dir, { ...made, project: yieldToOwnZooms(made, until) })

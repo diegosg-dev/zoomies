@@ -1,6 +1,7 @@
 import type { RecordingMeta } from '../recording/io'
 import type { ProjectFile, RecordedEvent, ZoomEdit } from '../recording/types'
 import type { TimelineMap } from '../audio/silence'
+import { planSections } from './sections'
 import {
   buildPathFromSegments,
   collectClickActions,
@@ -22,6 +23,21 @@ export interface AutoZoom {
   clicks: number
 }
 
+/**
+ * The zooms Zoomies plans by itself. When the screen was read they show whole things (sections.ts). Otherwise, and in
+ * narrow videos, where a whole section would be tiny, they go to the clicks. The two have ids of their own, so that an
+ * edit never lands on a zoom of the other kind.
+ */
+function planned(meta: RecordingMeta): Array<{ id: string; s: ZoomSegment }> {
+  const opts = plannerOpts(meta)
+  const { events: { events }, layout, project } = meta
+  if (layout && (project.aspect ?? '16:9') === '16:9') {
+    const words = (project.captions?.segments ?? []).flatMap((c) => c.words ?? [])
+    return planSections(layout, events, words, opts, (project.views ?? []).filter((v) => v.view === 'face')).flatMap((s, i) => (s ? [{ id: `part-${i}`, s }] : []))
+  }
+  return planZoomSegments(collectClickActions(events, opts), opts, events).map((s, i) => ({ id: `auto-${i}`, s }))
+}
+
 const plannerOpts = (meta: RecordingMeta) =>
   withMotion(
     defaultPlannerOptions({ width: meta.manifest.screen.width, height: meta.manifest.screen.height }, meta.manifest.durationSec),
@@ -34,11 +50,8 @@ const plannerOpts = (meta: RecordingMeta) =>
  * changes, so ids stay valid across sessions.
  */
 export function autoZoomSegments(meta: RecordingMeta): AutoZoom[] {
-  const opts = plannerOpts(meta)
-  const actions = collectClickActions(meta.events.events, opts)
-  const segments = planZoomSegments(actions, opts, meta.events.events)
-  return segments.map((s, i) => ({
-    id: `auto-${i}`,
+  return planned(meta).map(({ id, s }) => ({
+    id,
     startSec: s.start,
     endSec: s.end,
     center: { x: s.x, y: s.y },
@@ -85,8 +98,8 @@ function plannedZooms(meta: RecordingMeta): Planned[] {
     const scale = clampZoom(edit && Number.isFinite(edit.scale) ? edit.scale : s.zoom * strength)
     let segment: ZoomSegment = {
       ...s, x: center.x, y: center.y, zoom: scale,
-      ...(edit?.still ? { still: true } : {}), ...(edit?.instant ? { instant: true } : {}), ...(edit?.glass ? { glass: true } : {}),
-      loose: edit === undefined
+      still: edit ? edit.still === true : s.still === true, ...(edit?.instant ? { instant: true } : {}), ...(edit?.glass ? { glass: true } : {}),
+      loose: edit === undefined && s.loose === true
     }
     if (edit?.moved || edit?.added) {
       const start = Math.min(Math.max(0, edit.startSec), Math.max(0, lastEnd - MIN_ZOOM_SEC))
@@ -99,14 +112,13 @@ function plannedZooms(meta: RecordingMeta): Planned[] {
       segment,
       block: {
         id, startSec: segment.start, endSec: segment.end, center, scale, clicks: s.clicks,
-        added: edit?.added === true, disabled: edit?.disabled === true, still: edit?.still === true,
+        added: edit?.added === true, disabled: edit?.disabled === true, still: segment.still === true,
         instant: edit?.instant === true, glass: edit?.glass === true
       }
     })
   }
   if (project.autoZoom !== false) {
-    const actions = collectClickActions(meta.events.events, opts)
-    planZoomSegments(actions, opts, meta.events.events).forEach((s, i) => add(`auto-${i}`, s, edits.get(`auto-${i}`)))
+    for (const { id, s } of planned(meta)) add(id, s, edits.get(id))
   }
   for (const e of project.zooms ?? []) {
     if (!e.added) continue
