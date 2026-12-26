@@ -43,7 +43,7 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
         : u.phase === 'ready' ? `Version ${u.version} is ready to install.`
           : u.phase === 'up-to-date' ? `Up to date (${u.version}).`
             : u.phase === 'error' ? u.message
-              : s.updateSource ? `Version ${api.version}.` : 'Choose a folder, GitHub owner/repo, or web address.'
+              : s.updateSource || u.source ? `Version ${api.version}.` : 'Choose a folder, GitHub owner/repo, or web address.'
   const saveSource = (raw: string): void => {
     const trimmed = raw.trim()
     if (!trimmed) {

@@ -24,6 +24,11 @@ export function resolveLocalAsset(dir: string, assetPath: string): string {
   return target
 }
 
+/** Where to look: the user's choice first, else the folder this app was built into, if this computer has it. */
+export function updateSourceOr(chosen: string | null, buildFolder: string | null): string | null {
+  return chosen ?? (buildFolder && existsSync(buildFolder) ? buildFolder : null)
+}
+
 export interface UpdaterOptions {
   currentVersion: string
   cacheDir: string

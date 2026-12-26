@@ -1129,3 +1129,11 @@ where windows are. `check:agent`, `check:load`, `check:speed`, `check:stream` an
 - **Documented next step:** wrote `NATIVE-HELPER.md` covering the selective Rust/Win32/D3D11/WGC helper plan (Phase 1: thumbnails + start preview; Phase 2: native `Zoomies Live` window) for when we revisit pushing RAM under 350–450 MB.
 - **Checked:** `tsc --noEmit`, `npm test` (606/606 tests across 76 files after rebasing onto 0.15.0, 4 new perf tests), `npm run build`, `check:speed`, and `check:load`.
 - **Not checked:** real 5-minute webcam recording/export visual inspection, OBS itself, `check:stream` (takes the mouse), a physical 4 GB / 2-core PC, and NVIDIA/AMD GPUs.
+
+## Updates without choosing a folder — 2026-12-26 (Diego: "Shouldn't it be automatically done?") — version 0.15.1
+
+- With nothing chosen, Zoomies looks for updates in the `dist` folder it was built into, if this computer has it. A choice in the settings still wins.
+- **Fixed:** updating failed with "Failed to uninstall old application files" while an AI program was connected. Its one `cli.js` process stayed open and
+  electron-builder's check counts a single process as none. `build/installer.nsh` now closes it first. The AI program has to connect again afterwards.
+- **Checked:** 607/607 tests, typecheck, build. The installed 0.15.0 really updated itself to 0.15.1 with that process open and opened again; the new one found its
+  folder by itself. Not checked: installing on quit without pressing the button, `check:install` (refuses while Zoomies is installed). No zip was built.

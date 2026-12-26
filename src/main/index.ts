@@ -37,7 +37,7 @@ import { Aim, Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
 import { RecordingController, type RecordingRequest } from './recording'
 import { SettingsStore } from './settings'
 import { StreamWindow } from './stream/streamWindow'
-import { Updater } from './updater'
+import { Updater, updateSourceOr } from './updater'
 
 // the name Windows knows it by: one taskbar button, shared with the installed shortcut
 app.setAppUserModelId('app.zoomies.desktop')
@@ -78,6 +78,7 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
   updateSource: null,
   autoUpdate: true
 })
+declare const __BUILD_FOLDER__: string | null
 /** videos made since the app was started; windows may ask for these and no other files */
 const exported = new Set<string>()
 const styles = new Styles(settings, join(app.getPath('userData'), 'styles'))
@@ -610,7 +611,7 @@ app.whenReady().then(() => {
   const updater = new Updater({
     currentVersion: app.getVersion(),
     cacheDir: updateCacheDir,
-    getSource: () => process.env.ZOOMIES_UPDATE_SOURCE ?? settings.get().updateSource,
+    getSource: () => process.env.ZOOMIES_UPDATE_SOURCE ?? updateSourceOr(settings.get().updateSource, __BUILD_FOLDER__),
     canInstall: () => notWhileFilming() ?? (exporting ? 'Wait for the export to finish before updating.' : null),
     autoInstallOnQuit: () => app.isPackaged && !automatedRun && settings.get().autoUpdate,
     quit: () => app.quit(),

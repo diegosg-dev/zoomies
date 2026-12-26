@@ -6,7 +6,8 @@ const at = (p: string): string => resolve(__dirname, p)
 
 export default defineConfig({
   main: {
-    define: { __APP_VERSION__: JSON.stringify(version) },
+    // a build looks for its successors where it was made itself; not on build servers, whose folders nobody has
+    define: { __APP_VERSION__: JSON.stringify(version), __BUILD_FOLDER__: JSON.stringify(process.env.CI ? null : at('dist')) },
     // native modules must stay real files on disk
     build: { rollupOptions: { input: { index: at('src/main/index.ts'), cli: at('src/cli/index.ts') }, external: ['uiohook-napi', 'koffi'] } }
   },

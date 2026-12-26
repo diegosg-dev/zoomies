@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-25)
 
-Work goes on in **`main`** (0.15.0): Zoomies with the timeline editor, OBS live window,
+Work goes on in **`main`** (0.15.1): Zoomies with the timeline editor, OBS live window,
 face-and-screen views, speed improvements, and AI program tools. All older lines
 (`redesign-0.4`, `zoomies`, `zoomies-agent`, and the pre-redesign `main`) have been retired.
 
@@ -157,7 +157,8 @@ code, an AI program or an ordinary editor. It gets no AI chat and no comments of
 - [ ] **5.2b Hand it out. Diego.** The repository is private, so nobody else can download from it.
   Recommended: a separate public repository with only the installer and a page, so the code
   and the log stay private.
-- [ ] **5.2c Updates by itself**, once 5.2b has a place to look for them.
+- [ ] **5.2c Updates by itself**, once 5.2b has a place to look for them. On the computer that builds it this works
+  since 0.15.1 (it looks in its own `dist`). For others, set the public address as default; build with `CI=1` so no local path is inside.
 - [ ] **5.3 Signing. Diego**, costs money. Without it Windows warns about an unknown publisher.
 - [ ] **5.4 First five minutes:** what a new user sees before the first recording.
   *Done when* someone who has never seen it gets a finished video without help.
