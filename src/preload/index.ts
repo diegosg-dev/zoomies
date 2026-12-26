@@ -69,7 +69,6 @@ const api: ZoomiesApi = {
   getSettings: call('settings:get'),
   saveSettings: call('settings:save'),
   pickExportsFolder: call('settings:exports-folder'),
-  pickUpdateFolder: call('settings:update-folder'),
 
   getUpdateStatus: call('update:status'),
   checkForUpdates: call('update:check'),

@@ -574,19 +574,6 @@ app.whenReady().then(() => {
     })
     return picked.filePaths[0] ? settings.save({ exportsFolder: picked.filePaths[0] }) : settings.get()
   })
-  ipcMain.handle('settings:update-folder', async () => {
-    const cur = settings.get().updateSource
-    const picked = await dialog.showOpenDialog(win!, {
-      title: 'Where should Zoomies look for updates?',
-      ...(cur && /^([A-Za-z]:[\\/]|\\\\|\/)/.test(cur) ? { defaultPath: cur } : {}),
-      properties: ['openDirectory']
-    })
-    if (!picked.filePaths[0]) return settings.get()
-    const saved = settings.save({ updateSource: picked.filePaths[0] })
-    updater.syncSource()
-    void updater.check(false)
-    return saved
-  })
 
   // ---------- AI programs ----------
   const launch: Launch = { exe: process.execPath, script: join(__dirname, 'cli.js'), home: app.getPath('userData') }

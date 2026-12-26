@@ -1137,3 +1137,13 @@ where windows are. `check:agent`, `check:load`, `check:speed`, `check:stream` an
   electron-builder's check counts a single process as none. `build/installer.nsh` now closes it first. The AI program has to connect again afterwards.
 - **Checked:** 607/607 tests, typecheck, build. The installed 0.15.0 really updated itself to 0.15.1 with that process open and opened again; the new one found its
   folder by itself. Not checked: installing on quit without pressing the button, `check:install` (refuses while Zoomies is installed). No zip was built.
+
+## Settings as a page of its own — 2026-12-26 (Diego: "a fully professional and custom settings menu") — version 0.15.2
+
+- Settings fill the window, with a list on the left: Recording, Camera and sound, Videos, AI programs, Shortcuts, Updates and about. New there: automatic zoom, live view,
+  microphone, computer sound and camera, which so far were only on the start screen. Escape or Back leaves.
+- Where updates come from is no longer shown or asked anywhere, and update messages do not mention it. `updateSource` remains in the settings file for the public release (5.2b).
+- **Fixed:** an update on closing was missed when an AI program started its `cli.js` again during the installation (seen once, then recreated: hidden error box, old version
+  intact). The installer now closes it for as long as it runs, and never waits on a box nobody sees.
+- **Checked:** 607/607 tests, typecheck, build. All six pages in the real app, also at the smallest window size; no errors. 0.15.1 found 0.15.2 by itself and installed it on
+  closing, on the second try; the first was the miss above. After the fix the recreated collision installs in 46 s. Not checked: `check:install`, choosing a folder, connecting Claude.

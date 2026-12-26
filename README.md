@@ -32,12 +32,12 @@ cannot start a recording or delete one.
 
 ## Install it
 
-Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.15.1.exe`: it
+Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.15.2.exe`: it
 installs without questions or administrator rights and starts Zoomies. Windows may
 warn about an unknown publisher, because the app is not signed yet: "More info", then
 "Run anyway". To remove it, use Settings, Apps; your recordings stay.
 
-`Zoomies-0.15.1-win.zip` is the same app without installing.
+`Zoomies-0.15.2-win.zip` is the same app without installing.
 
 It contains FFmpeg (GPL-3.0) and other free software: [LICENSES.md](LICENSES.md) says
 where to get their source code.
