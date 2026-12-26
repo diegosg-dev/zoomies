@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Zoomies: the Windows screen recorder that zooms for you</title>
-<meta name="description" content="Press record, use your PC, press stop. Zoomies zooms in where you clicked, cuts the pauses and gives you a finished video. Change it yourself, or let an AI program do it. Works for live streams, too.">
+<title>Zoomies: the Windows screen recorder that zooms and edits with AI</title>
+<meta name="description" content="Press record, use your PC, press stop. Zoomies zooms in where you clicked, cuts the pauses, and lets Claude Code or any AI program edit and iterate on your recording. Works live, too.">
 <meta name="theme-color" content="#ff5b2e">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Zoomies: the Windows screen recorder that zooms for you">
-<meta property="og:description" content="Press record, use your PC, press stop. The video is finished.">
+<meta property="og:title" content="Zoomies: the Windows screen recorder that zooms and edits with AI">
+<meta property="og:description" content="Press record, use your PC, press stop. Automatic zooms, silence cuts, and Edit with AI.">
 <meta property="og:image" content="./share.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
@@ -23,10 +23,10 @@
     <a class="logo" href="#top" aria-label="Zoomies, to the top" data-wordmark>Zoomies</a>
     <a href="#try">Try it</a>
     <a class="wide" href="#work">What it does</a>
-    <a class="wide" href="#edit">Change it</a>
+    <a class="wide" href="#edit">Edit with AI</a>
     <a class="wide" href="#live">Go live</a>
     <a class="wide" href="#questions">Questions</a>
-    <a class="button small" href="#price" data-buy>Price</a>
+    <a class="button small" href="#price" data-buy>Waitlist</a>
   </nav>
 </header>
 
@@ -35,10 +35,10 @@
   <div class="stage">
     <canvas aria-hidden="true"></canvas>
     <div class="hero" data-stop="0">
-      <h1>The Windows screen recorder that zooms in for you.</h1>
+      <h1>The Windows screen recorder that zooms in — and edits with AI.</h1>
       <div>
-        <p>Press record, use your PC, press stop. Zoomies zooms in where you clicked, cuts the pauses and gives you a finished video. You can still change everything. And it works live.</p>
-        <p class="actions"><a class="button" href="#try">Record something now</a> <a class="button plain" href="#price" data-buy>When can I buy it?</a></p>
+        <p>Press record, use your PC, press stop. Zoomies zooms where you clicked and cuts the pauses — then connect Claude Code or any AI program to edit and iterate, or steer the zoom live.</p>
+        <p class="actions"><a class="button" href="#try">Record something now</a> <a class="button plain" href="#price" data-buy>Join the waitlist</a></p>
       </div>
     </div>
     <div class="words" data-stop="1">
@@ -56,6 +56,25 @@
     <div class="words" data-stop="4">
       <h2>Press stop. That’s the video.</h2>
       <p>With a background, a big smooth pointer, captions, and your webcam in the corner. Wide for YouTube or upright for Shorts, saved as an MP4.</p>
+    </div>
+  </div>
+</section>
+
+<section id="highlights" class="band highlights" aria-label="Core features">
+  <div class="pillars">
+    <div class="pillar pillar-auto">
+      <h3>Automatic zooms &amp; cuts</h3>
+      <p>Zooms in right before each click, smooths your pointer, cuts pauses and repeated lines — finished the moment you press stop.</p>
+    </div>
+    <div class="pillar pillar-ai">
+      <h3>Edit with AI</h3>
+      <p>Connect Claude Code or any MCP-compatible AI agent. Ask it to trim, re-zoom, inspect frames, or switch to 9:16 without touching the original recording.</p>
+      <a class="pillar-link" href="#edit">Try Tell the AI below ↓</a>
+    </div>
+    <div class="pillar pillar-live">
+      <h3>Live zoom control</h3>
+      <p>Hold Ctrl and Alt to steer the zoom yourself while you record, or send the live zoomed picture straight into OBS.</p>
+      <a class="pillar-link" href="#live">See live steering ↓</a>
     </div>
   </div>
 </section>
@@ -243,13 +262,22 @@
 <section id="price" class="band price">
   <div>
     <h2 id="price-title">Not on sale just yet.</h2>
-    <p id="price-text">Zoomies is still being tried out on real Windows PCs. The price goes on this tag the day it’s ready.</p>
+    <p id="price-text">Zoomies is still being tested on real Windows PCs. We’re planning a simple annual license — the price goes on this tag the day it’s ready.</p>
     <ul>
       <li>Everything on this page</li>
-      <li>For Windows 11, and recent versions of Windows 10</li>
+      <li>Annual license for Windows 11, and recent versions of Windows 10</li>
       <li>No account, no cloud, no watermark</li>
     </ul>
-    <p class="actions"><a class="button dark" href="#try" data-buy>Try the zoom meanwhile</a></p>
+    <form id="waitlist" class="waitlist" action="/api/waitlist" method="post" novalidate>
+      <label class="sr-only" for="waitlist-email">Email address</label>
+      <div class="waitlist-row">
+        <input id="waitlist-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required>
+        <button id="waitlist-submit" class="button dark" type="submit">Join the waitlist</button>
+      </div>
+      <p class="waitlist-note">No tracking; email used only to let you know when Zoomies is ready.</p>
+      <p id="waitlist-status" class="waitlist-status" role="status" aria-live="polite"></p>
+    </form>
+    <p id="price-actions" class="actions" hidden><a class="button dark" href="#try" data-buy>Try the zoom meanwhile</a></p>
   </div>
   <div class="tag">
     <svg viewBox="0 0 520 470" aria-hidden="true">

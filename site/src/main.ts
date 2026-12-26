@@ -5,6 +5,7 @@ import { startDemo } from './demo'
 import { startDive } from './dive'
 import { startEdit } from './edit'
 import { startLive } from './live'
+import { startWaitlist } from './waitlistClient'
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 document.documentElement.classList.add('js')
@@ -17,9 +18,13 @@ if (sale.open) {
     a.textContent = `Buy for ${sale.price}`
   }
   document.querySelector('#tag-price')!.textContent = sale.price
-  document.querySelector('#tag-note')!.textContent = 'pay once'
+  document.querySelector('#tag-note')!.textContent = 'per year'
   document.querySelector('#price-title')!.textContent = 'One price, all of it.'
   document.querySelector('#price-text')!.textContent = shop.terms
+  const waitlistForm = document.querySelector<HTMLElement>('#waitlist')
+  const priceActions = document.querySelector<HTMLElement>('#price-actions')
+  if (waitlistForm) waitlistForm.hidden = true
+  if (priceActions) priceActions.hidden = false
 }
 if (shop.supportEmail) {
   const a = document.querySelector<HTMLAnchorElement>('#support')!
@@ -102,3 +107,4 @@ startDive(document.querySelector<HTMLElement>('#top')!, calm)
 startDemo(document.querySelector<HTMLElement>('#try')!, calm)
 startEdit(document.querySelector<HTMLElement>('#edit')!, calm)
 startLive(document.querySelector<HTMLElement>('#live')!, calm)
+startWaitlist(document.querySelector<HTMLFormElement>('#waitlist'))

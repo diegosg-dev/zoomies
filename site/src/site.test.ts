@@ -9,6 +9,7 @@ import { THROW, deskAt, dogAt, exampleRecording } from './desktop'
 import { cameraAt, visibleRect } from './engine/planner/zoomPlanner'
 import { CUES } from './live'
 import { Live, type OnAir } from './onair'
+import { isLikelyEmail } from './waitlistClient'
 import { dwell, portalScale, shotAt, spring } from './zoom'
 
 describe('selling', () => {
@@ -194,5 +195,13 @@ describe('live', () => {
   })
   it('the example goes in order', () => {
     for (let i = 1; i < CUES.length; i++) expect(CUES[i]!.t).toBeGreaterThanOrEqual(CUES[i - 1]!.t)
+  })
+})
+
+describe('waitlist client validation', () => {
+  it('checks email format cleanly', () => {
+    expect(isLikelyEmail('Diego@Example.com')).toBe(true)
+    expect(isLikelyEmail('bad-email')).toBe(false)
+    expect(isLikelyEmail('a@b..c')).toBe(false)
   })
 })

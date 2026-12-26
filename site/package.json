@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run && node --test waitlist.test.mjs",
     "build": "vite build",
     "preview": "vite preview",
+    "start": "node server.mjs",
     "check": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {

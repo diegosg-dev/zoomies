@@ -19,7 +19,7 @@ export interface Shop {
 export const shop: Shop = {
   price: null,
   checkoutUrl: null,
-  terms: 'One payment. No subscription.',
+  terms: 'Annual license for Windows. No account or cloud.',
   supportEmail: null
 }
 

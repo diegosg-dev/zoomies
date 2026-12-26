@@ -5,25 +5,31 @@ this folder is needed, so it can be brought to any branch.
 
 | | |
 |---|---|
-| `npm install`, `npm run dev` | look at it while working on it |
+| `npm install`, `npm run dev` | look at it while working on it (includes `/api/waitlist`) |
 | `npm run check` | types, tests and build |
-| `npm run build` | the finished site in `dist/`: plain files, any web host will do |
+| `npm run build` | the finished static files in `dist/` |
+| `npm run start` | serve `dist/` and `POST /api/waitlist` on port 8080 (`server.mjs`) |
 
-## Start selling
+## Waitlist & Start selling
 
-Fill in `price` and `checkoutUrl` in [src/config.ts](src/config.ts) and build again. Every buy
-button, the price tag and the text next to it change by themselves. With only one of the two,
-or a link that is not https, the site keeps saying "not on sale yet".
+While `price` or `checkoutUrl` in [src/config.ts](src/config.ts) is `null`, the pricing section shows a waitlist email form (`POST /api/waitlist`) instead of a buy button, noting the planned annual-license model without locking in a public price yet.
 
-Nothing on the page takes money, stores data, sets cookies or loads from another server.
-The payment page belongs to the shop (Stripe, Paddle, Lemon Squeezy, ...).
+- **How signups are stored:** `server.mjs` (and Vite dev/preview middleware) handles `POST /api/waitlist`, validates and deduplicates emails, rate-limits bursts in memory, and appends `{ "email": "...", "createdAt": "..." }` lines to `WAITLIST_FILE` (default: `site/data/waitlist.ndjson` locally, `/data/waitlist.ndjson` inside Docker). No cookies, IPs, or tracking headers are saved.
+- **Persistent storage on the VPS:** mount a persistent volume at `/data` in VPSAgent (or set `WAITLIST_FILE`) so waitlist signups survive container rebuilds.
+- **Purely static hosts:** `npm run build` still outputs standalone static files in `dist/`, though `POST /api/waitlist` requires `server.mjs` (or a host proxy/function at `/api/waitlist`).
+
+To open sales, fill in `price` and `checkoutUrl` in [src/config.ts](src/config.ts) and build again. Every buy button, the price tag and the text next to it change automatically, and the waitlist form hides itself. With only one of the two, or a link that is not `https:`, the site stays in waitlist mode.
+
+Nothing on the page takes money, sets cookies or loads from another server. The payment page belongs to the shop (Stripe, Paddle, Lemon Squeezy, ...).
 
 ## Put it on the VPS
 
 With VPSAgent, as a new app from GitHub: repository `diegosg-dev/zoomies`, branch `website`,
-Dockerfile path `site/Dockerfile`, port 8080. The path matters: left on "auto", VPSAgent finds the
-desktop app in the top folder and builds that instead. The repository is private, so VPSAgent needs
-a saved GitHub token that can read it.
+Dockerfile path `site/Dockerfile`, port 8080. The container runs the unprivileged Node 24 server
+(`server.mjs`) serving `dist/` (with byte-range support for MP4 video) and `POST /api/waitlist`.
+Mount a volume at `/data` so `/data/waitlist.ndjson` persists across deploys. The Dockerfile path
+matters: left on "auto", VPSAgent finds the desktop app in the top folder and builds that instead.
+The repository is private, so VPSAgent needs a saved GitHub token that can read it.
 
 ## Before it goes public
 
