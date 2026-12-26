@@ -38,7 +38,7 @@ what you changed by hand and leaves it like that, and answers every comment. Tel
 videos, in a list you can change. This uses the Claude Code on your computer and its limits: what you said, where you clicked and pictures of
 that video go to Claude, and nothing is sent unless you ask or switch that on.
 
-You can also edit from a conversation in Claude Code: Settings, "Connect Claude Code". "Copy setup for others" is the same for any
+You can also edit from a conversation in Claude Code: Settings, AI programs, "Connect". "Copy setup" is the same for any
 program that speaks MCP. AI programs cannot start a recording or delete one.
 
 ## Install it

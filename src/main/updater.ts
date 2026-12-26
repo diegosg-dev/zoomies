@@ -25,6 +25,11 @@ export function resolveLocalAsset(dir: string, assetPath: string): string {
   return target
 }
 
+/** Where to look: the user's choice first, else the folder this app was built into, if this computer has it. */
+export function updateSourceOr(chosen: string | null, buildFolder: string | null): string | null {
+  return chosen ?? (buildFolder && existsSync(buildFolder) ? buildFolder : null)
+}
+
 export interface UpdaterOptions {
   currentVersion: string
   cacheDir: string
@@ -117,7 +122,7 @@ export class Updater {
     if (!source) {
       return this.setStatus(
         manual
-          ? { phase: 'error', message: 'Choose a build folder, GitHub repo, or web address first.' }
+          ? { phase: 'error', message: 'Updates are not available for this copy of Zoomies yet.' }
           : { phase: 'idle', source: null }
       )
     }
@@ -130,7 +135,7 @@ export class Updater {
       }
       const { manifest } = candidate
       if (source.kind !== 'folder' && !manifest.sha512) {
-        throw new Error('The update manifest is missing a SHA-512 checksum.')
+        throw new Error('The update could not be verified, so it was not installed.')
       }
       const stagedPath = join(this.opts.cacheDir, `Zoomies-Setup-${manifest.version}.exe`)
       if (existsSync(stagedPath)) {
@@ -151,13 +156,13 @@ export class Updater {
     source: UpdateSource
   ): Promise<{ source: UpdateSource; manifest: UpdateManifest; localFile?: string } | null> {
     if (source.kind === 'folder') {
-      if (!existsSync(source.dir)) throw new Error('The chosen update folder does not exist.')
+      if (!existsSync(source.dir)) throw new Error('Updates are not available right now. Try again later.')
       const ymlPath = join(source.dir, 'latest.yml')
       if (existsSync(ymlPath)) {
         const manifest = parseLatestYml(await readFile(ymlPath, 'utf8'))
-        if (!manifest) throw new Error('Could not read latest.yml in the update folder.')
+        if (!manifest) throw new Error('Updates are not available right now. Try again later.')
         const localFile = resolveLocalAsset(source.dir, manifest.path)
-        if (!existsSync(localFile)) throw new Error(`Missing installer ${manifest.path} in the update folder.`)
+        if (!existsSync(localFile)) throw new Error('Updates are not available right now. Try again later.')
         return { source, manifest, localFile }
       }
       const exe = findSetupExe(await readdir(source.dir))
@@ -172,12 +177,12 @@ export class Updater {
     const res = await fetchFn(source.manifestUrl, {
       headers: { 'User-Agent': `Zoomies/${this.opts.currentVersion}` }
     }).catch(() => {
-      throw new Error('Could not reach the update server.')
+      throw new Error('Check the internet connection and try again.')
     })
-    if (res.status === 404) throw new Error('No update manifest (latest.yml) was found there.')
-    if (!res.ok) throw new Error(`Update check failed (HTTP ${res.status}).`)
+    if (res.status === 404) throw new Error('Updates are not available right now. Try again later.')
+    if (!res.ok) throw new Error('Updates are not available right now. Try again later.')
     const manifest = parseLatestYml(await res.text())
-    if (!manifest) throw new Error('The update manifest could not be understood.')
+    if (!manifest) throw new Error('Updates are not available right now. Try again later.')
     return { source, manifest }
   }
 
@@ -220,7 +225,7 @@ export class Updater {
         }).catch(() => {
           throw new Error('Could not download the update. Check the internet connection and try again.')
         })
-        if (!res.ok || !res.body) throw new Error(`Update download failed (HTTP ${res.status}).`)
+        if (!res.ok || !res.body) throw new Error('Could not download the update. Try again later.')
         if (!total) {
           const len = Number(res.headers.get('content-length') ?? '0')
           if (Number.isFinite(len) && len > 0) total = len

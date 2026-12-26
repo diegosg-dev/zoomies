@@ -106,7 +106,7 @@ export interface AppSettings {
   micId: string | null
   webcamId: string | null
   sourceId: string | null
-  /** folder, GitHub owner/repo, or URL where Zoomies looks for updates */
+  /** another place to look for updates; only in the settings file, never shown */
   updateSource: string | null
   /** check on launch and install staged updates when Zoomies closes */
   autoUpdate: boolean
@@ -329,7 +329,6 @@ export interface ZoomiesApi {
   getSettings(): Promise<AppSettings>
   saveSettings(change: Partial<AppSettings>): Promise<AppSettings>
   pickExportsFolder(): Promise<AppSettings>
-  pickUpdateFolder(): Promise<AppSettings>
 
   getUpdateStatus(): Promise<UpdateStatus>
   checkForUpdates(): Promise<UpdateStatus>

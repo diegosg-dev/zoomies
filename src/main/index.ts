@@ -40,7 +40,7 @@ import { Aim, Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
 import { RecordingController, type RecordingRequest } from './recording'
 import { SettingsStore } from './settings'
 import { StreamWindow } from './stream/streamWindow'
-import { Updater } from './updater'
+import { Updater, updateSourceOr } from './updater'
 
 // the name Windows knows it by: one taskbar button, shared with the installed shortcut
 app.setAppUserModelId('app.zoomies.desktop')
@@ -84,6 +84,7 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
   updateSource: null,
   autoUpdate: true
 })
+declare const __BUILD_FOLDER__: string | null
 /** videos made since the app was started; windows may ask for these and no other files */
 const exported = new Set<string>()
 const styles = new Styles(settings, join(app.getPath('userData'), 'styles'))
@@ -588,19 +589,6 @@ app.whenReady().then(() => {
     })
     return picked.filePaths[0] ? settings.save({ exportsFolder: picked.filePaths[0] }) : settings.get()
   })
-  ipcMain.handle('settings:update-folder', async () => {
-    const cur = settings.get().updateSource
-    const picked = await dialog.showOpenDialog(win!, {
-      title: 'Where should Zoomies look for updates?',
-      ...(cur && /^([A-Za-z]:[\\/]|\\\\|\/)/.test(cur) ? { defaultPath: cur } : {}),
-      properties: ['openDirectory']
-    })
-    if (!picked.filePaths[0]) return settings.get()
-    const saved = settings.save({ updateSource: picked.filePaths[0] })
-    updater.syncSource()
-    void updater.check(false)
-    return saved
-  })
 
   // ---------- AI programs ----------
   const launch: Launch = { exe: process.execPath, script: join(__dirname, 'cli.js'), home: app.getPath('userData') }
@@ -626,7 +614,7 @@ app.whenReady().then(() => {
   const updater = new Updater({
     currentVersion: app.getVersion(),
     cacheDir: updateCacheDir,
-    getSource: () => process.env.ZOOMIES_UPDATE_SOURCE ?? settings.get().updateSource,
+    getSource: () => process.env.ZOOMIES_UPDATE_SOURCE ?? updateSourceOr(settings.get().updateSource, __BUILD_FOLDER__),
     canInstall: () => notWhileFilming() ?? (exporting ? 'Wait for the export to finish before updating.' : null),
     autoInstallOnQuit: () => app.isPackaged && !automatedRun && settings.get().autoUpdate,
     quit: () => app.quit(),

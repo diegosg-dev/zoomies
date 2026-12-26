@@ -1,9 +1,9 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { Editor } from './editor'
 import { ExportDialog } from './exportDialog'
 import { Library } from './library'
 import { TopicsDialog } from './topicsDialog'
-import { SettingsDialog } from './settingsDialog'
+import { SettingsPage } from './settingsPage'
 import { closeEditor, editor, exporting, exportOpen, installReadyUpdate, recorder, stream, updateStatus } from './store'
 import { RecordingNow, StreamingNow, Studio } from './studio'
 import { Icon, IconButton, Mark, Toasts } from './ui'
@@ -59,6 +59,8 @@ function UpdateChip() {
 export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const session = editor.value
+  // a recording that opens by itself goes first, and leads back to the start
+  useEffect(() => { if (session) setSettingsOpen(false) }, [session])
   const { phase } = recorder.value
   const busy = phase === 'recording' || phase === 'stopping' || phase === 'countdown'
   return (
@@ -85,6 +87,17 @@ export function App() {
               Export
             </button>
           </>
+        ) : settingsOpen ? (
+          <>
+            <button type="button" class="back" onClick={() => setSettingsOpen(false)}>
+              <Icon name="back" size={18} />
+              Back
+            </button>
+            <span class="settings-title">Settings</span>
+            <span class="grow" />
+            <ExportChip />
+            <UpdateChip />
+          </>
         ) : (
           <>
             <span class="wordmark"><Mark /> Zoomies</span>
@@ -97,6 +110,8 @@ export function App() {
       </header>
       {session ? (
         <Editor key={session.dir} session={session} />
+      ) : settingsOpen ? (
+        <SettingsPage onClose={() => setSettingsOpen(false)} />
       ) : (
         <main class="home">
           {busy ? <RecordingNow /> : stream.value.phase !== 'off' ? <StreamingNow /> : <Studio />}
@@ -105,7 +120,6 @@ export function App() {
       )}
       {exportOpen.value && <ExportDialog />}
       <TopicsDialog />
-      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       <Toasts />
     </>
   )
