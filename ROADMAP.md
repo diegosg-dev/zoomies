@@ -17,7 +17,7 @@ face-and-screen views, speed improvements, and AI program tools. All older lines
 
 - [x] **1.1 Name, logo, installer** on the redesign (0.9.0, 2026-12-24).
 - [ ] **1.2 The window for OBS**: built (0.10.0, 2026-12-24), with this version's own camera
-  and look; `npm run check:stream` passes. *Done when* Diego has seen it in OBS
+  and look; `npm run check:stream` passes. *Done when* Diego has seen it in OBS, which he will do at some point
   (TRY-ON-WINDOWS.md, part 0). Until then, go on with 1.3.
 - [x] **1.2b The start screen's picture of a window was slow** (0.10.4, 2026-12-24): a window that stood
   still never sent its first picture, so slow single pictures took over. Now it comes within
@@ -42,7 +42,7 @@ face-and-screen views, speed improvements, and AI program tools. All older lines
 
 Most checks so far used made-up recordings or a small test window.
 
-- [ ] **2.1 One real recording, start to finish. Diego**, 5 minutes: own screen, own
+- [x] **2.1 One real recording, start to finish** (Diego, 2026-12-26: proven, it works), 5 minutes: own screen, own
   microphone, webcam on, then export. `TRY-ON-WINDOWS.md` has the steps.
   *Done when* picture, voice and pointer line up and there is only one pointer.
 - [ ] **2.2 A long one.** Record 30 minutes of a test window with sound, review, export.
@@ -195,15 +195,22 @@ controllable live". So the editor has a place to ask for changes, done by the us
   a pet app (97095617). Not looked up: the trademark registers themselves and the domain.
 - [x] **5.2 An installer** (2026-12-24): no questions, no administrator, start menu entry,
   updates over an open copy, uninstalls without touching recordings. `npm run check:install`.
-- [ ] **5.2b Hand it out. Diego.** The repository is private, so nobody else can download from it.
-  Recommended: a separate public repository with only the installer and a page, so the code
-  and the log stay private.
+- [ ] **5.2b Download from the website.** Diego, 2026-12-26: no public repository, this one stays private. So the website serves the installer and
+  `latest.yml` itself, from a folder on the server that survives a rebuild (156 MB, never in git).
+  *Done when* the button on the page downloads an installer that installs. Putting it online: **Diego**.
 - [ ] **5.2c Updates by itself**, once 5.2b has a place to look for them. On the computer that builds it this works
-  since 0.15.1 (it looks in its own `dist`). For others, set the public address as default; build with `CI=1` so no local path is inside.
+  since 0.15.1 (it looks in its own `dist`). For others, set the website's download folder as default (the updater
+  already takes a plain https address), before the first outsider installs it: older copies would never find an update. Build with `CI=1` so no local path is inside.
 - [ ] **5.3 Signing. Diego**, costs money. Without it Windows warns about an unknown publisher.
 - [ ] **5.4 First five minutes:** what a new user sees before the first recording.
   *Done when* someone who has never seen it gets a finished video without help.
-- [ ] **5.5 A page, a licence check and a 30-second video**, made with Zoomies. Publishing: **Diego**.
+- [ ] **5.5 One brand, then the website.** `BRAND.md` and `brand/` (2026-12-26): one logo, one line, colours, rules and frames for videos.
+  *Done when* Diego has said yes to it; then the app's icon and mark (`npm run icon`, `Mark` in `renderer/ui.tsx`) and the website use it.
+  After that the website: the one line as headline, AI second, the download (5.2b). No waitlist for now (Diego): it is built on
+  the branch `t3/website-highlight-edit-with-ai-real-demo` and stays there.
+- [ ] **5.6 The 30-second demo, made in code** (Diego, 2026-12-26: noted for later). Scenes are planned in `BRAND.md`. Needs one real minute recorded with Zoomies.
+- [ ] **5.7 Licence.** `package.json` says MIT, which lets any buyer pass the app on. **Diego decides** before the download is public; the source of the
+  GPL and LGPL parts has to be offered next to it.
 
 ## Later, if wanted
 

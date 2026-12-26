@@ -1288,3 +1288,10 @@ The MCP part of `check:agent`, changed for Linux in a temporary copy, with a rea
   version numbers, logs and two constants in `main/recording.ts`.
 - Looked for other work left out: `perf-and-memory` came in earlier as 1aa0a00 and f444890, the unsaved changes in the worktree `main` are the same as 1959b79. Only the website stays on its own branch.
 - **Checked:** 719/719 tests, typecheck. What was checked of the finished build is in the report of that day.
+
+## One brand — 2026-12-26 (Diego: "improve the whole branding … something clear for marketing videos")
+
+- 0.20.1 (b1ba451) pushed to `main` on GitHub at Diego's request, after 751/751 tests, typecheck and build in a clean copy. The repository is private.
+- There were three logos: a Z on a gradient (app), a ring with a ball (browser tab), the lettering with the dog (website). Now one proposal: the app's Z with the website's ball
+  as its dot. `BRAND.md` says what Zoomies says and looks like; `node brand/make.mjs` draws 10 pictures and 5 logos into `brand/out`.
+- **Checked:** every picture looked at. **Not checked:** the logo in the taskbar. The app and the website are unchanged until Diego says yes.
