@@ -11,8 +11,8 @@ export type StreamInput =
   | { t: number; type: 'leave' }
   /** the window the user works in, then the field in it where that is known */
   | { t: number; type: 'window'; areas: Rect[] }
-  /** typing or scrolling */
-  | { t: number; type: 'active' }
+  | { t: number; type: 'typing' }
+  | { t: number; type: 'scroll' }
   /** a zoom by hand, until the next one; null = none */
   | { t: number; type: 'hold'; zoom: HeldZoom | null }
 
@@ -92,8 +92,8 @@ export class StreamDirector {
   }
 
   private lead(e: StreamInput): void {
-    if (e.type === 'hold') return this.camera.hold(e.zoom)
-    if (e.type === 'active') return this.camera.input(e, e.t)
+    if (e.type === 'hold') return this.camera.hold(e.zoom, e.t)
+    if (e.type === 'typing' || e.type === 'scroll') return this.camera.input({ type: e.type === 'scroll' ? 'scroll' : 'active' }, e.t)
     if (e.type === 'leave') return
     if (e.type === 'window') return this.camera.input({ type: 'window', areas: partsOf(e.areas, this.screen) }, e.t)
     const at = { x: e.x / this.screen.width, y: e.y / this.screen.height }

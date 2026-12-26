@@ -1,6 +1,6 @@
 {
   "name": "zoomies",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "private": true,
   "description": "Zoomies: a screen recorder that finishes the video for you.",
   "main": "out/main/index.js",
@@ -25,6 +25,7 @@
     "check:ask": "npm run build && vite-node scripts/check-ask.ts",
     "check:picture": "vite-node scripts/check-picture.ts",
     "check:speech": "vite-node scripts/check-speech.ts",
+    "judge:live": "vite-node scripts/judge-live.ts",
     "score:ai": "vite-node scripts/score-ai.ts"
   },
   "build": {

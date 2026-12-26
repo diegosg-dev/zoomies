@@ -117,6 +117,8 @@ On the filmed screen, also with only one screen:
    *Expected:* the program below gets none of this.
 3. Keys alone: **Ctrl+Alt+Z** in and out, **Ctrl+Alt+Up / Down** closer and wider,
    **Ctrl+Alt+X** stay here or follow the mouse again.
+   *Expected (new):* **Ctrl+Alt+Z**, and the magnifying glass in the recorder bar, also lead out of a zoom that Zoomies made by itself.
+   Live, no automatic zoom begins in the 10 seconds after that.
 
 On the other screen, in the live view:
 

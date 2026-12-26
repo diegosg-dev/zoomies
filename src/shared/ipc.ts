@@ -9,6 +9,7 @@ import type { SavedStyle, StyleParts } from './recording/styles'
 import type { Topic } from './recorder/topics'
 import type { UiAction } from './recorder/uiState'
 import type { HeldZoom, LiveInput } from './planner/liveCamera'
+import type { CameraState } from './planner/zoomPlanner'
 import type { StreamInput } from './stream/director'
 import type { FlvPacket } from './stream/flv'
 import type { UpdateStatus } from './update'
@@ -130,7 +131,7 @@ export interface HudState {
   pausedSinceMs: number | null
   mic: boolean
   finishing: boolean
-  /** the user holds a zoom */
+  /** zoomed in, by hand or by itself: the button leads out */
   zoomed: boolean
   /** only with a webcam: the view that was chosen, null = Zoomies decides */
   view?: SceneView | null
@@ -160,6 +161,8 @@ export interface LiveState {
   hud: HudState | null
   autoZoom: boolean
   held: HeldZoom | null
+  /** how often the user went back to the whole picture by hand, also from an automatic zoom */
+  outs: number
   speed: ZoomSpeed
 }
 
@@ -360,8 +363,8 @@ export interface LiveViewApi {
 export interface AimApi {
   onState(cb: (s: LiveState) => void): void
   onInput(cb: (e: LiveInput) => void): void
-  /** the keys were pressed, or let go */
-  onShown(cb: (on: boolean) => void): void
+  /** the keys were pressed, with what the camera shows at that moment, or let go (null) */
+  onShown(cb: (at: CameraState | null) => void): void
   act(action: AimAction): void
 }
 

@@ -1252,3 +1252,39 @@ The MCP part of `check:agent`, changed for Linux in a temporary copy, with a rea
 **Not checked:** anything on Windows; whether the shaders are *faster* on a real graphics card (`check:speed` there); the summary of a real first cut with dozens of changes.
 `check:load`, `check:speed`, `check:stream`, `check:install` and `check:speech` were not run. No installer was built.
 **Merged afterwards** (Diego said yes): 0.15.1 and 0.15.2 from GitHub. All of it together is 0.20.0; 0.16.0 to 0.19.0 were steps on the server and never had an installer. The settings are the new page; the mistake key and what "Edit with AI" needs and sends were carried over into it.
+
+## Live zooms that stay calm, and a way out — 2026-12-26 (Diego: "the live version was so bad that it was unusable … how I go out of it") — version 0.15.3
+
+- Measured on Diego's 190 s recording by playing its mouse to the live camera (`npm run judge:live -- <recording folder>`, only reads), next to the zooms an AI program made and Diego liked:
+
+| | Before | Now | Edited by AI |
+|---|---|---|---|
+| Zooms / moves to another place | 6 / 20 | 7 / 2 | 7 / 0 |
+| Picture in motion | 59 s | 28 s | - |
+| In or out at the same time as the edit | 63% | 71% | |
+| Same part of the picture, when both are zoomed | 53% | 71% | |
+
+- **Where** (`planner/liveCamera.ts`): a page that fills the screen gets 1.6x from its middle instead of 2x at the click; dialogs and small windows are still shown whole.
+  The camera stands still while the pointer points and clicks inside the picture, and follows only when it stays outside.
+- **Out by itself:** a click on tabs, toolbar or taskbar, or scrolling for 0.8 s.
+- **Fixed, out by hand:** Ctrl+Alt+Z, the button in the bar, and clicks in the live view or with Ctrl+Alt only knew zooms made by hand, so during an automatic zoom they
+  zoomed in. Now they lead out. Live, the camera then leaves the user alone for 10 s. The page "Ready for OBS" says which keys zoom.
+- Four expectations in `liveCamera.test.ts` were changed on purpose (2x at the click, following sooner); six new tests.
+- **Checked:** 613/613 tests, typecheck, build, the replay above. Installer built (no zip), its checksum fits `latest.yml`. The packaged app started and went live in 1 s
+  with a test profile (`check:load`), three times: 60 pictures per second in two; in the first the reading was blank once, 13 s in, cause unknown, not seen again.
+- **Not checked:** the new zooms and the way out by hand in the running app, OBS, `check:stream` (takes the mouse), installing the update. The rules were tuned on this one recording.
+
+## What the first pass should learn from the AI edit — 2026-12-26 (Diego: "note what the changes were and how the first pass should perform this job by itself")
+
+- Written down in `FIRST-PASS.md`, with steps in `ROADMAP.md` 3a. No code was changed.
+- Diego: "the audio is not synced". Measured: sound, pointer and screen agree; the webcam picture is about 0.24 s late against the voice. For his video corrected in a copy
+  (`webcamOffsetSec` -0.295 -> -0.533) and exported again; the face in it is 233 ms earlier. His recording itself still has the old value, and new recordings will have the fault until 3a.1.
+- Made for him: a video of six moments with no zooms, with the live camera (replayed with `judge:live`, its resting places set as zooms) and with the AI edit.
+- **Not checked:** by ear and eye whether the lips fit now; other recordings, where the delay may be different.
+
+## 0.15.3 and 0.20.0 together — 2026-12-26 (Diego: "update my version to the latest install") — version 0.20.1
+
+- 0.20.0 was on GitHub and had never been built for Windows; the calm live camera of 0.15.3 was only on Diego's laptop, not committed. Put together on the branch `first-pass`; clashes only in
+  version numbers, logs and two constants in `main/recording.ts`.
+- Looked for other work left out: `perf-and-memory` came in earlier as 1aa0a00 and f444890, the unsaved changes in the worktree `main` are the same as 1959b79. Only the website stays on its own branch.
+- **Checked:** 719/719 tests, typecheck. What was checked of the finished build is in the report of that day.

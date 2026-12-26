@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { AimApi, HudState, LiveState, LiveViewApi, OverlayApi } from '../shared/ipc'
 import { pictures } from './pictures'
+import type { CameraState } from '../shared/planner/zoomPlanner'
 import type { LiveInput } from '../shared/planner/liveCamera'
 
 const api: OverlayApi = {
@@ -30,7 +31,7 @@ const liveView: LiveViewApi = {
 const aim: AimApi = {
   onState: liveView.onState,
   onInput: liveView.onInput,
-  onShown: (cb) => void ipcRenderer.on('aim:shown', (_e, on: boolean) => cb(on)),
+  onShown: (cb) => void ipcRenderer.on('aim:shown', (_e, at: CameraState | null) => cb(at)),
   act: (action) => ipcRenderer.send('aim:act', action)
 }
 

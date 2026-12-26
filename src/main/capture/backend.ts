@@ -178,7 +178,8 @@ function createRecorder(deps: BackendDeps): Recorder {
           () => ({ area, video: size }),
           deps.busyWithApp,
           (e) => {
-            if (e.type === 'typing' || e.type === 'scroll') deps.onInput?.({ type: 'active' })
+            if (e.type === 'typing') deps.onInput?.({ type: 'active' })
+            else if (e.type === 'scroll') deps.onInput?.({ type: 'scroll' })
             else if (e.type === 'window') deps.onInput?.({ type: 'window', areas: partsOf([e.bounds, ...(e.control ? [e.control] : [])], size) })
             else if (e.type === 'move' || e.type === 'click') deps.onInput?.({ type: e.type, x: e.x / size.width, y: e.y / size.height })
           },

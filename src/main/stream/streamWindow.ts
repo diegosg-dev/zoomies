@@ -5,6 +5,7 @@ import type { CaptureSource } from '../../shared/capture/capture'
 import type { AimAction, LiveState, StreamLook, StreamMessage, StreamStatus, ViewKey, ZoomKey } from '../../shared/ipc'
 import { partsOf } from '../../shared/planner/frames'
 import type { HeldZoom, LiveInput } from '../../shared/planner/liveCamera'
+import type { CameraState } from '../../shared/planner/zoomPlanner'
 import { ZoomSteering } from '../../shared/planner/steering'
 import { nextView } from '../../shared/edit/views'
 import type { SceneView, ScreenSize } from '../../shared/recording/types'
@@ -84,6 +85,11 @@ export class StreamWindow {
   /** What the user did while holding Ctrl and Alt. */
   aimed(a: AimAction): void {
     this.steering?.aimed(a)
+  }
+
+  /** What the camera shows; null when the window is closed. */
+  get camera(): CameraState | null {
+    return this.steering?.shows ?? null
   }
 
   /** In at the pointer, or out again. */
@@ -205,7 +211,7 @@ export class StreamWindow {
     })
     steering.camera.auto = look.autoZoom
     this.steering = steering
-    const liveState = (): LiveState => ({ hud: null, autoZoom: look.autoZoom, held: steering.held, speed: look.motion.speed ?? 'normal' })
+    const liveState = (): LiveState => ({ hud: null, autoZoom: look.autoZoom, held: steering.held, outs: steering.outs, speed: look.motion.speed ?? 'normal' })
     const steer = (e: LiveInput): void => {
       steering.input(e)
       this.deps.aim.input(e)
@@ -229,11 +235,12 @@ export class StreamWindow {
         // a drag keeps the zoom for as long as it lasts
         if (pressed.size > 0) steer({ type: 'active' })
         steer({ type: e.type === 'down' ? 'click' : 'move', x: e.x / size.width, y: e.y / size.height })
-      } else if (e.type === 'typing' || e.type === 'scroll') steer({ type: 'active' })
+      } else if (e.type === 'typing') steer({ type: 'active' })
+      else if (e.type === 'scroll') steer({ type: 'scroll' })
 
       if (e.type === 'move') tell({ t, type: 'move', x: e.x, y: e.y })
       else if (e.type === 'down' || e.type === 'up') tell({ t, type: e.type, x: e.x, y: e.y, button: e.button })
-      else if (e.type === 'typing' || e.type === 'scroll') tell({ t, type: 'active' })
+      else if (e.type === 'typing' || e.type === 'scroll') tell({ t, type: e.type })
     }, (at) => tell({ t: at / 1000, type: 'leave' }), windows.press)
     this.release.push(stopInput)
     here()

@@ -3,6 +3,7 @@ import type { CaptureMarks, CaptureSettings, MarkedZoom } from '../shared/captur
 import type { AimAction, HudAction, HudState, LiveState, TopicKey, ViewKey, ZoomKey } from '../shared/ipc'
 import type { HeldZoom, LiveInput } from '../shared/planner/liveCamera'
 import { nextView } from '../shared/edit/views'
+import type { CameraState } from '../shared/planner/zoomPlanner'
 import { ZoomSteering } from '../shared/planner/steering'
 import { VIEWS, type MotionSettings, type SceneView, type ZoomSpeed } from '../shared/recording/types'
 import type { RecorderSession } from '../shared/recorder/session'
@@ -56,6 +57,8 @@ const SAME_GESTURE_MS = 700
 const LONGEST_GESTURE_MS = 1500
 /** pressed again sooner, it is the same mistake */
 const SAME_MISTAKE_MS = 1000
+/** how soon the recorder bar knows that an automatic zoom is over */
+const LOOK_MS = 250
 
 /**
  * One recording from the press of the button to the finished folder. The
@@ -79,6 +82,8 @@ export class RecordingController {
   private steering = new ZoomSteering((zoom) => this.holdZoom(zoom))
   private changedAt = -Infinity
   private cancel: (() => void) | null = null
+  /** looks whether an automatic zoom is over */
+  private looking: NodeJS.Timeout | null = null
   private busy = false
 
   constructor(private readonly deps: ControllerDeps) {}
@@ -201,11 +206,27 @@ export class RecordingController {
     else if (VIEWS.includes(action)) this.setView(this.state.view === action ? null : action)
   }
 
+  /** What the camera shows. */
+  get camera(): CameraState {
+    return this.steering.shows
+  }
+
   /** What the user does in the filmed area. */
   input(e: LiveInput): void {
     this.steering.input(e)
     this.deps.live?.input(e)
     this.deps.aim?.input(e)
+    this.tellZoomed()
+  }
+
+  /** The button in the recorder bar leads out of every zoom, also of one that Zoomies made. */
+  private tellZoomed(): void {
+    if (this.looking) clearTimeout(this.looking)
+    this.looking = null
+    if (!this.state || this.state.finishing) return
+    const zoomed = this.steering.camera.zoomed(Date.now() / 1000)
+    if (zoomed !== this.state.zoomed) this.show({ ...this.state, zoomed })
+    if (zoomed && !this.steering.held) this.looking = setTimeout(() => this.tellZoomed(), LOOK_MS)
   }
 
   /** Zoom in on a place until told otherwise; null = back to the whole picture. */
@@ -273,7 +294,7 @@ export class RecordingController {
     this.setView(nextView(this.state?.view ?? null, towards))
   }
 
-  /** In at the pointer, or out again. */
+  /** In at the pointer, or out again, also out of a zoom that Zoomies made. */
   toggleZoom(): void {
     this.steering.toggle()
   }
@@ -314,10 +335,11 @@ export class RecordingController {
     if (this.state) void this.note({ autoZoom: on, autoUntilMs: undefined })
     this.steering.camera.auto = on
     this.tell()
+    this.tellZoomed()
   }
 
   private liveState(): LiveState {
-    return { hud: this.state, autoZoom: this.autoZoom, held: this.steering.held, speed: this.motion.speed ?? 'normal' }
+    return { hud: this.state, autoZoom: this.autoZoom, held: this.steering.held, outs: this.steering.outs, speed: this.motion.speed ?? 'normal' }
   }
 
   private show(state: HudState): void {

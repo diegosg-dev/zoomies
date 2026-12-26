@@ -22,7 +22,7 @@ liveView.onState((s) => {
   camera.auto = s.autoZoom
   camera.speed = s.speed
   // the same zoom again must not take the camera back to where it began
-  if (JSON.stringify(s.held) !== JSON.stringify(state.value?.held ?? null)) camera.hold(s.held)
+  if (JSON.stringify(s.held) !== JSON.stringify(state.value?.held ?? null) || s.outs !== (state.value?.outs ?? s.outs)) camera.hold(s.held, seconds())
   state.value = s
 })
 liveView.onInput((e) => camera.input(e, seconds()))
@@ -117,8 +117,9 @@ function Picture({ view }: { view: View }) {
         },
         click: ({ x, y }) => {
           const { held } = state.value!
+          const zoomed = camera.zoomed(seconds())
           const inside = Math.abs(x - c.cx) < 0.5 / c.zoom && Math.abs(y - c.cy) < 0.5 / c.zoom
-          liveView.hold(held && inside ? null : { x, y, still: true, zoom: held?.zoom ?? NORMAL_ZOOM })
+          liveView.hold(zoomed && inside ? null : { x, y, still: true, zoom: held?.zoom ?? NORMAL_ZOOM })
         }
       })
     }
@@ -133,12 +134,12 @@ function Picture({ view }: { view: View }) {
         pan(a, b)
       },
       dragged: pan,
-      click: (at) => liveView.hold(state.value!.held ? null : { ...onScreen(at), still: true, zoom: NORMAL_ZOOM })
+      click: (at) => liveView.hold(camera.zoomed(seconds()) ? null : { ...onScreen(at), still: true, zoom: NORMAL_ZOOM })
     })
   }
   return (
     <div class="room">
-      <div class="picture" ref={picture} style={{ '--shape': shape }} data-held={!!state.value?.held} data-view={view} onPointerDown={down}>
+      <div class="picture" ref={picture} style={{ '--shape': shape }} data-held={!!state.value?.hud?.zoomed} data-view={view} onPointerDown={down}>
         {slow ? (
           <video
             ref={video} autoplay muted playsInline
@@ -199,7 +200,7 @@ function LiveView() {
         <div class="tools" data-off={!ready()}>
           <div class="tabs" role="group" aria-label="How close">
             {LEVELS.map((v) => (
-              <button key={v} type="button" aria-pressed={v === 1 ? !s.held : Math.abs((s.held?.zoom ?? 0) - v) < 0.05} disabled={!ready()} onClick={() => liveView.level(v)}>
+              <button key={v} type="button" aria-pressed={v === 1 ? !s.hud?.zoomed : Math.abs((s.held?.zoom ?? 0) - v) < 0.05} disabled={!ready()} onClick={() => liveView.level(v)}>
                 {v === 1 ? 'Whole' : `${v}×`}
               </button>
             ))}
@@ -214,7 +215,7 @@ function LiveView() {
           </label>
         </div>
         <p title="The finished video moves a little earlier and softer, because it knows what comes next.">
-          {help(s.held !== null, view)} On the filmed screen: hold <b>Ctrl+Alt</b>.
+          {help(!!s.hud?.zoomed, view)} On the filmed screen: hold <b>Ctrl+Alt</b>.
         </p>
       </footer>
     </div>

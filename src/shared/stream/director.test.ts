@@ -159,6 +159,12 @@ describe('StreamDirector', () => {
     expect(shows(at(f, 10), 1200, 700)).toBe(true)
   })
 
+  it('goes out of an automatic zoom with the key that goes in', () => {
+    const f = play(steered(click(2, 600, 400), [{ t: 4, key: 'toggle' }], true), 8)
+    expect(at(f, 3.2).zoom).toBeGreaterThan(1.5)
+    expect(at(f, 5.5).zoom).toBeLessThan(1.02)
+  })
+
   it('smooths the pointer without trailing behind it, and hides it off the picture', () => {
     const ev: StreamInput[] = []
     for (let t = 1; t < 2; t += 0.016) ev.push({ t, type: 'move', x: (t - 1) * 1000, y: 50 })

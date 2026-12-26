@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-25)
 
-Work goes on in **`main`** (0.20.0): Zoomies with the timeline editor, OBS live window,
+Work goes on in **`main`** (0.20.1): Zoomies with the timeline editor, OBS live window,
 face-and-screen views, speed improvements, and AI program tools. All older lines
 (`redesign-0.4`, `zoomies`, `zoomies-agent`, and the pre-redesign `main`) have been retired.
 
@@ -82,7 +82,24 @@ Diego's complaints so far: clunky, too fast, too much in and out, zooms at the w
   *Done when* the same clicks give the same zooms live and recorded, apart from the 1 s.
   **Built in 0.15.0:** live zooms and the live view show the whole window or field too. One made-up dialog gives the same zoom
   live and recorded; real clicks on Windows have not been compared (TRY-ON-WINDOWS.md 3d).
+  **Live made calm** (2026-12-26, Diego: the live version was "unusable", the one edited by an AI program "spectacular"): on that recording 7 zooms
+  and 2 moves instead of 6 and 20 (`npm run judge:live`). Next: the automatic zooms of the finished video need the same rules. They still make 16 zooms at 2x there.
 - [ ] **3.4 Rate it by hand. Diego**, 10 minutes: watch three results and say what is annoying.
+
+## 3a. The first pass does what the AI edit did (Diego, 2026-12-26: "i like it a lot")
+
+`FIRST-PASS.md` says what an AI program changed on Diego's recording and which rules follow from it. Do these before the rest of part 3, in this order.
+
+- [ ] **3a.1 Face and voice together.** The camera was about 0.24 s late against the voice. Measure how late it hands over its pictures while
+  recording and put that in `webcamOffsetSec`; a slider in the editor for what is left, also for older recordings.
+  *Done when* a clap in front of the camera is seen and heard within 50 ms, in light and in the dark.
+- [ ] **3a.2 Frame whole things.** Automatic zooms show the whole card, menu or section, as close as its size allows (1.25x to 1.9x), and stand still.
+  *Done when* on Diego's recording no automatic zoom cuts through text or a box.
+- [ ] **3a.3 Zoom when it is talked about.** Begin and end with the sentence, leave when the page scrolls or changes, none for navigation clicks.
+  *Done when* in or out agrees with the AI edit at least 85% of the time (live today: 68%).
+- [ ] **3a.4 Pauses and mistakes.** Keep a silence in which the screen moves by itself, drop cut words from the captions, and find sentences
+  started again in other words. *Done when* the Artemis animation stays and no caption shows a word that was cut.
+- [ ] **3a.5 The small camera keeps out of the way:** no corner by chance, none that covers text. *Done when* preview and export always agree.
 
 ## 3b. Talk and show (Diego, 2026-12-24)
 

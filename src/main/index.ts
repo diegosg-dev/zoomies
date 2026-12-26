@@ -126,7 +126,7 @@ const backend = createCaptureBackend({
   busyWithApp: () => busyWithApp() || aim.active,
   onInput: (e) => {
     // reaching for Zoomies' own buttons is not part of what is filmed
-    if (e.type === 'active' || e.type === 'window' || !busyWithApp()) recording.input(e)
+    if (e.type === 'active' || e.type === 'scroll' || e.type === 'window' || !busyWithApp()) recording.input(e)
   },
   isOwnWindow: (name) => OWN_WINDOWS.includes(name),
   onEnded: () => void recording.stop()
@@ -152,7 +152,7 @@ const stopPictures = (of: Electron.WebContents): void => {
   pictures.delete(of)
 }
 let filmed: RecordingRequest['source'] | null = null
-const aim = new Aim(page, (a) => (stream.active ? stream.aimed(a) : recording.aimed(a)))
+const aim = new Aim(page, (a) => (stream.active ? stream.aimed(a) : recording.aimed(a)), () => stream.camera ?? recording.camera)
 const views: readonly string[] = VIEWS
 const aiming = {
   async open(source: CaptureSource, state: LiveState): Promise<void> {

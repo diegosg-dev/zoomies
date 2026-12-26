@@ -295,6 +295,30 @@ describe('RecordingController', () => {
     expect(t.marks.at(-1)).toEqual({ zooms: [], autoUntilMs: expect.any(Number) })
   })
 
+  it('goes out of an automatic zoom with the key and the button that go in, and shows that it can', async () => {
+    for (const out of ['key', 'button'] as const) {
+      const t = setup({ countdown: 0 })
+      await t.c.start(request)
+      expect(t.hudState().zoomed).toBe(false)
+      t.c.input({ type: 'click', x: 0.5, y: 0.5 })
+      expect(t.hudState().zoomed).toBe(true)
+      const { outs } = t.live()!
+      if (out === 'key') t.zoomKey()
+      else t.c.act('zoom')
+      expect(t.live()!).toMatchObject({ held: null, outs: outs + 1, hud: { zoomed: false } })
+      expect(t.c.camera.zoom).toBe(1)
+    }
+  })
+
+  it('shows in the recorder bar when an automatic zoom is over', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start(request)
+    t.c.input({ type: 'click', x: 0.5, y: 0.5 })
+    expect(t.hudState().zoomed).toBe(true)
+    await t.later(6000)
+    await vi.waitFor(() => expect(t.hudState().zoomed).toBe(false))
+  })
+
   it('can do without automatic zooms, from the start or from the middle', async () => {
     const t = setup({ countdown: 0 })
     await t.c.start({ ...request, autoZoom: false })

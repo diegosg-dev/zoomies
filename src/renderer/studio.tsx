@@ -3,7 +3,7 @@ import type { CaptureSource } from '../shared/capture/capture'
 import { loudness } from '../shared/audio/loudness'
 import { clock } from '../shared/edit/timeAxis'
 import { LivePictureView } from '../shared/render/livePicture'
-import { AIM_KEYS, COUNTDOWNS, VIEW_KEYS, ZOOM_SHORTCUT } from '../shared/ipc'
+import { AIM_KEYS, COUNTDOWNS, VIEW_KEYS, ZOOM_KEYS, ZOOM_SHORTCUT } from '../shared/ipc'
 import { VIEWS, type SceneView } from '../shared/recording/types'
 import { STREAM_DELAY_SEC } from '../shared/stream/director'
 import {
@@ -371,6 +371,7 @@ export function StreamingNow() {
         </button>
         <button type="button" class="button close-stream" disabled={phase !== 'on'} onClick={() => void api.stopStream()}>Close window</button>
       </div>
+      <p>Zoom yourself: <Keys keys={ZOOM_KEYS.toggle} /> at the pointer, the same keys to go back out. <Keys keys={ZOOM_KEYS.closer} /> and <Keys keys={ZOOM_KEYS.wider} /> for closer and wider.</p>
       <p>Going live saves nothing. Press <b>Record</b> too, and you can edit it afterwards, with every zoom and view you chose live.</p>
       {view !== undefined && (
         <p class="hint">More of your face <Keys keys={VIEW_KEYS.face} /> More of the screen <Keys keys={VIEW_KEYS.screen} /></p>

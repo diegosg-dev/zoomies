@@ -2,6 +2,7 @@ import { BrowserWindow, ipcMain, session, type DesktopCapturerSource, type Displ
 import { join } from 'node:path'
 import type { AimAction, HudAction, HudState, LiveState } from '../shared/ipc'
 import { CLOSEST_ZOOM, type HeldZoom, type LiveInput } from '../shared/planner/liveCamera'
+import type { CameraState } from '../shared/planner/zoomPlanner'
 import { linkParts } from '../shared/recorder/topics'
 import { ZOOM_SPEEDS, type ZoomSpeed } from '../shared/recording/types'
 
@@ -257,7 +258,7 @@ export class Aim {
   /** the mouse belongs to the window right now */
   active = false
 
-  constructor(private readonly load: Load, onAct: (a: AimAction) => void) {
+  constructor(private readonly load: Load, onAct: (a: AimAction) => void, private readonly camera: () => CameraState) {
     ipcMain.on('aim:act', (e, a: AimAction) => {
       if (!this.win || this.win.isDestroyed() || e.sender !== this.win.webContents || !this.active) return
       if (a?.kind === 'wheel') onAct({ kind: 'wheel', steps: turns(a.steps), x: part(a.x), y: part(a.y) })
@@ -318,7 +319,7 @@ export class Aim {
         void this.ensureWindow(at, sid).then((win) => {
           if (!win || !this.active || sid !== this.sessionId || win.isDestroyed()) return
           win.setBounds(at)
-          this.send('aim:shown', true)
+          this.send('aim:shown', this.camera())
           win.showInactive()
           win.moveTop()
         })
@@ -327,7 +328,7 @@ export class Aim {
         if (released < RELEASED_LOOKS) return
         this.active = false
         held = 0
-        this.send('aim:shown', false)
+        this.send('aim:shown', null)
         if (this.win && !this.win.isDestroyed()) this.win.hide()
         if (this.idle) clearTimeout(this.idle)
         this.idle = setTimeout(() => {

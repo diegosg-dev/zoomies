@@ -1,4 +1,5 @@
 import type { AimAction, ZoomKey } from '../ipc'
+import type { CameraState } from './zoomPlanner'
 import { BARELY_ZOOM, CLOSEST_ZOOM, LiveCamera, NORMAL_ZOOM, ZOOM_STEP, type HeldZoom, type LiveInput } from './liveCamera'
 
 /**
@@ -8,6 +9,8 @@ import { BARELY_ZOOM, CLOSEST_ZOOM, LiveCamera, NORMAL_ZOOM, ZOOM_STEP, type Hel
  */
 export class ZoomSteering {
   held: HeldZoom | null = null
+  /** how often the user went back to the whole picture */
+  outs = 0
   /** knows where the picture is, the same as the windows that show it */
   readonly camera = new LiveCamera()
   /** last place of the pointer in the filmed area, as parts (0..1) of it */
@@ -20,7 +23,13 @@ export class ZoomSteering {
 
   hold(zoom: HeldZoom | null): void {
     this.held = zoom
-    this.camera.hold(zoom)
+    if (!zoom) this.outs++
+    this.camera.hold(zoom, this.now())
+  }
+
+  /** What is shown now, or will be in a moment. */
+  get shows(): CameraState {
+    return this.camera.aim(this.now())
   }
 
   /** What the user does in the filmed area. */
@@ -29,9 +38,9 @@ export class ZoomSteering {
     this.camera.input(e, this.now())
   }
 
-  /** In at the pointer, or out again. */
+  /** In at the pointer, or out again: also out of a zoom that Zoomies made. */
   toggle(at: { x: number; y: number } = this.pointer): void {
-    this.want(this.held ? null : { x: at.x, y: at.y, still: false, zoom: NORMAL_ZOOM })
+    this.want(this.camera.zoomed(this.now()) ? null : { x: at.x, y: at.y, still: false, zoom: NORMAL_ZOOM })
   }
 
   /**
