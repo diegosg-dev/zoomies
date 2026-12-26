@@ -31,12 +31,15 @@ export function badCuts(meta: RecordingMeta, project: ProjectFile, silences: Cut
   const found: BadCut[] = []
   const moves = meta.events.events.flatMap((e) => ('x' in e ? [e] : [])).sort((a, b) => a.t - b.t)
   const pointerAt = (at: number) => {
-    let last = moves[0]
-    for (const m of moves) {
-      if (m.t > at) break
-      last = m
+    if (moves.length === 0) return undefined
+    let lo = 0
+    let hi = moves.length
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1
+      if (moves[mid]!.t <= at) lo = mid
+      else hi = mid
     }
-    return last
+    return moves[lo]
   }
   const trim = trimOf(project, durationSec)
   asked.forEach((c, i) => {

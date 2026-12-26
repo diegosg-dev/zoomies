@@ -67,7 +67,18 @@ export function reviewOf(meta: RecordingMeta, silences: CutRange[], sounds: Soun
   const timeline = effectiveTimeline(silences, project, durationSec)
   const kept = timeline?.kept ?? [{ start: 0, end: durationSec }]
   const cuts = timeline?.cuts ?? []
-  const inVideo = (at: number): boolean => kept.some((k) => at >= k.start - EPS && at <= k.end + EPS)
+  const inVideo = (at: number): boolean => {
+    let lo = 0
+    let hi = kept.length - 1
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1
+      const k = kept[mid]!
+      if (at < k.start - EPS) hi = mid - 1
+      else if (at > k.end + EPS) lo = mid + 1
+      else return true
+    }
+    return false
+  }
   const found: Finding[] = []
   const say = (at: number, kind: Finding['kind'], what: string): void => void found.push({ at: Math.round(at * 100) / 100, kind, what })
 
@@ -147,10 +158,23 @@ export function reviewOf(meta: RecordingMeta, silences: CutRange[], sounds: Soun
   // ---------- what it says ----------
   let reads = ''
   let before: CaptionWord | null = null
+  let wordScan = 0
   for (const w of heard) {
     if (w.startSec < from || w.startSec > to) continue
     // only a cut that took words with it can break the sense
-    const lost = before && words.some((x) => x.startSec >= before!.endSec - EPS && x.endSec <= w.startSec + EPS && !inVideo((x.startSec + x.endSec) / 2))
+    let lost = false
+    if (before) {
+      const loT = before.endSec - EPS
+      const hiT = w.startSec + EPS
+      while (wordScan < words.length && words[wordScan]!.startSec < loT) wordScan++
+      for (let i = wordScan; i < words.length && words[i]!.startSec <= hiT; i++) {
+        const x = words[i]!
+        if (x.endSec <= hiT && !inVideo((x.startSec + x.endSec) / 2)) {
+          lost = true
+          break
+        }
+      }
+    }
     reads += `${!before || lost ? `${before ? '\n' : ''}[${t(w.startSec)}] ` : ' '}${w.text}`
     before = w
   }

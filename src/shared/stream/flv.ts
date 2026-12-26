@@ -10,8 +10,10 @@ export type FlvPacket =
 
 const hex2 = (n: number): string => n.toString(16).padStart(2, '0')
 
+const EMPTY = new Uint8Array(0)
+
 export class FlvParser {
-  private buf: Uint8Array = new Uint8Array(0)
+  private buf: Uint8Array = EMPTY
   private headerDone = false
 
   push(chunk: Uint8Array): FlvPacket[] {
@@ -49,7 +51,7 @@ export class FlvParser {
       }
       o = end + 4
     }
-    this.buf = b.slice(o)
+    this.buf = o === b.length ? EMPTY : b.slice(o)
     return out
   }
 }

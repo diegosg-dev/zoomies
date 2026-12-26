@@ -63,13 +63,20 @@ export function groupWordsIntoSegments(
   const segments: CaptionSegment[] = []
   const groups: Array<{ words: CaptionWord[]; continues: boolean }> = []
   let current: CaptionWord[] = []
+  let currentChars = 0
   /** the next group goes on with the same sentence, only the room ran out */
   let continues = false
-  const attempt = (w: CaptionWord): number => repeats.findIndex((r) => w.startSec >= r.start - 1e-6 && w.startSec < r.end - 1e-6)
+  let repIdx = 0
+  const attempt = (w: CaptionWord): number => {
+    while (repIdx < repeats.length && w.startSec >= repeats[repIdx]!.end - 1e-6) repIdx++
+    if (repIdx < repeats.length && w.startSec >= repeats[repIdx]!.start - 1e-6) return repIdx
+    return -1
+  }
   const flush = (full = false): void => {
     if (current.length > 0) groups.push({ words: current, continues })
     continues = full
     current = []
+    currentChars = 0
   }
   const addSegment = (current: CaptionWord[]): void => {
     const first = current[0]!
@@ -91,9 +98,8 @@ export function groupWordsIntoSegments(
   for (const w of sorted) {
     const prev = current[current.length - 1]
     if (prev) {
-      const chars = current.reduce((a, x) => a + x.text.length, 0) + current.length - 1
       const wouldExceedWords = current.length >= opts.maxWordsPerSegment
-      const wouldExceedChars = chars + 1 + w.text.length > opts.maxCharsPerSegment
+      const wouldExceedChars = currentChars + 1 + w.text.length > opts.maxCharsPerSegment
       const wouldExceedTime = w.startSec - current[0]!.startSec > opts.maxSegmentSec
       const gap = w.startSec - prev.endSec > opts.gapSec
       // a new sentence starts a new caption, unless the last one was a single word ("OK.")
@@ -101,6 +107,7 @@ export function groupWordsIntoSegments(
       if (sentence || gap || attempt(prev) !== attempt(w)) flush()
       else if (wouldExceedWords || wouldExceedChars || wouldExceedTime) flush(true)
     }
+    currentChars = current.length === 0 ? w.text.length : currentChars + 1 + w.text.length
     current.push(w)
   }
   flush()
@@ -175,14 +182,17 @@ export function wrapCaptionText(text: string, maxChars = CAPTION_MAX_CHARS_PER_L
   return wrapCaptionWords(words, maxChars, maxLines).map((l) => ({ text: l.text, words: [] }))
 }
 
+const wrappedWordsCache = new WeakMap<CaptionWord[], CaptionLine[]>()
+const wrappedTextCache = new WeakMap<CaptionSegment, { text: string; lines: CaptionLine[] }>()
+
 /**
  * The caption overlay to draw at original-timeline time `t`, or null when
  * nothing should be drawn. Segments are matched on the ORIGINAL timeline:
  * export and preview both map their clock back to original time before
  * rendering, so cuts never desync captions from the picture.
  */
-export function captionStateAt(captions: CaptionsSettings | undefined, t: number): CaptionOverlay | null {
-  if (!captions || !captions.enabled || captions.segments.length === 0) return null
+export function captionStateAt(captions: CaptionsSettings | undefined, t: number, forceEnabled = false): CaptionOverlay | null {
+  if (!captions || (!forceEnabled && !captions.enabled) || captions.segments.length === 0) return null
   const segments = captions.segments
   // binary search over segments sorted by startSec
   let lo = 0
@@ -201,21 +211,29 @@ export function captionStateAt(captions: CaptionsSettings | undefined, t: number
   if (!found || found.text.trim().length === 0) return null
 
   if (found.words && found.words.length > 0) {
-    const lines = wrapCaptionWords(found.words)
+    let lines = wrappedWordsCache.get(found.words)
+    if (!lines) {
+      lines = wrapCaptionWords(found.words)
+      wrappedWordsCache.set(found.words, lines)
+    }
     // karaoke: the last word that has started by now stays highlighted
     // until the next word starts (gaps keep the previous word lit)
     let active: { line: number; word: number } | null = null
     let flat = 0
     for (let li = 0; li < lines.length; li++) {
-      for (let wi = 0; wi < lines[li]!.words.length; wi++) {
-        const w = found.words[flat]!
-        if (w.startSec <= t) active = { line: li, word: wi }
+      const lw = lines[li]!.words.length
+      for (let wi = 0; wi < lw; wi++) {
+        if (found.words[flat]!.startSec <= t) active = { line: li, word: wi }
         flat++
       }
     }
     return { lines, activeWord: active }
   }
-  return { lines: wrapCaptionText(found.text), activeWord: null }
+  const cached = wrappedTextCache.get(found)
+  if (cached && cached.text === found.text) return { lines: cached.lines, activeWord: null }
+  const lines = wrapCaptionText(found.text)
+  wrappedTextCache.set(found, { text: found.text, lines })
+  return { lines, activeWord: null }
 }
 
 const srtTime = (t: number): string => {

@@ -46,13 +46,20 @@ export function sentencesOf(words: CaptionWord[]): Array<Said & { keys: string[]
 
 /** How many words they have in common in the same order. */
 function inOrder(a: string[], b: string[]): number {
-  let row = new Array<number>(b.length + 1).fill(0)
-  for (const x of a) {
-    const next = [0]
-    for (let j = 0; j < b.length; j++) next.push(x === b[j] ? row[j]! + 1 : Math.max(row[j + 1]!, next[j]!))
-    row = next
+  const m = b.length
+  let prev = new Uint16Array(m + 1)
+  let curr = new Uint16Array(m + 1)
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!
+    curr[0] = 0
+    for (let j = 0; j < m; j++) {
+      curr[j + 1] = x === b[j] ? prev[j]! + 1 : prev[j + 1]! > curr[j]! ? prev[j + 1]! : curr[j]!
+    }
+    const tmp = prev
+    prev = curr
+    curr = tmp
   }
-  return row[b.length]!
+  return prev[m]!
 }
 
 /** `words`: only those that are still in the video. */

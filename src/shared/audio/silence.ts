@@ -37,7 +37,44 @@ export const defaultSilenceOptions = (): SilenceOptions => ({
 })
 
 const MIN_CUT_SEC = 0.25
+const EMPTY_I16 = new Int16Array(0)
 const dbOf = (rms: number): number => 20 * Math.log10(rms + 1e-9)
+
+/** Exact k-th smallest element via iterative Hoare quickselect: O(N) vs O(N log N) full sort. */
+function nthSmallest(values: number[], k: number): number {
+  const arr = Float64Array.from(values)
+  let lo = 0
+  let hi = arr.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    // Median-of-three pivot guards against already-sorted or flat silence runs
+    let a = arr[lo]!
+    let b = arr[mid]!
+    let c = arr[hi]!
+    if (a > b) { const t = a; a = b; b = t; arr[lo] = a; arr[mid] = b }
+    if (b > c) {
+      arr[mid] = c; arr[hi] = b; b = c
+      if (a > b) { arr[lo] = b; arr[mid] = a }
+    }
+    const pivot = arr[mid]!
+    let i = lo
+    let j = hi
+    while (i <= j) {
+      while (arr[i]! < pivot) i++
+      while (arr[j]! > pivot) j--
+      if (i <= j) {
+        const tmp = arr[i]!
+        arr[i] = arr[j]!
+        arr[j] = tmp
+        i++
+        j--
+      }
+    }
+    if (j < k) lo = i
+    if (k < i) hi = j
+  }
+  return arr[k]!
+}
 
 /** Loudness over time. Fed in pieces of any size, so that long sound never has to be in memory at once. */
 export class LoudnessMeter {
@@ -63,20 +100,45 @@ export class LoudnessMeter {
     const invScale = 1 / (32768 * 32768 * frameLen)
     let start = 0
     if (samples.length >= frameLen) {
-      // Prefix sum of squared samples avoids squaring overlapping hops 3x
-      const prefix = new Float64Array(samples.length + 1)
-      let acc = 0
-      for (let i = 0; i < samples.length; i++) {
+      // Exact sliding/hopped energy accumulation: O(1) extra memory (no Float64Array(samples.length+1) allocation!)
+      let sum = 0
+      for (let i = 0; i < frameLen; i++) {
         const s = samples[i]!
-        acc += s * s
-        prefix[i + 1] = acc
+        sum += s * s
       }
-      for (; start + frameLen <= samples.length; start += hop) {
-        const sum = prefix[start + frameLen]! - prefix[start]!
-        this.levels.push(dbOf(Math.sqrt(sum * invScale)))
+      this.levels.push(dbOf(Math.sqrt(sum * invScale)))
+      start = hop
+      if (hop < frameLen) {
+        const prevLimit = samples.length - frameLen
+        for (; start <= prevLimit; start += hop) {
+          const dropEnd = start
+          for (let i = start - hop; i < dropEnd; i++) {
+            const s = samples[i]!
+            sum -= s * s
+          }
+          const addStart = start + frameLen - hop
+          const addEnd = start + frameLen
+          for (let i = addStart; i < addEnd; i++) {
+            const s = samples[i]!
+            sum += s * s
+          }
+          // Guard against tiny floating-point cancellation drift
+          if (sum < 0) sum = 0
+          this.levels.push(dbOf(Math.sqrt(sum * invScale)))
+        }
+      } else {
+        for (; start + frameLen <= samples.length; start += hop) {
+          let e = 0
+          const end = start + frameLen
+          for (let i = start; i < end; i++) {
+            const s = samples[i]!
+            e += s * s
+          }
+          this.levels.push(dbOf(Math.sqrt(e * invScale)))
+        }
       }
     }
-    this.rest = samples.slice(start)
+    this.rest = start < samples.length ? samples.slice(start) : EMPTY_I16
   }
 
   timeOf(frame: number): number {
@@ -120,8 +182,7 @@ function silencesIn(meter: LoudnessMeter, durationSec: number, opts: SilenceOpti
   const frameDbs = meter.levels
   if (frameDbs.length === 0) return []
 
-  const sorted = [...frameDbs].sort((a, b) => a - b)
-  const noiseFloor = sorted[Math.floor(sorted.length * 0.1)]!
+  const noiseFloor = nthSmallest(frameDbs, Math.floor(frameDbs.length * 0.1))
   const threshold = Math.min(Math.max(noiseFloor + opts.relThresholdDb, opts.floorThresholdDb), opts.minThresholdDb)
 
   const runs: Array<{ start: number; end: number }> = []

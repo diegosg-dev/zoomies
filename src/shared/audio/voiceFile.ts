@@ -93,6 +93,28 @@ async function writeWav(path: string, make: (put: (s: Int16Array) => Promise<unk
   }
 }
 
+/** Stream our own 48 kHz mono s16le temp WAV directly without spawning a third ffmpeg process. */
+async function readMonoWav(file: string, take: (s: Int16Array) => void | Promise<unknown>, signal?: AbortSignal): Promise<void> {
+  const fh = await open(file, 'r')
+  try {
+    const { size } = await fh.stat()
+    const chunkBytes = 512 * 1024
+    const buf = Buffer.allocUnsafe(chunkBytes)
+    let pos = 44
+    while (pos < size) {
+      signal?.throwIfAborted()
+      const want = Math.min(chunkBytes, size - pos)
+      const { bytesRead } = await fh.read(buf, 0, want, pos)
+      const whole = bytesRead & ~1
+      if (whole === 0) break
+      pos += whole
+      await take(new Int16Array(buf.buffer, buf.byteOffset, whole >> 1))
+    }
+  } finally {
+    await fh.close()
+  }
+}
+
 /** Make the voice of `from` at `to`. Says whether noise was taken away. */
 export async function makeVoice(ffmpeg: string, from: string, to: string, wish: VoiceWish, signal?: AbortSignal): Promise<boolean> {
   const quiet = to.replace(/\.[a-z]+$/, '.tmp')
@@ -121,11 +143,14 @@ export async function makeVoice(ffmpeg: string, from: string, to: string, wish: 
     }
     const gains = wish.even ? evenGains(levels) : null
     let at = 0
-    await writeWav(to, (put) => listen(ffmpeg, cleaned ? quiet : from, (s) => {
-      if (gains) applyGains(s, at, gains)
-      at += s.length
-      return put(s)
-    }, null, signal))
+    await writeWav(to, (put) => {
+      const take = (s: Int16Array): Promise<unknown> | void => {
+        if (gains) applyGains(s, at, gains)
+        at += s.length
+        return put(s)
+      }
+      return cleaned ? readMonoWav(quiet, take, signal) : listen(ffmpeg, from, take, null, signal)
+    })
     return cleaned
   } finally {
     await rm(quiet, { force: true }).catch(() => undefined)

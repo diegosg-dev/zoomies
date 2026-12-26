@@ -135,27 +135,65 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
   const margin = opts.marginFrac
   const sortedActions = [...actions].sort((a, b) => a.start - b.start)
 
-  // per-sample focus in content fractions + zoomed flag
+  // per-sample focus in content fractions + zoomed flag (flat typed arrays: zero per-sample object churn)
+  const count = n + 1
+  const fxs = new Float64Array(count)
+  const fys = new Float64Array(count)
+  const isZoomed = new Uint8Array(count)
+  const sampleMoves = new Array<CameraMove | null>(count)
   const moves = opts.moves ?? []
-  const focus: Array<{ fx: number; fy: number; zoomed: boolean; move: CameraMove | null }> = []
+  const hasMoves = moves.length > 0
+  const hasViewAspect = opts.viewAspect !== undefined
+  const kfs = path.keyframes
+  const kfsLen = kfs.length
+  let kIdx = 0
   let mi = 0
   let ai = 0
   for (let i = 0; i <= n; i++) {
-    const t = Math.min(opts.durationSec, i * dt)
-    const cam = cameraAt(path, t)
-    const vis = opts.viewAspect
-      ? portraitRect(cam.cx, cam.cy, cam.zoom, opts.screen, opts.viewAspect)
-      : visibleRect(cam, opts.screen)
+    const t = i * dt < opts.durationSec ? i * dt : opts.durationSec
+    // Monotonic cursor into sorted camera keyframes: O(1) amortized vs O(log K) per sample
+    let camCx: number
+    let camCy: number
+    let camZoom: number
+    if (kfsLen === 0) {
+      camCx = opts.screen.width / 2
+      camCy = opts.screen.height / 2
+      camZoom = 1
+    } else if (t <= kfs[0]!.t) {
+      camCx = kfs[0]!.cx; camCy = kfs[0]!.cy; camZoom = kfs[0]!.zoom
+    } else if (t >= kfs[kfsLen - 1]!.t) {
+      const last = kfs[kfsLen - 1]!
+      camCx = last.cx; camCy = last.cy; camZoom = last.zoom
+    } else {
+      while (kIdx + 1 < kfsLen - 1 && kfs[kIdx + 1]!.t <= t) kIdx++
+      const a = kfs[kIdx]!
+      const b = kfs[kIdx + 1]!
+      const u = (t - a.t) / (b.t - a.t)
+      const s = path.sampled ? u : u * u * u * (u * (u * 6 - 15) + 10)
+      camCx = a.cx + (b.cx - a.cx) * s
+      camCy = a.cy + (b.cy - a.cy) * s
+      camZoom = a.zoom + (b.zoom - a.zoom) * s
+    }
+    const vis = hasViewAspect
+      ? portraitRect(camCx, camCy, camZoom, opts.screen, opts.viewAspect!)
+      : visibleRect({ cx: camCx, cy: camCy, zoom: camZoom }, opts.screen)
     while (ai < sortedActions.length && sortedActions[ai]!.end < t) ai++
     const action = ai < sortedActions.length && sortedActions[ai]!.start <= t ? sortedActions[ai]! : null
-    const zoomed = cam.zoom > opts.zoomThreshold || action?.glass === true
+    const zoomed = camZoom > opts.zoomThreshold || action?.glass === true
+    isZoomed[i] = zoomed ? 1 : 0
     // the action point if there is one, else the camera center
-    const px = action ? action.x : cam.cx
-    const py = action ? action.y : cam.cy
-    const fx = Math.min(1, Math.max(0, (px - vis.x) / vis.w))
-    const fy = Math.min(1, Math.max(0, (py - vis.y) / vis.h))
-    while (mi < moves.length && moves[mi]!.end <= t) mi++
-    focus.push({ fx, fy, zoomed, move: mi < moves.length && moves[mi]!.start <= t ? moves[mi]! : null })
+    const px = action ? action.x : camCx
+    const py = action ? action.y : camCy
+    const fx = (px - vis.x) / vis.w
+    const fy = (py - vis.y) / vis.h
+    fxs[i] = fx < 0 ? 0 : fx > 1 ? 1 : fx
+    fys[i] = fy < 0 ? 0 : fy > 1 ? 1 : fy
+    if (hasMoves) {
+      while (mi < moves.length && moves[mi]!.end <= t) mi++
+      sampleMoves[i] = mi < moves.length && moves[mi]!.start <= t ? moves[mi]! : null
+    } else {
+      sampleMoves[i] = null
+    }
   }
 
   /** what was chosen for this moment counts more than what is planned */
@@ -168,20 +206,26 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
 
   // zoomed intervals get one farthest-corner choice each (from the interval's
   // mean focus), so the corner never flickers mid-zoom
-  const target: Rect[] = new Array(n + 1)
+  const tx = new Float64Array(count)
+  const ty = new Float64Array(count)
+  const tw = new Float64Array(count)
+  const th = new Float64Array(count)
+  const homeRect = cornerRect(opts.homeCorner, home.w, home.h, margin)
   let i = 0
   while (i <= n) {
-    if (!focus[i]!.zoomed) {
-      target[i] = focus[i]!.move ? chosen(focus[i]!.move, opts.homeCorner, false) : cornerRect(opts.homeCorner, home.w, home.h, margin)
+    if (isZoomed[i] === 0) {
+      const m = sampleMoves[i] ?? null
+      const r = m ? chosen(m, opts.homeCorner, false) : homeRect
+      tx[i] = r.x; ty[i] = r.y; tw[i] = r.w; th[i] = r.h
       i++
       continue
     }
     let j = i
     let sx = 0
     let sy = 0
-    while (j <= n && focus[j]!.zoomed) {
-      sx += focus[j]!.fx
-      sy += focus[j]!.fy
+    while (j <= n && isZoomed[j] === 1) {
+      sx += fxs[j]!
+      sy += fys[j]!
       j++
     }
     const mx = sx / (j - i)
@@ -197,25 +241,40 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
       }
     }
     const rect = cornerRect(best, shrunk.w, shrunk.h, margin)
-    for (let k = i; k < j; k++) target[k] = focus[k]!.move ? chosen(focus[k]!.move, best, true) : rect
+    for (let k = i; k < j; k++) {
+      const m = sampleMoves[k] ?? null
+      const r = m ? chosen(m, best, true) : rect
+      tx[k] = r.x; ty[k] = r.y; tw[k] = r.w; th[k] = r.h
+    }
     i = j
   }
 
-  const soft = (get: (r: Rect) => number): Float64Array =>
-    smooth(Float64Array.from(target, get), Math.max(0.05, opts.transitionSec) * SMOOTH_SHARE * opts.sampleHz)
-  const [xs, ys, ws, hs] = [soft((r) => r.x), soft((r) => r.y), soft((r) => r.w), soft((r) => r.h)]
-  const keyframes = target.map((_, k): BubbleKeyframe => {
+  const sigma = Math.max(0.05, opts.transitionSec) * SMOOTH_SHARE * opts.sampleHz
+  const xs = smooth(tx, sigma)
+  const ys = smooth(ty, sigma)
+  const ws = smooth(tw, sigma)
+  const hs = smooth(th, sigma)
+  const maxDim = 1 - 2 * margin
+  const keyframes: BubbleKeyframe[] = new Array(count)
+  for (let k = 0; k < count; k++) {
     // keep the bubble fully inside the content area
-    const w = Math.min(ws[k]!, 1 - 2 * margin)
-    const h = Math.min(hs[k]!, 1 - 2 * margin)
-    return {
-      t: Math.min(opts.durationSec, k * dt),
-      x: Math.min(Math.max(xs[k]!, margin), 1 - margin - w),
-      y: Math.min(Math.max(ys[k]!, margin), 1 - margin - h),
+    const wk = ws[k]!
+    const hk = hs[k]!
+    const w = wk < maxDim ? wk : maxDim
+    const h = hk < maxDim ? hk : maxDim
+    const xk = xs[k]!
+    const yk = ys[k]!
+    const maxX = 1 - margin - w
+    const maxY = 1 - margin - h
+    const t = k * dt
+    keyframes[k] = {
+      t: t < opts.durationSec ? t : opts.durationSec,
+      x: xk < margin ? margin : xk > maxX ? maxX : xk,
+      y: yk < margin ? margin : yk > maxY ? maxY : yk,
       w,
       h
     }
-  })
+  }
   return { version: 1, durationSec: opts.durationSec, keyframes }
 }
 

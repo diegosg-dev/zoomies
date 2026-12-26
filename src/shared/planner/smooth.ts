@@ -1,14 +1,10 @@
-/**
- * Average every value with its neighbours, near ones counting most (a normal
- * distribution, `sigma` in samples). It looks both ways, so the result moves
- * at the same time as the input instead of trailing behind, starts and stops
- * softly, and never leaves the range of the input. Beyond the ends the first
- * and last value continue.
- */
-export function smooth(values: Float64Array, sigma: number): Float64Array {
-  const n = values.length
+const kernelCache = new Map<number, Float64Array>()
+
+function kernelFor(sigma: number): Float64Array {
+  let kernel = kernelCache.get(sigma)
+  if (kernel) return kernel
   const radius = Math.max(1, Math.ceil(sigma * 3))
-  const kernel = new Float64Array(radius + 1)
+  kernel = new Float64Array(radius + 1)
   let sum = 0
   const inv2s2 = 1 / (2 * sigma * sigma)
   for (let j = 0; j <= radius; j++) {
@@ -18,6 +14,22 @@ export function smooth(values: Float64Array, sigma: number): Float64Array {
   }
   const invSum = 1 / sum
   for (let j = 0; j <= radius; j++) kernel[j] = kernel[j]! * invSum
+  if (kernelCache.size > 32) kernelCache.clear()
+  kernelCache.set(sigma, kernel)
+  return kernel
+}
+
+/**
+ * Average every value with its neighbours, near ones counting most (a normal
+ * distribution, `sigma` in samples). It looks both ways, so the result moves
+ * at the same time as the input instead of trailing behind, starts and stops
+ * softly, and never leaves the range of the input. Beyond the ends the first
+ * and last value continue.
+ */
+export function smooth(values: Float64Array, sigma: number): Float64Array {
+  const n = values.length
+  const kernel = kernelFor(sigma)
+  const radius = kernel.length - 1
   const out = new Float64Array(n)
   // most of a recording stands still: count how long the value has been the same
   let same = 0

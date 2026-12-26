@@ -40,21 +40,46 @@ interface Spoken {
   end: number
 }
 
-const spoken = (w: CaptionWord): Spoken => ({
-  key: w.text.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, ''),
-  broken: /(-|–|—|…|\.\.\.)["'”»)]*$/.test(w.text.trim()),
-  ends: /[.?!]["'”»)]*$/.test(w.text.trim()) && !/\.\.\.$/.test(w.text.trim()),
-  start: w.startSec, end: w.endSec
-})
+const PLAIN_ASCII = /^[a-z0-9]+$/
+const BROKEN_RE = /(-|–|—|…|\.\.\.)["'”»)]*$/
+const ENDS_RE = /[.?!]["'”»)]*$/
+const ELLIPSIS_END_RE = /\.\.\.$/
+const NON_WORD_RE = /[^\p{L}\p{N}]/gu
 
-/** Misheard by a letter is still the same word. */
+const spoken = (w: CaptionWord): Spoken => {
+  const raw = w.text.trim()
+  const lower = raw.toLowerCase()
+  if (PLAIN_ASCII.test(lower)) {
+    return { key: lower, broken: false, ends: false, start: w.startSec, end: w.endSec }
+  }
+  return {
+    key: lower.normalize('NFKC').replace(NON_WORD_RE, ''),
+    broken: BROKEN_RE.test(raw),
+    ends: ENDS_RE.test(raw) && !ELLIPSIS_END_RE.test(raw),
+    start: w.startSec, end: w.endSec
+  }
+}
+
+/** Misheard by a letter is still the same word (zero string allocations). */
 function same(a: string, b: string): boolean {
   if (a === b) return true
-  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false
+  const la = a.length
+  const lb = b.length
+  if ((la < lb ? la : lb) < 5) return false
+  const diff = la - lb
+  if (diff > 1 || diff < -1) return false
   let i = 0
-  while (i < a.length && a[i] === b[i]) i++
-  const [x, y] = [a.slice(i), b.slice(i)]
-  return x.slice(1) === y.slice(1) || x === y.slice(1) || x.slice(1) === y
+  const lim = la < lb ? la : lb
+  while (i < lim && a.charCodeAt(i) === b.charCodeAt(i)) i++
+  // Substitute (diff === 0), insert in b (diff === -1), or delete from a (diff === 1)
+  let ia = diff === -1 ? i : i + 1
+  let ib = diff === 1 ? i : i + 1
+  while (ia < la && ib < lb) {
+    if (a.charCodeAt(ia) !== b.charCodeAt(ib)) return false
+    ia++
+    ib++
+  }
+  return ia === la && ib === lb
 }
 
 /** Whether the words from `i` to before `k` are an attempt at what begins at `j`. */
@@ -84,33 +109,54 @@ function isAttempt(w: Spoken[], i: number, k: number, j: number): boolean {
 /** Where the words that take something back begin, when `j` comes right after them; `j` = there are none. */
 function asideBefore(w: Spoken[], j: number): number {
   let k = j
-  while (k > 0 && j - k < MOST_ASIDE && ASIDE.has(w[k - 1]!.key)) k--
-  return w.slice(k, j).some((x) => TAKES_BACK.has(x.key)) ? k : j
+  let tookBack = false
+  while (k > 0 && j - k < MOST_ASIDE) {
+    const key = w[k - 1]!.key
+    if (!ASIDE.has(key)) break
+    if (TAKES_BACK.has(key)) tookBack = true
+    k--
+  }
+  return tookBack ? k : j
 }
 
 /** The attempts that were dropped, in seconds of the recording. */
 export function findRepeats(words: CaptionWord[]): TimeRange[] {
-  const all = words.map(spoken).filter((w) => w.key.length > 0).sort((a, b) => a.start - b.start)
-  /** what is still in; dropping one attempt brings an earlier one next to the last */
-  let left = all
+  const left = words.map(spoken).filter((w) => w.key.length > 0).sort((a, b) => a.start - b.start)
   const out: TimeRange[] = []
-  for (let found = true; found; ) {
-    found = false
-    search: for (let j = left.length - 1; j >= 2; j--) {
+  let resume = left.length - 1
+  while (resume >= 2) {
+    let matched = false
+    search: for (let j = resume; j >= 2; j--) {
       const aside = asideBefore(left, j)
-      for (const k of aside === j ? [j] : [aside, j]) {
+      const wjStart = left[j]!.start
+      const wjKey = left[j]!.key
+      const wjLen = wjKey.length
+      const kListLen = aside === j ? 1 : 2
+      for (let ki = 0; ki < kListLen; ki++) {
+        const k = ki === 0 ? aside : j
         // the longest attempt first: with "I want I want to go. I want to go" only one is right
-        for (let i = Math.max(0, k - MOST_WORDS); i <= k - 2; i++) {
-          if (left[j]!.start - left[i]!.start > LONGEST_SEC || !isAttempt(left, i, k, j)) continue
+        const iStart = Math.max(0, k - MOST_WORDS)
+        for (let i = iStart; i <= k - 2; i++) {
+          const wi = left[i]!
+          if (wjStart - wi.start > LONGEST_SEC) continue
+          // Fast rejection: first word of an attempt must match word j (exact or 1-char typo for len >= 5)
+          const wiKey = wi.key
+          if (wiKey !== wjKey) {
+            if (Math.min(wiKey.length, wjLen) < 5 || Math.abs(wiKey.length - wjLen) > 1) continue
+          }
+          if (!isAttempt(left, i, k, j)) continue
           const before = left[i - 1]
-          const room = Math.max(0, Math.min(ROOM_SEC, before ? (left[i]!.start - before.end) / 2 : ROOM_SEC, (left[j]!.start - left[j - 1]!.end) / 2))
-          out.push({ start: Math.max(0, left[i]!.start - room), end: left[j]!.start - room })
-          left = [...left.slice(0, i), ...left.slice(j)]
-          found = true
+          const room = Math.max(0, Math.min(ROOM_SEC, before ? (wi.start - before.end) / 2 : ROOM_SEC, (wjStart - left[j - 1]!.end) / 2))
+          out.push({ start: Math.max(0, wi.start - room), end: wjStart - room })
+          left.splice(i, j - i)
+          // Only windows that can touch index i need re-checking; suffix beyond that is unchanged
+          resume = Math.min(left.length - 1, i + MOST_WORDS + MOST_ASIDE + 1)
+          matched = true
           break search
         }
       }
     }
+    if (!matched) break
   }
   // attempts within one another, and one right after the other, are a single cut
   const sorted = out.sort((a, b) => a.start - b.start)

@@ -17,7 +17,9 @@ export class DelayedVideo {
   private config: VideoDecoderConfig | null = null
   private needKey = true
   private waiting: Packed[] = []
+  private waitingHead = 0
   private decoded: VideoFrame[] = []
+  private decodedHead = 0
   frame: VideoFrame | null = null
   /** pictures so far; changes with the picture */
   count = 0
@@ -33,18 +35,33 @@ export class DelayedVideo {
 
   /** The picture of moment t; call it with increasing times. */
   at(t: number): VideoFrame | null {
-    while (this.waiting[0] && this.waiting[0].t <= t + DECODE_AHEAD_SEC) {
-      const p = this.waiting.shift()!
+    while (this.waitingHead < this.waiting.length && this.waiting[this.waitingHead]!.t <= t + DECODE_AHEAD_SEC) {
+      const p = this.waiting[this.waitingHead++]!
       if (this.needKey && !p.key) continue
       if (!this.decoder) this.open()
       this.needKey = false
       this.decoder!.decode(p.data instanceof EncodedVideoChunk ? p.data
         : new EncodedVideoChunk({ type: p.key ? 'key' : 'delta', timestamp: Math.round(p.t * 1e6), data: p.data as Uint8Array<ArrayBuffer> }))
     }
-    while (this.decoded[0] && this.decoded[0].timestamp <= t * 1e6) {
+    if (this.waitingHead === this.waiting.length) {
+      this.waiting.length = 0
+      this.waitingHead = 0
+    } else if (this.waitingHead > 64) {
+      this.waiting.splice(0, this.waitingHead)
+      this.waitingHead = 0
+    }
+    const tUs = t * 1e6
+    while (this.decodedHead < this.decoded.length && this.decoded[this.decodedHead]!.timestamp <= tUs) {
       this.frame?.close()
-      this.frame = this.decoded.shift()!
+      this.frame = this.decoded[this.decodedHead++]!
       this.count++
+    }
+    if (this.decodedHead === this.decoded.length) {
+      this.decoded.length = 0
+      this.decodedHead = 0
+    } else if (this.decodedHead > 32) {
+      this.decoded.splice(0, this.decodedHead)
+      this.decodedHead = 0
     }
     return this.frame
   }
@@ -61,9 +78,11 @@ export class DelayedVideo {
     this.decoder = null
     this.frame?.close()
     this.frame = null
-    for (const f of this.decoded) f.close()
+    for (let i = this.decodedHead; i < this.decoded.length; i++) this.decoded[i]!.close()
     this.decoded.length = 0
+    this.decodedHead = 0
     this.waiting.length = 0
+    this.waitingHead = 0
   }
 
   private open(): void {

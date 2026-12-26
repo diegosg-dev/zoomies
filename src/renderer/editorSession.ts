@@ -122,11 +122,17 @@ export class EditorSession {
     this.finishedDuration = computed(() => effectiveTimeline(load.cuts, this.project.value, this.duration)?.durationNew ?? this.duration)
     this.current = computed<RecordingMeta>(() => ({ ...this.meta, project: this.project.value }))
     let lastZoomKey = ''
+    let lastZoomsRef: unknown = null
+    let lastZoomsStr = '[]'
     let lastZooms: ZoomBlock[] = []
     this.zooms = computed(() => {
       const p = this.project.value
       const motion = p.motion ? `${p.motion.speed ?? ''}:${p.motion.leadSec ?? ''}:${p.motion.staySec ?? ''}` : ''
-      const key = `${p.autoZoom !== false}|${p.zoomStrength ?? 1}|${motion}|${JSON.stringify(p.zooms)}`
+      if (p.zooms !== lastZoomsRef) {
+        lastZoomsRef = p.zooms
+        lastZoomsStr = p.zooms.length > 0 ? JSON.stringify(p.zooms) : '[]'
+      }
+      const key = `${p.autoZoom !== false}|${p.zoomStrength ?? 1}|${motion}|${lastZoomsStr}`
       if (key !== lastZoomKey) {
         lastZoomKey = key
         lastZooms = zoomBlocks(this.current.value)
@@ -143,6 +149,12 @@ export class EditorSession {
       return s?.kind === 'overlay' ? (this.project.value.overlays?.find((o) => o.id === s.id) ?? null) : null
     })
     let lastViewsKey = ''
+    let lastViewsTl: unknown = undefined
+    let lastViewsTlKey = ''
+    let lastViewsRef: unknown = null
+    let lastViewsStr = '[]'
+    let lastViewsZoomsRef: unknown = null
+    let lastViewsZoomsStr = '[]'
     let lastViews: ViewStretch[] | null = null
     this.views = computed<ViewStretch[] | null>(() => {
       const p = this.project.value
@@ -151,8 +163,19 @@ export class EditorSession {
         return (lastViews = null)
       }
       const tl = this.timeline.value
-      const tlKey = tl ? tl.cuts.map((c) => `${c.start}:${c.end}`).join('|') : ''
-      const key = `${tlKey}|${p.autoViews === true}|${JSON.stringify(p.views ?? [])}|${JSON.stringify(p.zooms)}`
+      if (tl !== lastViewsTl) {
+        lastViewsTl = tl
+        lastViewsTlKey = tl ? tl.cuts.map((c) => `${c.start}:${c.end}`).join('|') : ''
+      }
+      if (p.views !== lastViewsRef) {
+        lastViewsRef = p.views
+        lastViewsStr = p.views && p.views.length > 0 ? JSON.stringify(p.views) : '[]'
+      }
+      if (p.zooms !== lastViewsZoomsRef) {
+        lastViewsZoomsRef = p.zooms
+        lastViewsZoomsStr = p.zooms.length > 0 ? JSON.stringify(p.zooms) : '[]'
+      }
+      const key = `${lastViewsTlKey}|${p.autoViews === true}|${lastViewsStr}|${lastViewsZoomsStr}`
       if (key !== lastViewsKey) {
         lastViewsKey = key
         lastViews = recordedViews(this.current.value, tl)

@@ -50,8 +50,13 @@ export class WaveformMeter {
 
   /** scaled so that a quiet recording still fills the track */
   result(): Float32Array {
+    const tops = this.tops
     // pure noise stays small instead of being blown up to full height
-    const gain = 1 / Math.max(0.05, this.tops.reduce((a, b) => Math.max(a, b), 0))
-    return this.tops.map((v) => v * gain)
+    let max = 0.05
+    for (let i = 0; i < tops.length; i++) if (tops[i]! > max) max = tops[i]!
+    const gain = 1 / max
+    const out = new Float32Array(tops.length)
+    for (let i = 0; i < tops.length; i++) out[i] = tops[i]! * gain
+    return out
   }
 }

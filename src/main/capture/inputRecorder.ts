@@ -89,7 +89,7 @@ export async function watchInput(
     }
     inside = true
     lastMove = at
-    onEvent({ at, type: 'move', ...p })
+    onEvent({ at, type: 'move', x: p.x, y: p.y })
   }
   const onDown = (e: MouseEvent): void => {
     const button = BUTTONS[Number(e.button)]
@@ -98,19 +98,19 @@ export async function watchInput(
     const at = Date.now()
     onPress(at, e.x, e.y)
     // counted as a click at the moment of pressing, so dragging counts too
-    onEvent({ at, type: 'down', ...p, button })
-    onEvent({ at, type: 'click', ...p, button })
+    onEvent({ at, type: 'down', x: p.x, y: p.y, button })
+    onEvent({ at, type: 'click', x: p.x, y: p.y, button })
   }
   const onUp = (e: MouseEvent): void => {
     const button = BUTTONS[Number(e.button)]
     const p = place(e)
-    if (button && p && !ignore()) onEvent({ at: Date.now(), type: 'up', ...p, button })
+    if (button && p && !ignore()) onEvent({ at: Date.now(), type: 'up', x: p.x, y: p.y, button })
   }
   const onWheel = (e: { x: number; y: number; rotation: number; direction: number }): void => {
     const p = place(e)
     if (!p || ignore()) return
     const horizontal = e.direction === 4
-    onEvent({ at: Date.now(), type: 'scroll', ...p, dx: horizontal ? e.rotation : 0, dy: horizontal ? 0 : e.rotation })
+    onEvent({ at: Date.now(), type: 'scroll', x: p.x, y: p.y, dx: horizontal ? e.rotation : 0, dy: horizontal ? 0 : e.rotation })
   }
   const onKey = (): void => {
     const at = Date.now()
@@ -152,9 +152,11 @@ export async function startInputRecording(
   let pending: CapturedEvent[] = []
   let writing: Promise<void> = Promise.resolve()
   const flush = (): Promise<void> => {
-    const lines = pending.map((e) => JSON.stringify(e)).join('\n')
-    pending = []
-    if (lines.length > 0) writing = writing.then(() => appendFile(logPath, lines + '\n', 'utf8')).catch(() => undefined)
+    if (pending.length === 0) return writing
+    let lines = ''
+    for (let i = 0; i < pending.length; i++) lines += JSON.stringify(pending[i]) + '\n'
+    pending.length = 0
+    writing = writing.then(() => appendFile(logPath, lines, 'utf8')).catch(() => undefined)
     return writing
   }
   const note = (e: CapturedEvent): void => {

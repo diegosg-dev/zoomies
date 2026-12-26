@@ -59,6 +59,7 @@ export class SceneKit {
   private keep = 1
   private scratch = new Map<string, Layer>()
   private kept = new Map<string, Layer>()
+  captionCache = new Map<string, { w: number; h: number; bw: number; bh: number }>()
 
   /** `optics`: enlarging and motion blur on the graphics card, where there is one */
   constructor(
@@ -74,6 +75,7 @@ export class SceneKit {
     this.back.clear()
     this.kept.clear()
     this.scratch.clear()
+    this.captionCache.clear()
     this.optics?.dispose()
   }
 
@@ -99,6 +101,15 @@ export class SceneKit {
     return layer
   }
 
+  /** Return a cached kept layer and mark it recently used, without invoking paint. */
+  getKept(key: string): Layer | undefined {
+    const layer = this.kept.get(key)
+    if (!layer) return undefined
+    this.kept.delete(key)
+    this.kept.set(key, layer)
+    return layer
+  }
+
   /** a small picture that is painted once; only the latest few are kept */
   keptLayer(key: string, w: number, h: number, paint: (ctx: Ctx2D) => void): Layer {
     let layer = this.kept.get(key)
@@ -113,6 +124,7 @@ export class SceneKit {
       const oldest = this.kept.keys().next().value!
       releaseLayer(this.kept.get(oldest))
       this.kept.delete(oldest)
+      this.captionCache.delete(oldest)
     }
     return layer
   }
@@ -318,7 +330,7 @@ function fillBackground(ctx: Ctx2D, W: number, H: number, f: SceneFrame): void {
 /** The background alone, for while something moves over it. */
 function bareBackground(kit: SceneKit, f: SceneFrame): Layer {
   const { style, out } = f
-  const key = ['bare', out.width, out.height, style.backdrop, style.wallpaper, f.backdropImage?.key, css(style.background)].join()
+  const key = `bare,${out.width},${out.height},${style.backdrop},${style.wallpaper},${f.backdropImage?.key ?? ''},${style.background.r},${style.background.g},${style.background.b}`
   return kit.backLayer(key, out.width, out.height, true, (s) => fillBackground(s, out.width, out.height, f))
 }
 
@@ -333,7 +345,7 @@ function movingShadowOf(kit: SceneKit, f: SceneFrame, r: Rect, radius: number, s
   const blur = style.shadowBlurPx * k * small
   const room = Math.ceil(blur * 3)
   const round = Math.round(radius * small)
-  const key = ['shadow', w, h, round, blur, css(style.shadowColor)].join()
+  const key = `shadow,${w},${h},${round},${blur},${style.shadowColor.r},${style.shadowColor.g},${style.shadowColor.b}`
   const layer = kit.keptLayer(key, w + 2 * room, h + 2 * room, (s) => {
     if (blur > 0) s.filter = `blur(${blur}px)`
     s.fillStyle = css(style.shadowColor)
@@ -373,7 +385,9 @@ function surroundingsKey(f: SceneFrame, c: Rect, radius: number): string {
   const blur = style.shadowBlurPx * k
   const offY = style.shadowOffsetYPx * k
   const moving = style.backdrop === 'blur'
-  return [moving, W, H, c.x, c.y, c.w, c.h, radius, blur, offY, style.shadowAlpha, css(style.shadowColor), style.backdrop, style.wallpaper, f.backdropImage?.key, css(style.background)].join()
+  const sc = style.shadowColor
+  const bc = style.background
+  return `${moving ? 1 : 0},${W},${H},${c.x},${c.y},${c.w},${c.h},${radius},${blur},${offY},${style.shadowAlpha},${sc.r},${sc.g},${sc.b},${style.backdrop},${style.wallpaper},${f.backdropImage?.key ?? ''},${bc.r},${bc.g},${bc.b}`
 }
 
 function surroundingsOf(kit: SceneKit, f: SceneFrame, c: Rect, radius: number): { key: string; layer: Layer } {
@@ -535,7 +549,7 @@ function shadowOf(kit: SceneKit, f: SceneFrame, x: number, y: number, w: number,
   const sh = Math.max(SHADOW_STEP, Math.round((sw * h) / w))
   const room = Math.ceil(36 * k)
   const round = circle ? Math.min(sw, sh) / 2 : radius
-  const key = ['webcam shadow', sw, sh, round, k, alpha].join()
+  const key = `webcam shadow,${sw},${sh},${round},${k},${alpha}`
   const layer = kit.keptLayer(key, sw + 2 * room, sh + 2 * room, (s) => {
     s.filter = `blur(${9 * k}px)`
     s.fillStyle = `rgba(0, 0, 0, ${alpha})`
@@ -679,22 +693,27 @@ function drawGlass(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
 
 /** Cached tight-box rendering of the current caption pill (only redrawn when text or active word changes). */
 function captionOf(kit: SceneKit, f: SceneFrame, c: Rect): { key: string; layer: Layer; rect: Rect } | null {
-  const lines = (f.caption?.lines ?? []).filter((l) => l.text.length > 0)
-  if (!f.caption || lines.length === 0) return null
+  const allLines = f.caption?.lines
+  if (!f.caption || !allLines || allLines.length === 0) return null
+  const lines = allLines.every((l) => l.text.length > 0) ? allLines : allLines.filter((l) => l.text.length > 0)
+  if (lines.length === 0) return null
   const { style, uiScale: k } = f
   const baseSize = style.captionFontPx * k
   const activeWord = f.caption.activeWord
-  const key = [
-    'cap',
-    Math.round(c.w),
-    baseSize.toFixed(2),
-    style.captionBgAlpha,
-    css(style.captionBgColor),
-    css(style.captionColor),
-    css(style.captionHighlightColor),
-    activeWord ? `${activeWord.line}:${activeWord.word}` : '',
-    ...lines.map((l) => l.text)
-  ].join('\n')
+  const bgc = style.captionBgColor
+  const fg = style.captionColor
+  const hi = style.captionHighlightColor
+  let key = `cap\n${Math.round(c.w)}\n${baseSize.toFixed(2)}\n${style.captionBgAlpha}\n${bgc.r},${bgc.g},${bgc.b}\n${fg.r},${fg.g},${fg.b}\n${hi.r},${hi.g},${hi.b}\n${activeWord ? `${activeWord.line}:${activeWord.word}` : ''}`
+  for (let i = 0; i < lines.length; i++) key += `\n${lines[i]!.text}`
+
+  // Fast path: skip font setup and measureText completely when this exact caption pill is already cached
+  const cachedLayer = kit.getKept(key)
+  const cachedSize = cachedLayer ? kit.captionCache.get(key) : undefined
+  if (cachedLayer && cachedSize) {
+    const x = Math.round(c.x + (c.w - cachedSize.w) / 2) - 1
+    const y = Math.round(c.y + c.h - style.captionBottomMarginPx * k - cachedSize.h) - 1
+    return { key, layer: cachedLayer, rect: { x, y, w: cachedSize.bw, h: cachedSize.bh } }
+  }
 
   const measureCtx = kit.scratchLayer(16, 16).ctx
   let size = baseSize
@@ -745,6 +764,7 @@ function captionOf(kit: SceneKit, f: SceneFrame, c: Rect): { key: string; layer:
       ctx.fillText(word, wx, ly)
     })
   })
+  kit.captionCache.set(key, { w, h, bw, bh })
   return { key, layer, rect: { x, y, w: bw, h: bh } }
 }
 

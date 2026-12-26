@@ -120,6 +120,8 @@ const DEFAULT_CURSOR_OPTS = defaultCursorOptions()
 
 interface PlanMemo {
   camKey: string
+  zoomsRef: unknown
+  zoomsStr: string
   zooms: ReturnType<typeof finishedZooms>
   pointer: RecordingMeta['events']['events']
   base: CameraPath
@@ -128,17 +130,33 @@ interface PlanMemo {
   glassKey: string
   glasses: GlassPath[]
   viewsKey: string
+  viewsRef: unknown
+  viewsStr: string
+  busyRef: unknown
+  busyStr: string
   stretches: ViewStretch[]
   bubbleKey: string
+  movesRef: unknown
+  movesStr: string
+  movesTlKey: string
+  moves: CameraMove[]
   bubble: BubblePath | null
 }
 
 // Memoized per recording's immutable events array: dragging padding/color/volume/cursor/caption
 // sliders no longer recomputes 60 Hz camera, vertical, glass, view and webcam-bubble paths.
 const planMemos = new WeakMap<RecordingMeta['events']['events'], PlanMemo>()
+const timelineKeys = new WeakMap<TimelineMap, string>()
 
-const timelineKeyOf = (timeline: TimelineMap | null): string =>
-  timeline ? timeline.cuts.map((c) => `${c.start}:${c.end}`).join('|') : ''
+const timelineKeyOf = (timeline: TimelineMap | null): string => {
+  if (!timeline) return ''
+  let key = timelineKeys.get(timeline)
+  if (key === undefined) {
+    key = timeline.cuts.map((c) => `${c.start}:${c.end}`).join('|')
+    timelineKeys.set(timeline, key)
+  }
+  return key
+}
 
 /** Everything about the finished video that does not change from frame to frame. */
 export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePlan {
@@ -153,17 +171,22 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
   let memo = planMemos.get(meta.events.events)
   if (!memo) {
     memo = {
-      camKey: '', zooms: [], pointer: meta.events.events, base: { version: 1, screen, durationSec: duration, keyframes: [] },
+      camKey: '', zoomsRef: null, zoomsStr: '[]', zooms: [], pointer: meta.events.events, base: { version: 1, screen, durationSec: duration, keyframes: [] },
       vertKey: '', path: { version: 1, screen, durationSec: duration, keyframes: [] },
       glassKey: '', glasses: [],
-      viewsKey: '', stretches: [],
-      bubbleKey: '', bubble: null
+      viewsKey: '', viewsRef: null, viewsStr: '[]', busyRef: null, busyStr: '[]', stretches: [],
+      bubbleKey: '', movesRef: null, movesStr: '[]', movesTlKey: '', moves: [], bubble: null
     }
     planMemos.set(meta.events.events, memo)
   }
 
   const motionKey = project.motion ? `${project.motion.speed ?? ''}:${project.motion.leadSec ?? ''}:${project.motion.staySec ?? ''}` : ''
-  const zoomsKey = JSON.stringify(project.zooms ?? [])
+  const rawZooms = project.zooms
+  if (rawZooms !== memo.zoomsRef) {
+    memo.zoomsRef = rawZooms
+    memo.zoomsStr = rawZooms && rawZooms.length > 0 ? JSON.stringify(rawZooms) : '[]'
+  }
+  const zoomsKey = memo.zoomsStr
   const camKey = `${screen.width}x${screen.height}|${meta.manifest.durationSec}|${tlKey}|${project.autoZoom !== false}|${project.zoomStrength ?? 1}|${motionKey}|${zoomsKey}`
   if (memo.camKey !== camKey) {
     memo.zooms = finishedZooms(meta, timeline)
@@ -197,17 +220,28 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
 
   let bubble: BubblePath | null = null
   let views: ScenePlan['views'] = null
-  const moves = finished(project.cameraMoves ?? [], timeline)
+  const rawMoves = project.cameraMoves
+  if (rawMoves !== memo.movesRef || tlKey !== memo.movesTlKey) {
+    if (rawMoves !== memo.movesRef) {
+      memo.movesRef = rawMoves
+      memo.movesStr = rawMoves && rawMoves.length > 0 ? JSON.stringify(rawMoves) : '[]'
+    }
+    memo.movesTlKey = tlKey
+    memo.moves = finished(rawMoves ?? [], timeline)
+  }
+  const moves = memo.moves
   const moveSec = VIEW_MOVE_SEC[project.motion?.speed ?? 'normal']
   const camera: ScenePlan['camera'] = { moves, cuts: moves.some((m) => m.closer) ? (timeline?.cuts.map((x) => timeline.toNew(x.end)) ?? []) : [], moveSec }
   if (opts.webcam && opts.webcam.width > 0 && opts.webcam.height > 0) {
-    const c = contentRect(out, viewAspect ?? screen.width / screen.height, style.paddingPx * uiScale)
+    const nominalAspect = viewAspect ?? screen.width / screen.height
+    const c = contentRect(out, nominalAspect, style.paddingPx * uiScale)
     const shape = style.webcamCircle ? 1 : opts.webcam.width / opts.webcam.height
-    const normal = defaultWebcamBubbleOptions(screen, duration, c.w / c.h, shape)
+    const normal = defaultWebcamBubbleOptions(screen, duration, nominalAspect, shape)
     const width = viewAspect ? (viewAspect < 0.7 ? 0.36 : 0.3) : normal.widthFrac
     const widthFrac = width * (style.webcamCircle ? 0.72 : 1) * (project.webcamBubble?.size ?? 1)
     const homeCorner = project.webcamBubble?.corner ?? 'br'
-    const bubbleKey = `${vertKey}|${(c.w / c.h).toFixed(5)}|${shape.toFixed(5)}|${widthFrac.toFixed(5)}|${homeCorner}|${JSON.stringify(moves)}`
+    // Use nominalAspect rather than rounded c.w/c.h so dragging paddingPx does not bust the 60 Hz bubble path cache
+    const bubbleKey = `${vertKey}|${nominalAspect.toFixed(5)}|${shape.toFixed(5)}|${widthFrac.toFixed(5)}|${homeCorner}|${memo.movesStr}`
     if (memo.bubbleKey !== bubbleKey) {
       memo.bubble = planWebcamBubble(path, zooms, {
         ...normal,
@@ -222,7 +256,17 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
     }
     bubble = memo.bubble
 
-    const viewsKey = `${tlKey}|${meta.manifest.durationSec}|${meta.manifest.webcamEndSec ?? ''}|${project.autoViews === true}|${JSON.stringify(project.views ?? [])}|${zoomsKey}|${JSON.stringify(meta.manifest.busy ?? [])}`
+    const rawViews = project.views
+    if (rawViews !== memo.viewsRef) {
+      memo.viewsRef = rawViews
+      memo.viewsStr = rawViews && rawViews.length > 0 ? JSON.stringify(rawViews) : '[]'
+    }
+    const rawBusy = meta.manifest.busy
+    if (rawBusy !== memo.busyRef) {
+      memo.busyRef = rawBusy
+      memo.busyStr = rawBusy && rawBusy.length > 0 ? JSON.stringify(rawBusy) : '[]'
+    }
+    const viewsKey = `${tlKey}|${meta.manifest.durationSec}|${meta.manifest.webcamEndSec ?? ''}|${project.autoViews === true}|${memo.viewsStr}|${zoomsKey}|${memo.busyStr}`
     if (memo.viewsKey !== viewsKey) {
       memo.stretches = plannedViews(meta, timeline)
       memo.viewsKey = viewsKey
@@ -325,11 +369,13 @@ export function sceneAt(
   const bubble = plan.bubble ? bubbleAt(plan.bubble, finT) : null
   // next to the camera, a reshaped video shows a part of the screen that has the shape of its place there
   const aspect = plan.viewAspect && layout ? layout.screen.w / layout.screen.h : plan.viewAspect
-  const overlays = shownOverlays(plan, t).flatMap((shown) => {
-    const { overlay, alpha } = shown
-    const own = onTop(shown)
-    return own ? [{ id: overlay.id, picture: own, rect: overlayRect(overlay, plan.out), alpha, transparent: overlay.transparent === true, underCamera: overlay.camera === true }] : []
-  })
+  const overlays = plan.overlays.length > 0
+    ? shownOverlays(plan, t).flatMap((shown) => {
+        const { overlay, alpha } = shown
+        const own = onTop(shown)
+        return own ? [{ id: overlay.id, picture: own, rect: overlayRect(overlay, plan.out), alpha, transparent: overlay.transparent === true, underCamera: overlay.camera === true }] : []
+      })
+    : null
   return {
     out: plan.out,
     screen: plan.screen,
@@ -342,9 +388,9 @@ export function sceneAt(
     t,
     picture,
     cursor,
-    caption: plan.captions && captions ? captionStateAt({ ...captions, enabled: true }, t) : null,
+    caption: plan.captions && captions ? captionStateAt(captions, t, true) : null,
     webcam: webcam && bubble && (layout || bubble.w > GONE_WIDTH) ? { picture: webcam, rect: bubble, ...(near && near.closer > 1 ? { near } : {}) } : null,
     backdropImage,
-    ...(overlays.length > 0 ? { overlays } : {})
+    ...(overlays && overlays.length > 0 ? { overlays } : {})
   }
 }

@@ -74,7 +74,7 @@ function Waveform({ session, scale, scrollLeft, width }: { session: EditorSessio
           if (v > top) top = v
         }
         const bar = Math.max(2, top * maxH * size)
-        ctx.roundRect(x, (h - bar) / 2, 2, bar, 1)
+        ctx.rect(x, (h - bar) / 2, 2, bar)
       }
       ctx.fill()
     }

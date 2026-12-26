@@ -1,5 +1,5 @@
 import type { StreamMessage, StreamWindowApi } from '../shared/ipc'
-import { defaultProjectFile, type Rect, type SceneView, type ScreenSize, type ZoomSpeed } from '../shared/recording/types'
+import { defaultProjectFile, type SceneView, type ScreenSize, type ZoomSpeed } from '../shared/recording/types'
 import { browserKit } from '../shared/render/browserKit'
 import { composeScene, drawScene, type Picture, type SceneFrame } from '../shared/render/scene'
 import { uiScaleFor } from '../shared/render/scenePlan'
@@ -41,7 +41,19 @@ let clockOffset = -Infinity
 let ticks = 0
 let before: StreamPicture | null = null
 /** what the window shows now; drawing it again would only cost power */
-let shown = ''
+interface DrawnKey {
+  vCount: number
+  lx: number; ly: number; lw: number; lcx: number; lcy: number; lvis: boolean
+  nx: number; ny: number; nw: number; ncx: number; ncy: number; nvis: boolean
+  hasCam: boolean
+  camCount: number
+  rx: number; ry: number; rw: number; rh: number
+  hasLayout: boolean
+  lwx: number; lwy: number; lww: number; lwh: number
+}
+let shown: DrawnKey | null = null
+const near1 = (a: number, b: number): boolean => Math.abs(a - b) < 0.05
+const near4 = (a: number, b: number): boolean => Math.abs(a - b) < 0.00005
 let stopped = false
 let raf = 0
 
@@ -164,12 +176,35 @@ const tick = (): void => {
   const place = face?.step(t, now.view, screen.width / now.view.w, now.cursor) ?? null
   if (!frame) return
   const glowing = now.cursor.clicks.some((c) => t - c.t < style.clickEffectSec)
-  const round = (p: StreamPicture): string => [p.view.x, p.view.y, p.view.w, p.cursor.x, p.cursor.y].map((n) => n.toFixed(1)).join() + p.cursor.visible
-  const at = (r: Rect): string => [r.x, r.y, r.w, r.h].map((n) => n.toFixed(4)).join()
-  const beside = taken && place ? `${camera!.video.count} ${at(place.rect)} ${place.layout ? at(place.layout.webcam) : ''}` : ''
-  const look = `${video.count} ${round(last)} ${round(now)} ${beside}`
-  if (!glowing && look === shown) return
-  shown = look
+  const hasCam = taken !== null && place !== null
+  const camCount = hasCam ? camera!.video.count : 0
+  const pr = hasCam ? place.rect : null
+  const lw = hasCam && place.layout ? place.layout.webcam : null
+  if (
+    !glowing && shown !== null &&
+    shown.vCount === video.count &&
+    shown.lvis === last.cursor.visible && shown.nvis === now.cursor.visible &&
+    near1(shown.lx, last.view.x) && near1(shown.ly, last.view.y) && near1(shown.lw, last.view.w) &&
+    near1(shown.lcx, last.cursor.x) && near1(shown.lcy, last.cursor.y) &&
+    near1(shown.nx, now.view.x) && near1(shown.ny, now.view.y) && near1(shown.nw, now.view.w) &&
+    near1(shown.ncx, now.cursor.x) && near1(shown.ncy, now.cursor.y) &&
+    shown.hasCam === hasCam &&
+    (!hasCam || (
+      shown.camCount === camCount &&
+      near4(shown.rx, pr!.x) && near4(shown.ry, pr!.y) && near4(shown.rw, pr!.w) && near4(shown.rh, pr!.h) &&
+      shown.hasLayout === (lw !== null) &&
+      (!lw || (near4(shown.lwx, lw.x) && near4(shown.lwy, lw.y) && near4(shown.lww, lw.w) && near4(shown.lwh, lw.h)))
+    ))
+  ) return
+  shown = {
+    vCount: video.count,
+    lx: last.view.x, ly: last.view.y, lw: last.view.w, lcx: last.cursor.x, lcy: last.cursor.y, lvis: last.cursor.visible,
+    nx: now.view.x, ny: now.view.y, nw: now.view.w, ncx: now.cursor.x, ncy: now.cursor.y, nvis: now.cursor.visible,
+    hasCam, camCount,
+    rx: pr?.x ?? 0, ry: pr?.y ?? 0, rw: pr?.w ?? 0, rh: pr?.h ?? 0,
+    hasLayout: lw !== null,
+    lwx: lw?.x ?? 0, lwy: lw?.y ?? 0, lww: lw?.w ?? 0, lwh: lw?.h ?? 0
+  }
   drawFrame({
     out: out(),
     screen,

@@ -1,6 +1,6 @@
 import {
-  ALL_FORMATS, EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, Mp4OutputFormat, Output, StreamTarget, UrlSource,
-  VideoSampleSink, type InputVideoTrack, type StreamTargetChunk, type VideoSample
+  EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, MP4, Mp4OutputFormat, Output, StreamTarget, UrlSource,
+  VideoSampleSink, WEBM, type InputVideoTrack, type StreamTargetChunk, type VideoSample
 } from 'mediabunny'
 import { makeTimelineMap } from '../shared/audio/silence'
 import type { EngineBridge, RenderRequest } from '../shared/engineApi'
@@ -39,8 +39,10 @@ export interface Source {
   dispose(): void
 }
 
+const INPUT_FORMATS = [MP4, WEBM]
+
 export async function openSource(url: string, software: boolean): Promise<Source> {
-  const input = new Input({ formats: ALL_FORMATS, source: new UrlSource(url) })
+  const input = new Input({ formats: INPUT_FORMATS, source: new UrlSource(url) })
   const track = await input.getPrimaryVideoTrack()
   if (!track) {
     input.dispose()
@@ -72,6 +74,7 @@ export function follow(source: Source, times: Iterable<number>, keepAll = false,
   let still: { canvas: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D; of: number | null } | null = null
   /** moment of the picture that was drawn last */
   let drawn: number | null = null
+  let lastTex: { sample: VideoSample; tex: NonNullable<ReturnType<NonNullable<Picture['texture']>>> } | null = null
   const kept = (): OffscreenCanvas | null => {
     if (!shown) return null
     if (!still) {
@@ -92,15 +95,18 @@ export function follow(source: Source, times: Iterable<number>, keepAll = false,
     ...(keepAll ? { image: kept } : {}),
     texture: () => {
       if (!shown) return null
+      if (lastTex && lastTex.sample === shown) return lastTex.tex
       const sample = shown
-      return {
+      const tex = {
         width: source.width, height: source.height, key: `${keyPrefix}:${sample.timestamp}`,
-        send: (take) => {
+        send: (take: (image: TexImageSource) => void) => {
           const frame = sample.toVideoFrame()
           take(frame)
           frame.close()
         }
       }
+      lastTex = { sample, tex }
+      return tex
     },
     draw: (c, ...rect) => {
       if (!shown) return
@@ -204,26 +210,51 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     // ---------- finished parts, written in order ----------
     interface Part {
       packets: EncodedPacket[]
+      cursor: number
       written: number
       /** how many pictures the part has, once that is known */
       size: number | null
     }
-    const parts = segments.map((): Part => ({ packets: [], written: 0, size: null }))
+    const parts = segments.map((): Part => ({ packets: [], cursor: 0, written: 0, size: null }))
     let writing = 0
     let wake: Array<() => void> = []
     const header: EncodedVideoChunkMetadata = { decoderConfig: encoders[0]!.header! }
-    let queue = Promise.resolve()
-    const flushParts = async (): Promise<void> => {
-      while (writing < segments.length) {
-        const part = parts[writing]!
-        for (let p = part.packets.shift(); p; p = part.packets.shift()) {
-          await video.add(p, header)
-          part.written++
+    let flushing = false
+    let flushAgain = false
+    let flushDone: Promise<void> = Promise.resolve()
+    const runFlush = async (): Promise<void> => {
+      try {
+        while (flushAgain) {
+          flushAgain = false
+          while (writing < segments.length) {
+            const part = parts[writing]!
+            while (part.cursor < part.packets.length) {
+              const p = part.packets[part.cursor++]!
+              await video.add(p, header)
+              part.written++
+            }
+            if (part.cursor > 0 && part.cursor === part.packets.length) {
+              part.packets.length = 0
+              part.cursor = 0
+            }
+            if (part.written !== part.size) break
+            writing++
+            const waiters = wake
+            wake = []
+            for (const w of waiters) w()
+          }
         }
-        if (part.written !== part.size) return
-        writing++
-        wake.forEach((w) => w())
-        wake = []
+      } catch (e) {
+        fail(e)
+      } finally {
+        flushing = false
+      }
+    }
+    const scheduleFlush = (): void => {
+      flushAgain = true
+      if (!flushing) {
+        flushing = true
+        flushDone = runFlush()
       }
     }
     let stop!: (e: Error) => void
@@ -295,12 +326,24 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
         }
         return { canvas: fallback.canvas, ctx: fallback.ctx }
       }
-      const partOf = (j: number): number => mine.find((s) => j < s.end)!.i
+      let lastPartIdx = 0
+      const partOf = (j: number): number => {
+        if (lastPartIdx < mine.length && j >= mine[lastPartIdx]!.start && j < mine[lastPartIdx]!.end) return mine[lastPartIdx]!.i
+        let lo = 0
+        let hi = mine.length - 1
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1
+          if (j < mine[mid]!.end) hi = mid
+          else lo = mid + 1
+        }
+        lastPartIdx = lo
+        return mine[lo]!.i
+      }
       const { encoder } = encoders[first]!
       encoders[first]!.onError = fail
       encoders[first]!.onOutput = (chunk) => {
         parts[partOf(Math.round((chunk.timestamp * fps) / 1e6))]!.packets.push(EncodedPacket.fromEncodedChunk(chunk))
-        queue = queue.then(flushParts).catch(fail)
+        scheduleFlush()
       }
       const useGpuCompose = !req.software && kit!.optics !== null
       const screenFrames = follow(screen, times(0), false, 's')
@@ -355,7 +398,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
             }
           }
           parts[s.i]!.size = size
-          queue = queue.then(flushParts).catch(fail)
+          scheduleFlush()
         }
         await encoder.flush()
       } finally {
@@ -368,7 +411,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
     }
     // an encoder that breaks down stops answering, so its lane would wait forever
     await Promise.race([Promise.all(Array.from({ length: lanes }, (_, i) => lane(i).catch(fail))), broken])
-    await queue
+    while (flushing) await flushDone
     check()
     if (writing !== segments.length) throw new Error('the encoder did not return every picture')
     await output.finalize()

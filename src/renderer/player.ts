@@ -110,6 +110,15 @@ const pictureOf = (video: CutVideo<HTMLVideoElement>, prefix: string, tracker: F
   }
 }
 
+function sameCuts(a: TimelineMap['cuts'] | undefined, b: TimelineMap['cuts'] | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]!.start !== b[i]!.start || a[i]!.end !== b[i]!.end) return false
+  }
+  return true
+}
+
 const letGo = (v: HTMLVideoElement): void => {
   v.pause()
   v.removeAttribute('src')
@@ -227,7 +236,8 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   }
   const openOverlays = (): void => {
     const all = project.overlays ?? []
-    const wanted = [...new Set(all.filter((o) => o.kind === 'image').map((o) => o.file))].sort().join()
+    if (all.length === 0 && imageFiles === '' && clips.size === 0) return
+    const wanted = all.length === 0 ? '' : [...new Set(all.filter((o) => o.kind === 'image').map((o) => o.file))].sort().join()
     if (wanted !== imageFiles) {
       imageFiles = wanted
       void loadOverlayImages(media.folder, all).then((loaded) => {
@@ -257,7 +267,21 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   /** Every video on top is where it should be; the others stand still. */
   const steerClips = (run: boolean): void => {
     if (clips.size === 0) return
-    const shown = new Map(shownOverlays(plan, toOld(now())).map((s) => [s.overlay.id, s.sec]))
+    const active = shownOverlays(plan, toOld(now()))
+    if (active.length === 0) {
+      for (const { video } of clips.values()) video?.pause()
+      return
+    }
+    if (active.length === 1) {
+      const only = active[0]!
+      for (const [id, { video }] of clips) {
+        if (id !== only.overlay.id) video?.pause()
+        else if (run) video?.steer(only.sec)
+        else video?.place(only.sec)
+      }
+      return
+    }
+    const shown = new Map(active.map((s) => [s.overlay.id, s.sec]))
     for (const [id, { video }] of clips) {
       const sec = shown.get(id)
       if (sec === undefined) video?.pause()
@@ -288,7 +312,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   const bringVoice = (): void => {
     const mic = tracks.find((t) => t.name === 'mic')
     const wish = voiceWish(project.audio)
-    const key = JSON.stringify(wish)
+    const key = `${wish.clean ? 1 : 0}${wish.even ? 1 : 0}`
     if (!mic || !recordedMic || key === voiceKey) return
     voiceKey = key
     const use = (file: SoundFile, state: VoiceState): void => {
@@ -504,10 +528,10 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     setProject(next) {
       // stay at the same moment of the recording when cuts change
       const moment = toOld(now())
-      const before = JSON.stringify(timeline?.cuts)
+      const prevCuts = timeline?.cuts
       project = next
       applyProject()
-      if (before !== JSON.stringify(timeline?.cuts)) player.seekMoment(moment)
+      if (!sameCuts(prevCuts, timeline?.cuts)) player.seekMoment(moment)
       else {
         if (!playing) steerClips(false)
         draw()

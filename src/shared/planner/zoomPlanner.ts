@@ -446,8 +446,14 @@ function holdOf(seg: ZoomSegment, cursor: PositionedEvent[], around: Surrounding
   let setOff = seg.loose === true ? -Infinity : Infinity
   if (!seg.loose) {
     const since = seg.clicks > 0 ? seg.actionT0 : seg.start
-    let from = cursor.findIndex((p) => p.t > since)
-    if (from > 0) from--
+    let fLo = 0
+    let fHi = cursor.length
+    while (fLo < fHi) {
+      const mid = (fLo + fHi) >> 1
+      if (cursor[mid]!.t <= since) fLo = mid + 1
+      else fHi = mid
+    }
+    const from = fLo < cursor.length ? (fLo > 0 ? fLo - 1 : 0) : -1
     for (let j = from; j >= 0 && j < cursor.length && cursor[j]!.t <= seg.end; j++) {
       if (Math.hypot(cursor[j]!.x - cursor[from]!.x, cursor[j]!.y - cursor[from]!.y) < w * SET_OFF) continue
       setOff = cursor[j]!.t
@@ -619,41 +625,75 @@ export function buildPathFromSegments(
   const ys = new Float64Array(n)
   const ws = new Float64Array(n)
   let m = 0
+  const halfWHome = W / 2
+  const halfHHome = H / 2
   for (let k = 0; k < n; k++) {
-    const t = Math.min(durationSec, k / sampleHz)
+    const t = k / sampleHz < durationSec ? k / sampleHz : durationSec
     while (m < moves.length && moves[m]!.to <= t) m++
     const move = moves[m]
     let p: Pose
     if (move && t > move.from) p = between(move.a(k), move.b(k), glide((t - move.from) / (move.to - move.from)))
     else p = move ? move.a(k) : home
-    const c = clampCenter(p.x, p.y, W / p.w, screen)
-    xs[k] = c.cx
-    ys[k] = c.cy
-    ws[k] = W / c.zoom
+    const z = W / p.w > 1 ? W / p.w : 1
+    const hw = halfWHome / z
+    const hh = halfHHome / z
+    xs[k] = p.x < hw ? hw : p.x > W - hw ? W - hw : p.x
+    ys[k] = p.y < hh ? hh : p.y > H - hh ? H - hh : p.y
+    ws[k] = W / z
   }
   // averages of positions that lie on the screen lie on it as well
   const round = (v: number): number => Math.round(v * 1e6) / 1e6
   const keyframes: CameraKeyframe[] = []
+  const pushSample = (t: number, cx: number, cy: number, zoom: number): void => {
+    const len = keyframes.length
+    if (len >= 2) {
+      const a = keyframes[len - 2]!
+      const b = keyframes[len - 1]!
+      if (a.cx === b.cx && b.cx === cx && a.cy === b.cy && b.cy === cy && a.zoom === b.zoom && b.zoom === zoom) {
+        b.t = t
+        return
+      }
+    }
+    keyframes.push({ t, cx, cy, zoom })
+  }
   // nothing is averaged across a cut, or it would become a very fast movement
   const inside = [...new Set(cuts)].filter((t) => t < durationSec).sort((a, b) => a - b)
   const bounds = [0, ...inside.map((t) => Math.round(t * sampleHz)), n]
+  const finishSigma = FINISH_SEC * sampleHz
+  const pushClamped = (t: number, rx: number, ry: number, rw: number): void => {
+    const zRaw = W / round(rw)
+    const z = zRaw > 1 ? zRaw : 1
+    const hw = halfWHome / z
+    const hh = halfHHome / z
+    const cx0 = round(rx)
+    const cy0 = round(ry)
+    pushSample(
+      t,
+      cx0 < hw ? hw : cx0 > W - hw ? W - hw : cx0,
+      cy0 < hh ? hh : cy0 > H - hh ? H - hh : cy0,
+      z
+    )
+  }
   for (let s = 0; s + 1 < bounds.length; s++) {
     const first = bounds[s]!
     const end = bounds[s + 1]!
-    const soft = [xs, ys, ws].map((v) => smooth(v.subarray(first, end), FINISH_SEC * sampleHz))
-    const at = (k: number): CameraState => clampCenter(round(soft[0]![k]!), round(soft[1]![k]!), W / round(soft[2]![k]!), screen)
-    for (let k = first; k < end; k++) keyframes.push({ t: Math.min(durationSec, k / sampleHz), ...at(k - first) })
-    if (end < n) keyframes.push({ t: end / sampleHz, ...at(end - first - 1) }) // still there until the cut
+    const sx = smooth(xs.subarray(first, end), finishSigma)
+    const sy = smooth(ys.subarray(first, end), finishSigma)
+    const sw = smooth(ws.subarray(first, end), finishSigma)
+    const count = end - first
+    for (let k = 0; k < count; k++) {
+      const tk = (first + k) / sampleHz
+      pushClamped(tk < durationSec ? tk : durationSec, sx[k]!, sy[k]!, sw[k]!)
+    }
+    if (end < n) {
+      pushClamped(end / sampleHz, sx[count - 1]!, sy[count - 1]!, sw[count - 1]!) // still there until the cut
+    }
   }
-  for (const end of [keyframes[0]!, keyframes[keyframes.length - 1]!]) Object.assign(end, { cx: W / 2, cy: H / 2, zoom: 1 })
-  return { version: 1, screen, durationSec, keyframes: dropStillSamples(keyframes), sampled: true, ...(inside.length > 0 ? { cuts: inside } : {}) }
-}
-
-/** Remove samples that repeat both neighbours, so a still camera costs two keyframes. */
-function dropStillSamples(kfs: CameraKeyframe[]): CameraKeyframe[] {
-  const same = (a: CameraKeyframe, b: CameraKeyframe): boolean =>
-    a.cx === b.cx && a.cy === b.cy && a.zoom === b.zoom
-  return kfs.filter((k, i) => i === 0 || i === kfs.length - 1 || !(same(kfs[i - 1]!, k) && same(k, kfs[i + 1]!)))
+  const firstKf = keyframes[0]!
+  const lastKf = keyframes[keyframes.length - 1]!
+  firstKf.cx = W / 2; firstKf.cy = H / 2; firstKf.zoom = 1
+  lastKf.cx = W / 2; lastKf.cy = H / 2; lastKf.zoom = 1
+  return { version: 1, screen, durationSec, keyframes, sampled: true, ...(inside.length > 0 ? { cuts: inside } : {}) }
 }
 
 /**
