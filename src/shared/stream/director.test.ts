@@ -170,3 +170,24 @@ describe('StreamDirector', () => {
     expect(at(f, 3).cursor.visible).toBe(false)
   })
 })
+
+describe('a long stream', () => {
+  it('shows the same after minutes of moving and clicking as if it had just begun', () => {
+    // enough to pass the point where what is over is thrown away, many times
+    const at = (from: number): StreamInput[] => Array.from({ length: 5 * 60 }, (_, i): StreamInput => ({ t: from + i / 60, type: 'move', x: 960 + 300 * Math.sin(i / 20), y: 540 }))
+    const busy = [...Array.from({ length: 12 }, (_, k) => at(k * 5)).flat(), ...Array.from({ length: 200 }, (_, i) => click(i * 0.25 + 0.001, 500, 500, 0.05)).flat()]
+    const long = play([...busy, ...at(80)], 86)
+    const fresh = play(at(80), 86)
+    const [a, b] = [long, fresh].map((f) => f.filter((x) => x.t > 81 && x.t < 84))
+    expect(a!.map((x) => [x.cursor, x.view])).toEqual(b!.map((x) => [x.cursor, x.view]))
+  })
+  it('hands out each click for as long as it can be seen, in order', () => {
+    const frames = play(Array.from({ length: 300 }, (_, i) => click(1 + i * 0.1, 500, 500, 0.05)).flat(), 30)
+    for (const f of frames.filter((x) => x.t > 5)) {
+      const times = f.cursor.clicks.map((c) => c.t)
+      expect(times).toEqual([...times].sort((x, y) => x - y))
+      expect(times.at(-1)).toBeGreaterThan(f.t - 0.12)
+      expect(times.at(-1)).toBeLessThanOrEqual(f.t)
+    }
+  })
+})

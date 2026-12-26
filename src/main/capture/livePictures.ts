@@ -83,16 +83,16 @@ export class LivePictures {
     let log = ''
     proc.stderr.on('data', (d: Buffer) => (log = (log + d.toString()).slice(-1000)))
     proc.stdout.on('data', (d: Buffer) => {
-      const dropping = this.waiting >= MOST_WAITING
       for (let at = 0; at < d.length; ) {
         const n = Math.min(data.length - filled, d.length - at)
-        if (!dropping) d.copy(data, filled, at, at + n)
+        // also while the window is behind: it may have caught up before this picture is complete
+        d.copy(data, filled, at, at + n)
         filled += n
         at += n
         if (filled < data.length) break
         filled = 0
         any = true
-        if (dropping || this.waiting >= MOST_WAITING) continue
+        if (this.waiting >= MOST_WAITING) continue
         this.waiting++
         this.send({ width, height, data })
       }

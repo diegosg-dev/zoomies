@@ -83,6 +83,30 @@ describe('evenGains', () => {
   })
 })
 
+describe('applyGains', () => {
+  it('gives every sample the gain between the middles of its two blocks, whatever the pieces', () => {
+    const gains = Float64Array.from([0.4, 1.7, 0.2, 3, 3, 0.9])
+    const s = Int16Array.from({ length: 6 * BLOCK + 100 }, (_, i) => ((i * 7919) % 60000) - 30000)
+    const wanted = s.map((v, i) => {
+      const at = Math.max(0, Math.min(gains.length - 1, (i + 0.5) / BLOCK - 0.5))
+      const [a, b] = [gains[Math.floor(at)]!, gains[Math.ceil(at)]!]
+      return Math.max(-32768, Math.min(32767, Math.round(v * (a + (b - a) * (at % 1)))))
+    })
+    for (const piece of [1, 77, BLOCK, 1000, s.length]) {
+      const out = s.slice()
+      for (let i = 0; i < out.length; i += piece) applyGains(out.subarray(i, i + piece), i, gains)
+      expect(out.findIndex((v, i) => Math.abs(v - wanted[i]!) > 1), `pieces of ${piece}`).toBe(-1)
+    }
+  })
+  it('does with one block, and with nothing at all', () => {
+    const s = Int16Array.from([100, -100, 30000])
+    applyGains(s, 0, Float64Array.from([2]))
+    expect([...s]).toEqual([200, -200, 32767])
+    applyGains(s, 0, new Float64Array(0))
+    expect([...s]).toEqual([200, -200, 32767])
+  })
+})
+
 describe('isNoisy', () => {
   const voice = (room: number): VoiceLevels => levels(talk(10, () => 0.1, room))
   it('hears a fan between the words, and not a quiet room', () => {

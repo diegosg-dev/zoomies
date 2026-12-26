@@ -44,4 +44,25 @@ describe('planScene', () => {
     expect(b.bubble).toBe(a.bubble)
     expect(b.glasses).toBe(a.glasses)
   })
+
+  it('keeps the paths while the margin is dragged, and they are what a fresh plan has', () => {
+    const out = appOutputSize(screen, '16:9')
+    const zoomed = { ...meta, project: { ...meta.project, zooms: [{ id: 'z', startSec: 2, endSec: 6, center: { x: 1700, y: 900 }, scale: 2, still: true, added: true }] } }
+    const wide = (paddingPx: number): RecordingMeta => ({ ...zoomed, project: { ...zoomed.project, background: { ...zoomed.project.background, paddingPx } } })
+    const first = planScene(wide(0), { out, webcam: picture })
+    for (const px of [1, 37, 120]) {
+      const plan = planScene(wide(px), { out, webcam: picture })
+      expect(plan.bubble).toBe(first.bubble)
+      const fresh = planScene({ ...wide(px), events: { ...meta.events, events: [...meta.events.events] } }, { out, webcam: picture })
+      expect(plan.bubble).toEqual(fresh.bubble)
+      expect(plan.path).toEqual(fresh.path)
+    }
+  })
+
+  it('plans anew when the camera is moved', () => {
+    const out = appOutputSize(screen, '16:9')
+    const a = planScene(meta, { out, webcam: picture })
+    const b = planScene({ ...meta, project: { ...meta.project, cameraMoves: [{ start: 2, end: 8, corner: 'tl' }] } }, { out, webcam: picture })
+    expect(sceneAt(b, 5, picture, picture).webcam!.rect.x).toBeLessThan(sceneAt(a, 5, picture, picture).webcam!.rect.x)
+  })
 })

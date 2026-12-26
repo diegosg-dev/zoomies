@@ -1,8 +1,9 @@
 import {
-  EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, MP4, Mp4OutputFormat, Output, StreamTarget, UrlSource,
-  VideoSampleSink, WEBM, type InputVideoTrack, type StreamTargetChunk, type VideoSample
+  EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, Mp4OutputFormat, Output, StreamTarget, UrlSource,
+  VideoSampleSink, type InputVideoTrack, type StreamTargetChunk, type VideoSample
 } from 'mediabunny'
 import { makeTimelineMap } from '../shared/audio/silence'
+import { INPUT_FORMATS } from './formats'
 import type { EngineBridge, RenderRequest } from '../shared/engineApi'
 import { browserKit } from '../shared/render/browserKit'
 import { loadBackdrop } from '../shared/render/backdropImage'
@@ -38,8 +39,6 @@ export interface Source {
   hardware: boolean
   dispose(): void
 }
-
-const INPUT_FORMATS = [MP4, WEBM]
 
 export async function openSource(url: string, software: boolean): Promise<Source> {
   const input = new Input({ formats: INPUT_FORMATS, source: new UrlSource(url) })

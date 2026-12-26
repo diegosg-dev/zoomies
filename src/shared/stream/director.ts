@@ -30,6 +30,8 @@ interface Spot {
   on: boolean
 }
 
+const EMPTY_CLICKS: CursorState['clicks'] = []
+
 export interface StreamPicture {
   view: Rect
   cursor: CursorState
@@ -40,8 +42,6 @@ export interface StreamPicture {
  * STREAM_DELAY_SEC late. The camera is the one that is used while recording;
  * here it only hears everything a little early. Call `step` with increasing times.
  */
-const EMPTY_CLICKS: CursorState['clicks'] = []
-
 export class StreamDirector {
   private readonly camera = new LiveCamera()
   private ahead: StreamInput[] = []

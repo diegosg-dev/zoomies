@@ -5,6 +5,7 @@ import { sanitizeProject } from '../recording/project'
 import { defaultProjectFile } from '../recording/types'
 import { applyTranscription, captionStateAt } from './captions'
 import { findRepeats } from './repeats'
+import { mulberry32 } from '../generator/prng'
 
 /** 0.3 s for every word and 0.05 s between them; "|" is a pause of 0.6 s */
 const say = (text: string): CaptionWord[] => {
@@ -103,5 +104,32 @@ describe('captions of a recording with repeats', () => {
   })
   it('are found anew when captions are made again', () => {
     expect(applyTranscription(project, say('Just this.'), 12).captions!.repeats).toBeUndefined()
+  })
+})
+
+describe('any mixture of attempts', () => {
+  it('is searched to the end: what is left has no attempt in it any more', () => {
+    const rnd = mulberry32(11)
+    const some = 'now we open the settings and press this button to search inside every folder there'.split(' ')
+    let cut = 0
+    for (let round = 0; round < 200; round++) {
+      const said: CaptionWord[] = []
+      let t = 1
+      const speak = (text: string): void => {
+        said.push({ text, startSec: t, endSec: t + 0.3 })
+        t += 0.35
+      }
+      while (said.length < 80) {
+        if (said.length > 8 && rnd() < 0.3) {
+          const n = 4 + Math.floor(rnd() * 5)
+          for (const w of said.slice(-n)) speak(w.text)
+        } else speak(some[Math.floor(rnd() * some.length)]!)
+      }
+      const cuts = findRepeats(said)
+      cut += cuts.length
+      // times stay, so only what the search itself has overlooked can be found now
+      expect(findRepeats(said.filter((w) => !cuts.some((c) => w.startSec >= c.start && w.startSec < c.end)))).toEqual([])
+    }
+    expect(cut).toBeGreaterThan(200)
   })
 })

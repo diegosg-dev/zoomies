@@ -41,21 +41,20 @@ const EMPTY_I16 = new Int16Array(0)
 const dbOf = (rms: number): number => 20 * Math.log10(rms + 1e-9)
 
 /** Exact k-th smallest element via iterative Hoare quickselect: O(N) vs O(N log N) full sort. */
-function nthSmallest(values: number[], k: number): number {
+export function nthSmallest(values: number[], k: number): number {
   const arr = Float64Array.from(values)
   let lo = 0
   let hi = arr.length - 1
   while (lo < hi) {
     const mid = (lo + hi) >> 1
-    // Median-of-three pivot guards against already-sorted or flat silence runs
-    let a = arr[lo]!
-    let b = arr[mid]!
-    let c = arr[hi]!
-    if (a > b) { const t = a; a = b; b = t; arr[lo] = a; arr[mid] = b }
-    if (b > c) {
-      arr[mid] = c; arr[hi] = b; b = c
-      if (a > b) { arr[lo] = b; arr[mid] = a }
+    // the middle one of three: values that are in order already, or all alike, stay fast
+    const swapIfOver = (p: number, q: number): void => {
+      const [x, y] = [arr[p]!, arr[q]!]
+      if (x > y) { arr[p] = y; arr[q] = x }
     }
+    swapIfOver(lo, mid)
+    swapIfOver(mid, hi)
+    swapIfOver(lo, mid)
     const pivot = arr[mid]!
     let i = lo
     let j = hi

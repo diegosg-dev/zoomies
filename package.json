@@ -23,6 +23,7 @@
     "check:stream": "npm run build && vite-node scripts/check-stream.ts",
     "check:agent": "npm run build && vite-node scripts/check-agent.ts",
     "check:ask": "npm run build && vite-node scripts/check-ask.ts",
+    "check:picture": "vite-node scripts/check-picture.ts",
     "check:speech": "vite-node scripts/check-speech.ts",
     "score:ai": "vite-node scripts/score-ai.ts"
   },

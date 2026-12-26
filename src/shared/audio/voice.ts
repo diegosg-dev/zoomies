@@ -278,8 +278,8 @@ export function applyGains(samples: Int16Array, from: number, gains: Float64Arra
     i++
   }
   // Bulk interior: step block-by-block with precomputed linear slope (zero floor/min/max per sample!)
-  const lastSampleBeforeTail = Math.floor((last + 0.5) * BLOCK - 0.5 - from)
-  const bulkEnd = Math.min(len, Math.max(i, lastSampleBeforeTail))
+  const tail = Math.ceil((last + 0.5) * BLOCK - 0.5 - from)
+  const bulkEnd = Math.min(len, Math.max(i, tail))
   while (i < bulkEnd) {
     const at = (from + i + 0.5) * invBlock - 0.5
     const k = at | 0

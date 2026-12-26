@@ -682,17 +682,17 @@ export function buildPathFromSegments(
     const sw = smooth(ws.subarray(first, end), finishSigma)
     const count = end - first
     for (let k = 0; k < count; k++) {
-      const tk = (first + k) / sampleHz
-      pushClamped(tk < durationSec ? tk : durationSec, sx[k]!, sy[k]!, sw[k]!)
+      const at = first + k
+      const tk = at / sampleHz < durationSec ? at / sampleHz : durationSec
+      // The whole screen at both ends. Set here and not afterwards: still samples are dropped on the way,
+      // and changing one that stands for many turns standing still into a slow zoom out.
+      if (at === 0 || at === n - 1) pushSample(tk, W / 2, H / 2, 1)
+      else pushClamped(tk, sx[k]!, sy[k]!, sw[k]!)
     }
     if (end < n) {
       pushClamped(end / sampleHz, sx[count - 1]!, sy[count - 1]!, sw[count - 1]!) // still there until the cut
     }
   }
-  const firstKf = keyframes[0]!
-  const lastKf = keyframes[keyframes.length - 1]!
-  firstKf.cx = W / 2; firstKf.cy = H / 2; firstKf.zoom = 1
-  lastKf.cx = W / 2; lastKf.cy = H / 2; lastKf.zoom = 1
   return { version: 1, screen, durationSec, keyframes, sampled: true, ...(inside.length > 0 ? { cuts: inside } : {}) }
 }
 

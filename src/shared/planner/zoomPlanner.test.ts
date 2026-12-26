@@ -3,6 +3,7 @@ import type { RecordedEvent, ScreenSize } from '../recording/types'
 import { mulberry32 } from '../generator/prng'
 import {
   buildCameraPath,
+  buildPathFromSegments,
   cameraAt,
   clampCenter,
   collectClickActions,
@@ -236,6 +237,18 @@ describe('clampCenter', () => {
     expect(r.y).toBeGreaterThanOrEqual(0)
     expect(r.x + r.w).toBeLessThanOrEqual(screen.width)
     expect(r.y + r.h).toBeLessThanOrEqual(screen.height)
+  })
+})
+
+describe('a zoom made by hand that touches the end of the video', () => {
+  const zoom = { start: 4, end: 10, x: 400, y: 300, zoom: 2.5, actionT0: 4.1, actionT1: 10, clicks: 0, still: true }
+  it('stays where it is until the end instead of slowly drifting out', () => {
+    const path = buildPathFromSegments([zoom], [], opts(10))
+    for (const t of [5.5, 7, 9, 9.9]) expect(cameraAt(path, t).zoom).toBeCloseTo(2.5, 3)
+    expect(cameraAt(path, 10).zoom).toBe(1)
+  })
+  it('costs only a few keyframes while it stands still', () => {
+    expect(buildPathFromSegments([zoom], [], opts(10)).keyframes.filter((k) => k.t > 5.5 && k.t < 9.9)).toHaveLength(0)
   })
 })
 
