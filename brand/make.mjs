@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Draws everything in brand/out from kit.ts and art.ts: node brand/make.mjs
+// Draws everything in brand/files from kit.ts and art.ts: node brand/make.mjs
 // Needs Edge or Chrome (BROWSER=<path> to choose one). Loads nothing from the internet.
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,7 +11,7 @@ import { promisify } from 'node:util'
 import { C, letteringSvg } from './art.ts'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
-const out = join(here, 'out')
+const out = join(here, 'files')
 mkdirSync(out, { recursive: true })
 
 const browser = [process.env.BROWSER, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p))

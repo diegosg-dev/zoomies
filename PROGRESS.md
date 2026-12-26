@@ -1293,5 +1293,5 @@ The MCP part of `check:agent`, changed for Linux in a temporary copy, with a rea
 
 - 0.20.1 (b1ba451) pushed to `main` on GitHub at Diego's request, after 751/751 tests, typecheck and build in a clean copy. The repository is private.
 - There were three logos: a Z on a gradient (app), a ring with a ball (browser tab), the lettering with the dog (website). Now one proposal: the app's Z with the website's ball
-  as its dot. `BRAND.md` says what Zoomies says and looks like; `node brand/make.mjs` draws 10 pictures and 5 logos into `brand/out`.
+  as its dot. `BRAND.md` says what Zoomies says and looks like; `node brand/make.mjs` draws 10 pictures and 5 logos into `brand/files`.
 - **Checked:** every picture looked at. **Not checked:** the logo in the taskbar. The app and the website are unchanged until Diego says yes.

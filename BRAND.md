@@ -1,6 +1,6 @@
 # The Zoomies brand
 
-One picture of Zoomies for the app, the website and every video. The files are in `brand/out`; `node brand/make.mjs` draws them again
+One picture of Zoomies for the app, the website and every video. The files are in `brand/files`; `node brand/make.mjs` draws them again
 (from `brand/kit.ts` and `brand/art.ts`, which is the website's `site/src/art.ts`).
 
 ## What we say
