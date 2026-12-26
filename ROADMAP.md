@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-25)
 
-Work goes on in **`main`** (0.19.0): Zoomies with the timeline editor, OBS live window,
+Work goes on in **`main`** (0.20.0): Zoomies with the timeline editor, OBS live window,
 face-and-screen views, speed improvements, and AI program tools. All older lines
 (`redesign-0.4`, `zoomies`, `zoomies-agent`, and the pre-redesign `main`) have been retired.
 

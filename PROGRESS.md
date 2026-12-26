@@ -1233,7 +1233,7 @@ A new wish in `score:ai` (18 now), solved by the Claude that wrote it.
 - **Checked:** 607/607 tests, typecheck, build. All six pages in the real app, also at the smallest window size; no errors. 0.15.1 found 0.15.2 by itself and installed it on
   closing, on the second try; the first was the miss above. After the fix the recreated collision installs in 46 s. Not checked: `check:install`, choosing a folder, connecting Claude.
 
-## The speed work checked, and what a round has changed — 2026-12-26 (Diego: "start building it and actually doing what it says") — on 0.19.0, no new version
+## The speed work checked, and what a round has changed — 2026-12-26 (Diego: "start building it and actually doing what it says") — version 0.20.0
 
 Made on the server (Linux, no graphics card, no Windows).
 
@@ -1251,4 +1251,4 @@ Made on the server (Linux, no graphics card, no Windows).
 The MCP part of `check:agent`, changed for Linux in a temporary copy, with a real export by this version and by the one before the speed work.
 **Not checked:** anything on Windows; whether the shaders are *faster* on a real graphics card (`check:speed` there); the summary of a real first cut with dozens of changes.
 `check:load`, `check:speed`, `check:stream`, `check:install` and `check:speech` were not run. No installer was built.
-**Merged afterwards** (Diego said yes): 0.15.1 and 0.15.2 from GitHub. The settings are the new page; the mistake key and what "Edit with AI" needs and sends were carried over into it.
+**Merged afterwards** (Diego said yes): 0.15.1 and 0.15.2 from GitHub. All of it together is 0.20.0; 0.16.0 to 0.19.0 were steps on the server and never had an installer. The settings are the new page; the mistake key and what "Edit with AI" needs and sends were carried over into it.
