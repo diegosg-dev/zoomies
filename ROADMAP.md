@@ -198,7 +198,8 @@ controllable live". So the editor has a place to ask for changes, done by the us
 - [ ] **5.2b Download from the website.** Diego, 2026-12-26: no public repository, this one stays private. So the website serves the installer and
   `latest.yml` itself, from a folder on the server that survives a rebuild (156 MB, never in git).
   **Built on `website-brand`** (2026-12-26): the buttons turn into a download as soon as the installer and `latest.yml` lie in `/data/download`.
-  *Done when* the button on the page downloads an installer that installs. Putting it online: **Diego**.
+  *Done when* the button on the page downloads an installer that installs. The page is online since 2026-12-26,
+  without an installer. Left: the licence (5.7), a lasting `/data` on the server, the installer. Publishing it: **Diego**.
 - [ ] **5.2c Updates by itself**, once 5.2b has a place to look for them. On the computer that builds it this works
   since 0.15.1 (it looks in its own `dist`). For others, set the website's download folder as default (the updater
   already takes a plain https address), before the first outsider installs it: older copies would never find an update. Build with `CI=1` so no local path is inside.

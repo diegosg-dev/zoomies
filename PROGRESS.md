@@ -1305,3 +1305,10 @@ The MCP part of `check:agent`, changed for Linux in a temporary copy, with a rea
 - **Checked:** app 751/751 tests, typecheck, build, the real app opened with a profile of its own. Website 22 + 5 tests, typecheck, build; its own server with and without the real 0.20.1
   installer, at 1440 and 390 px; the 149 MB arrive with the right checksum. **Not checked:** the Docker image, the icon in the taskbar and in a new installer (none was built), a download over the internet.
 - **Not pushed, not deployed.** The live site is unchanged.
+
+## The new website is online — 2026-12-26 (Diego: "Push both branches and put the website online")
+
+- `brand` and `website-brand` pushed. The VPSAgent app `zoomies` (https://zoomies.vps.sgdev.es) now builds from `website-brand` (c33d890) instead of `website`, which is unchanged:
+  setting the branch back and rebuilding brings the old page back.
+- **Checked on the public address:** page, sharing picture, icon, https; `/download/` hands out nothing, the waitlist answers 405.
+- **No download yet:** there is no installer on the server, and no lasting folder for it (`/data`) either. The app has 128 MB of memory and a quarter of a processor; look at that before a download goes public.
