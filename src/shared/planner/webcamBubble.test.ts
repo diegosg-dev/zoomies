@@ -51,6 +51,25 @@ describe('planWebcamBubble', () => {
     }
   })
 
+  it('goes home when the zoom is in the middle, whichever way it is rounded', () => {
+    for (const homeCorner of ['br', 'bl', 'tl', 'tr'] as const) {
+      for (const off of [-3, -0.4, 0, 0.4, 3]) {
+        const actions: BubbleAction[] = [{ start: 2, end: 6, x: 960 + off, y: 540 - off }]
+        const r = bubbleAt(planWebcamBubble(zoomPath(960, 540), actions, opts({ homeCorner })), 4)
+        expect(r.x < 0.5 ? 'l' : 'r').toBe(homeCorner[1])
+        expect(r.y < 0.5 ? 't' : 'b').toBe(homeCorner[0])
+      }
+    }
+  })
+
+  it('covers no text while there is a corner without', () => {
+    const actions: BubbleAction[] = [{ start: 2, end: 6, x: 960, y: 540 }]
+    const covered = (place: { x: number; y: number }): number => (place.x > 0.5 || place.y < 0.5 ? 0.4 : 0)
+    const r = bubbleAt(planWebcamBubble(zoomPath(960, 540), actions, opts({ covered })), 4)
+    expect(r.x).toBeLessThan(0.5)
+    expect(r.y).toBeGreaterThan(0.5)
+  })
+
   it('shrinks and moves to the corner farthest from a top-left action', () => {
     // action at screen (200,150); clamped camera (384,216) -> vis starts at
     // (0,0), so the action appears at fraction (0.26, 0.35): top-left area

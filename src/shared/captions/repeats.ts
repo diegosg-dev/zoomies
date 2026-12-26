@@ -29,6 +29,17 @@ const MOST_ASIDE = 8
 /** at least one of these has to be there, or the words between belong to the sentence */
 const TAKES_BACK = new Set('sorry wait again redo over actually entschuldigung nochmal moment stopp perdón espera'.split(' '))
 
+/** said on its own after a sentence, only these say for certain that it was dropped */
+const SORRY = new Set('sorry entschuldigung verzeihung perdón pardon'.split(' '))
+/** the new sentence has to say the same thing: so many of its first words, in the same order ... */
+const SAME_WORDS = 3
+const FIRST_WORDS = 12
+/** ... and so many of them long enough to mean something */
+const TELLING = 2
+const TELLING_LETTERS = 4
+/** speech recognition may have split the dropped sentence with a full stop */
+const MOST_SENTENCES = 2
+
 interface Spoken {
   /** without case and punctuation */
   key: string
@@ -119,6 +130,34 @@ function asideBefore(w: Spoken[], j: number): number {
   return tookBack ? k : j
 }
 
+/** The words both have, in the same order. */
+function common(a: Spoken[], b: Spoken[]): string[] {
+  let before: string[][] = Array.from({ length: b.length + 1 }, () => [])
+  for (const x of a) {
+    const now: string[][] = [[]]
+    b.forEach((y, j) => {
+      now.push(same(x.key, y.key) ? [...before[j]!, y.key] : before[j + 1]!.length >= now[j]!.length ? before[j + 1]! : now[j]!)
+    })
+    before = now
+  }
+  return before[b.length]!
+}
+
+/** "..., which is the best, um, way. Sorry. And we also ...": where the sentence begins that "sorry" at `k` takes back and `j` says in other words. */
+function takenBack(w: Spoken[], k: number, j: number): number | null {
+  const next = w.slice(j, j + FIRST_WORDS)
+  const end = next.findIndex((x) => x.ends)
+  if (end >= 0) next.length = end + 1
+  let sentences = 0
+  for (let i = k - 1; i >= 0 && k - i <= MOST_WORDS && w[j]!.start - w[i]!.start <= LONGEST_SEC; i--) {
+    if (i > 0 && !w[i - 1]!.ends) continue
+    const both = common(w.slice(i, k), next)
+    if (both.length >= SAME_WORDS && both.filter((x) => x.length >= TELLING_LETTERS).length >= TELLING) return i
+    if (++sentences === MOST_SENTENCES) break
+  }
+  return null
+}
+
 /** The attempts that were dropped, in seconds of the recording. */
 export function findRepeats(words: CaptionWord[]): TimeRange[] {
   const left = words.map(spoken).filter((w) => w.key.length > 0).sort((a, b) => a.start - b.start)
@@ -157,6 +196,18 @@ export function findRepeats(words: CaptionWord[]): TimeRange[] {
       }
     }
     if (!matched) break
+  }
+  for (let j = left.length - 1; j >= 2; j--) {
+    let k = j
+    while (k > 0 && j - k < MOST_ASIDE && ASIDE.has(left[k - 1]!.key)) k--
+    if (k === j || !left.slice(k, j).some((w) => SORRY.has(w.key))) continue
+    const i = takenBack(left, k, j)
+    if (i === null) continue
+    const [first, before] = [left[i]!, left[i - 1]]
+    const room = Math.max(0, Math.min(ROOM_SEC, before ? (first.start - before.end) / 2 : ROOM_SEC, (left[j]!.start - left[j - 1]!.end) / 2))
+    out.push({ start: Math.max(0, first.start - room), end: left[j]!.start - room })
+    left.splice(i, j - i)
+    j = Math.min(i + 1, left.length)
   }
   // attempts within one another, and one right after the other, are a single cut
   const sorted = out.sort((a, b) => a.start - b.start)

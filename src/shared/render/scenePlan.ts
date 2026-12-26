@@ -1,5 +1,5 @@
 import type { TimelineMap } from '../audio/silence'
-import { captionStateAt } from '../captions/captions'
+import { captionsInVideo, captionStateAt } from '../captions/captions'
 import { glassAt, planGlasses, type GlassPath } from '../planner/magnifier'
 import { effectiveCameraPath, finishedPointer, finishedZooms } from '../planner/projectEdits'
 import { followVertically, portraitRect } from '../planner/verticalPlanner'
@@ -158,6 +158,25 @@ const timelineKeyOf = (timeline: TimelineMap | null): string => {
   return key
 }
 
+/** How much of a place in the picture lies on text, on average from one moment of the finished video to another. */
+function textUnder({ looks }: NonNullable<RecordingMeta['layout']>, path: CameraPath, screen: ScreenSize, timeline: TimelineMap | null, aspect: number | null) {
+  return (place: Rect, start: number, end: number): number => {
+    let [sum, sec] = [0, 0]
+    for (const look of looks) {
+      const from = Math.max(start, timeline?.toNew(look.start) ?? look.start)
+      const to = Math.min(end, timeline?.toNew(look.end) ?? look.end)
+      if (to - from < 0.1) continue
+      const cam = cameraAt(path, (from + to) / 2)
+      const view = aspect ? portraitRect(cam.cx, cam.cy, cam.zoom, screen, aspect) : visibleRect(cam, screen)
+      const at = { x: view.x + place.x * view.w, y: view.y + place.y * view.h, w: place.w * view.w, h: place.h * view.h }
+      const on = look.lines.reduce((n, l) => n + Math.max(0, Math.min(at.x + at.w, l.x + l.w) - Math.max(at.x, l.x)) * Math.max(0, Math.min(at.y + at.h, l.y + l.h) - Math.max(at.y, l.y)), 0)
+      sum += (to - from) * (on / (at.w * at.h))
+      sec += to - from
+    }
+    return sec > 0 ? sum / sec : 0
+  }
+}
+
 /** Everything about the finished video that does not change from frame to frame. */
 export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePlan {
   const screen: ScreenSize = { width: meta.manifest.screen.width, height: meta.manifest.screen.height }
@@ -250,6 +269,7 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
         homeCorner,
         moves,
         normalSize: project.webcamBubble?.size ?? 1,
+        ...(meta.layout ? { covered: textUnder(meta.layout, path, screen, timeline, viewAspect) } : {}),
         ...(viewAspect ? { viewAspect } : {})
       })
       memo.bubbleKey = bubbleKey
@@ -388,7 +408,7 @@ export function sceneAt(
     t,
     picture,
     cursor,
-    caption: plan.captions && captions ? captionStateAt(captions, t, true) : null,
+    caption: plan.captions && captions ? captionStateAt(plan.timeline ? { ...captions, segments: captionsInVideo(captions.segments, plan.timeline.cuts) } : captions, t, true) : null,
     webcam: webcam && bubble && (layout || bubble.w > GONE_WIDTH) ? { picture: webcam, rect: bubble, ...(near && near.closer > 1 ? { near } : {}) } : null,
     backdropImage,
     ...(overlays && overlays.length > 0 ? { overlays } : {})

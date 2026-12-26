@@ -40,6 +40,8 @@ describe('findRepeats', () => {
     ['a long attempt, a short one, the last', 'We click on the blue button and | we click on | we click on the blue button and save.', 'we click on the blue button and save.'],
     ['words that take it back', 'Next you need the old version, no sorry, next you need the old version of Node.', 'next you need the old version of Node.'],
     ['misheard by a letter', 'Open the settings for your projet | open the settings for your project now.', 'open the settings for your project now.'],
+    ['in other words after "sorry"', 'It is quick. Now we also offer the smart search which is the best um way. | Sorry. | And we also offer smart search for files.', 'It is quick. And we also offer smart search for files.'],
+    ['the same, split by a full stop', 'Good. Then the export makes a file. For you. | Oh sorry. | The export makes a small file.', 'Good. The export makes a small file.'],
     ['without a pause, but long', 'I think that we should I think that we should go.', 'I think that we should go.']
   ])('keeps the last take: %s', (_name, text, result) => expect(kept(text)).toBe(result))
 
@@ -57,6 +59,9 @@ describe('findRepeats', () => {
     'The more you use it the more you like it.',
     'What is it for? | What is it made of?',
     'Click it again and again and again.',
+    'We were late. | Sorry. | Now we look at the settings.',
+    'You can say sorry. | You can also send flowers.',
+    'The button is on the left side. | Sorry about the noise. | The wind is strong today.',
     ''
   ])('leaves what was meant: %s', (text) => expect(kept(text)).toBe(text.replaceAll('| ', '')))
 

@@ -69,6 +69,8 @@ export interface WebcamBubbleOptions {
   homeCorner: Corner
   /** where it is somewhere else than in the rest of the video; same clock as the camera path, sorted */
   moves?: CameraMove[]
+  /** how much text a place (content fractions) would cover from `start` to `end`, as a share of the place; same clock */
+  covered?: (place: Rect, start: number, end: number) => number
   /** the size of the rest of the video, which `size` of a move takes the place of */
   normalSize?: number
 }
@@ -96,6 +98,27 @@ export const defaultWebcamBubbleOptions = (
   homeCorner: 'br'
 })
 
+/** corners this little apart, in shares of the picture, are equally far: rounding must not choose between them */
+const AS_FAR = 0.06
+/** and these cover as much text */
+const AS_FREE = 0.03
+
+/**
+ * Where the camera goes while the picture is zoomed: where it covers no text, then as far from the action as possible,
+ * and home if that is as good as any.
+ */
+function cornerFor(focus: { x: number; y: number }, size: { w: number; h: number }, start: number, end: number, opts: WebcamBubbleOptions): Corner {
+  const all = [opts.homeCorner, ...CORNERS.filter((c) => c !== opts.homeCorner)].map((corner) => {
+    const rect = cornerRect(corner, size.w, size.h, opts.marginFrac)
+    const c = cornerCenter(rect)
+    return { corner, far: Math.hypot(c.x - focus.x, c.y - focus.y), covers: opts.covered?.(rect, start, end) ?? 0 }
+  })
+  const least = Math.min(...all.map((c) => c.covers))
+  const free = all.filter((c) => c.covers <= least + AS_FREE)
+  const farthest = Math.max(...free.map((c) => c.far))
+  return free.find((c) => c.far >= farthest - AS_FAR)!.corner
+}
+
 /** width of the averaging window (standard deviation) as a share of transitionSec */
 const SMOOTH_SHARE = 0.8
 
@@ -121,7 +144,7 @@ export function bubbleSize(widthFrac: number, opts: Pick<WebcamBubbleOptions, 'c
  * camera; while zoomed, the focus is the ACTION point mapped through the
  * visible rect (the camera center alone would always map to the output
  * center, which says nothing about where the action appears), and the target
- * is the corner farthest from that focus at shrunk size; when idle the target
+ * is the corner that covers no text and is farthest from that focus, at shrunk size; when idle the target
  * is the home corner at full size. Consecutive zoomed samples share one
  * corner choice (from their mean focus) so it never flickers mid-zoom, then
  * x/y/w/h are averaged over past and future, so moves start and land softly
@@ -230,16 +253,7 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
     }
     const mx = sx / (j - i)
     const my = sy / (j - i)
-    let best: Corner = 'br'
-    let bestD = -1
-    for (const c of CORNERS) {
-      const cc = cornerCenter(cornerRect(c, shrunk.w, shrunk.h, margin))
-      const d = Math.hypot(cc.x - mx, cc.y - my)
-      if (d > bestD) {
-        bestD = d
-        best = c
-      }
-    }
+    const best = cornerFor({ x: mx, y: my }, shrunk, i * dt, (j - 1) * dt, opts)
     const rect = cornerRect(best, shrunk.w, shrunk.h, margin)
     for (let k = i; k < j; k++) {
       const m = sampleMoves[k] ?? null

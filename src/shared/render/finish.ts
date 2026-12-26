@@ -9,9 +9,10 @@ import { activityTimes, timelineFromLoudness, type TimelineMap } from '../audio/
 import { voiceWish } from '../audio/voice'
 import { voiceSound } from '../audio/voiceFile'
 import { parseWav } from '../audio/wav'
-import { captionsToSrt } from '../captions/captions'
+import { captionsInVideo, captionsToSrt } from '../captions/captions'
 import { chapterMetadata, finishedChapters } from '../edit/chapters'
 import type { RecordingMeta } from '../recording/io'
+import { movingByItself } from '../screen/alive'
 import { audioMixGraph, MIX_RATE, PcmCutter } from './audioMix'
 
 /** The parts of an export that happen outside the picture. Node only. */
@@ -22,7 +23,7 @@ export async function planCuts(ffmpeg: string, recordingDir: string, meta: Recor
   if (!file || !existsSync(join(recordingDir, file))) return null
   return timelineFromLoudness(await measureLoudness(ffmpeg, join(recordingDir, file), 16000), meta.manifest.durationSec, {
     fps,
-    activity: [...activityTimes(meta.events.events), ...(meta.manifest.shown ?? [])]
+    activity: [...activityTimes(meta.events.events), ...(meta.manifest.shown ?? []), ...(meta.layout ? movingByItself(meta.layout, meta.events.events) : [])]
   })
 }
 
@@ -149,7 +150,7 @@ export async function finishExport(o: FinishOptions): Promise<{ srtPath: string 
   }
 
   if (!o.captions) return { srtPath: null }
-  const srt = captionsToSrt(meta.project.captions?.segments ?? [], o.timeline?.toNew)
+  const srt = captionsToSrt(captionsInVideo(meta.project.captions?.segments ?? [], o.timeline?.cuts ?? []), o.timeline?.toNew)
   if (srt.length === 0) return { srtPath: null }
   const srtPath = o.outPath.replace(/\.mp4$/i, '') + '.srt'
   await writeFile(srtPath, srt, 'utf8')

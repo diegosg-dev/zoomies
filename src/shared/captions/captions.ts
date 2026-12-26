@@ -128,6 +128,53 @@ export function groupWordsIntoSegments(
   return segments
 }
 
+/** what is left of a caption with so few words, and seen for less than this, goes to the next one */
+const FEW_WORDS = 2
+const GLIMPSE_SEC = 0.7
+const cleaned = new WeakMap<CaptionSegment[], { cuts: TimeRange[]; segments: CaptionSegment[] }>()
+
+/**
+ * The captions of the finished video: without the words that are cut out of it. A caption whose text was written by
+ * hand has no words of its own and stays as it is, unless nearly all of it is gone.
+ */
+export function captionsInVideo(segments: CaptionSegment[], cuts: TimeRange[]): CaptionSegment[] {
+  if (cuts.length === 0) return segments
+  const known = cleaned.get(segments)
+  if (known?.cuts === cuts) return known.segments
+  const goneOf = (from: number, to: number): number => {
+    // the first cut that ends after the beginning
+    let [lo, hi] = [0, cuts.length]
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (cuts[mid]!.end <= from) lo = mid + 1; else hi = mid }
+    let sum = 0
+    for (let i = lo; i < cuts.length && cuts[i]!.start < to; i++) sum += Math.min(to, cuts[i]!.end) - Math.max(from, cuts[i]!.start)
+    return sum
+  }
+  const out: CaptionSegment[] = []
+  const lost = new Set<CaptionSegment>()
+  for (const s of segments) {
+    if (!s.words || s.words.length === 0) {
+      if (s.endSec - s.startSec - goneOf(s.startSec, s.endSec) >= 0.1) out.push(s)
+      continue
+    }
+    const words = s.words.filter((w) => goneOf(w.startSec, w.endSec) <= (w.endSec - w.startSec) / 2)
+    if (words.length === s.words.length) out.push(s)
+    else if (words.length > 0) {
+      const left = { ...s, words, text: words.map((w) => w.text).join(' ') }
+      lost.add(left)
+      out.push(left)
+    }
+  }
+  for (let i = out.length - 2; i >= 0; i--) {
+    const [a, b] = [out[i]!, out[i + 1]!]
+    if (!lost.has(a) || a.words!.length > FEW_WORDS || !b.words || b.words.length === 0) continue
+    if (a.endSec - a.startSec - goneOf(a.startSec, a.endSec) >= GLIMPSE_SEC || b.startSec - a.endSec - goneOf(a.endSec, b.startSec) > 0.3) continue
+    const words = [...a.words!, ...b.words]
+    out.splice(i, 2, { ...b, startSec: a.startSec, words, text: `${a.text} ${b.text}` })
+  }
+  cleaned.set(segments, { cuts, segments: out })
+  return out
+}
+
 /** Fixed wrap width so preview (small canvas) and export (full res) wrap identically. */
 export const CAPTION_MAX_CHARS_PER_LINE = 22
 export const CAPTION_MAX_LINES = 2
