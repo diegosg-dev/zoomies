@@ -41,8 +41,8 @@ export function shotAt(pos: number, portals: Portal[], reach: number): Shot {
 export function dwell(scroll: number, stops: number): number {
   const p = Math.max(0, Math.min(stops, scroll))
   const i = Math.min(stops - 1, Math.floor(p))
-  const from = i === 0 ? 0.03 : 0.24
-  const to = i === stops - 1 ? 0.96 : 0.8
+  const from = i === 0 ? 0.03 : 0.12
+  const to = 0.88
   const u = Math.max(0, Math.min(1, (p - i - from) / (to - from)))
   return i + u * u * (3 - 2 * u)
 }

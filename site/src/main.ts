@@ -83,6 +83,16 @@ const askReader = (): void => {
 }
 window.addEventListener('scroll', askReader, { passive: true })
 
+/** Reading on hides the menu, so that it covers nothing. Going back up brings it back. */
+const menu = document.querySelector<HTMLElement>('.menu')!
+let lastY = window.scrollY
+window.addEventListener('scroll', () => {
+  const y = window.scrollY
+  if (Math.abs(y - lastY) < 8) return
+  menu.dataset.away = String(y > lastY && y > document.querySelector<HTMLElement>('#top')!.offsetHeight - window.innerHeight)
+  lastY = y
+}, { passive: true })
+
 /** Curled up, because there is nothing left to do. */
 const sleeper = document.querySelector<HTMLCanvasElement>('#sleeper')!
 const drawSleeper = (): void => {

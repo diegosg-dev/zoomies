@@ -1,4 +1,4 @@
-/** The big scroll: five scenes, each one hidden inside the one before. */
+/** The big scroll: five scenes, each one hidden inside the one before, played in a frame like a video. */
 import {
   C, LETTER, WORD_TALL, WORD_WIDE, box, disc, drawBall, drawDog, drawHead, drawLettering, drawPointer, track,
   type Ctx, type Lettering, type Pt, type Track
@@ -34,9 +34,10 @@ const lapOf = (w: Lettering): Track => {
 function wordPlace(v: View): { word: Lettering; x: number; y: number; k: number } {
   const word = v.tall ? WORD_TALL : WORD_WIDE
   const b = word.bounds
-  const k = Math.min(1.12, (v.w - (v.tall ? 60 : 16)) / (b.x1 - b.x0), v.tall ? (v.h * 0.4) / (b.y1 - b.y0) : 1.12)
+  // never so tall that the dog runs over the words below
+  const k = Math.min(1.12, (v.w - (v.tall ? 60 : 110)) / (b.x1 - b.x0), (v.h * (v.tall ? 0.4 : 0.58)) / (b.y1 - b.y0))
   const x = -((b.x0 + b.x1) / 2) * k
-  const y = v.tall ? -v.h / 2 + 88 / v.scale - b.y0 * k : -v.h / 2 + 82 / v.scale - b.y0 * k
+  const y = v.tall ? -v.h / 2 + 88 / v.scale - b.y0 * k : -v.h / 2 + 14 - b.y0 * k
   return { word, x, y, k }
 }
 
@@ -257,8 +258,7 @@ const SCENES: Scene[] = [
       box(c, px - 9, py - 9, pw + 18, ph + 18, 34, C.white)
       film(c, px, py, pw, ph, { x: 415, y: 560 }, 1.3, false)
     }
-  },
-  { ground: C.ember, portal: () => ({ x: 0, y: 0, r: 1 }), draw: () => {} }
+  }
 ]
 
 export const STOPS = SCENES.length - 1
