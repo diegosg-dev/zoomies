@@ -339,6 +339,11 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .asked .wish { max-width: 100%; padding: 8px 12px; overflow-wrap: anywhere; white-space: pre-wrap; background: var(--control); border-radius: 12px; }
 .asked .answer { overflow-wrap: anywhere; white-space: pre-wrap; }
 .asked[data-state='failed'] .answer { color: var(--danger); }
+.did { width: 100%; }
+.did .note > span.tabular { flex: none; width: 44px; height: 34px; font-size: 12.5px; line-height: 34px; text-align: center; color: var(--text-3); }
+.did .note > div { padding: 7px 8px; overflow-wrap: anywhere; }
+.did > .link { padding: 6px 0; color: var(--accent); font: inherit; background: none; border: 0; }
+.did > .link:hover { color: var(--text); }
 .doing { display: flex; align-items: center; gap: 10px; width: 100%; color: var(--text-2); }
 .doing span { flex: 1; }
 .doing i { width: 9px; height: 9px; background: var(--accent); border-radius: 50%; animation: doing 1.4s ease-in-out infinite; }

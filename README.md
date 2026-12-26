@@ -63,7 +63,7 @@ where to get their source code.
   the zip into `dist/`; `npm run check:install` then installs, records, exports, updates
   and uninstalls it for real. `npm run check:stream` measures the window for OBS,
   `npm run check:agent` uses Zoomies the way an AI program does. `npm run check:ask` tries "Edit with AI" with the real Claude Code
-  and made-up answers, so it costs nothing. `npm run check:speech` measures the cutting of repeated
+  and made-up answers, so it costs nothing. `npm run check:picture` compiles the shaders in a browser and compares them with the canvas. `npm run check:speech` measures the cutting of repeated
   sentences with real voices, `npm run score:ai` how well an AI program fulfils 15 fixed wishes; both say at the top how.
 - `npm run icon` redraws `assets/icon.png` and `icon.ico` from `assets/icon.svg`.
 - [ROADMAP.md](ROADMAP.md): what comes next. [TRY-ON-WINDOWS.md](TRY-ON-WINDOWS.md): what has been tried on a real Windows

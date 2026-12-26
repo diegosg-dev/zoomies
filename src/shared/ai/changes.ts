@@ -19,7 +19,7 @@ const SHORTEST_SEC = 0.05
 const sec = (v: number): number => Math.round(v * 100) / 100
 const span = (r: TimeRange): string => `${sec(r.start)} to ${sec(r.end)} s`
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
-const minus = (a: TimeRange[] = [], b: TimeRange[] = []): TimeRange[] =>
+export const minus = (a: TimeRange[] = [], b: TimeRange[] = []): TimeRange[] =>
   b.reduce(subtractRange, mergeRanges(a)).filter((r) => r.end - r.start >= SHORTEST_SEC)
 
 /** Things with an id or another key: new, gone, and different. */

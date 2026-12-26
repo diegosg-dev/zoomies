@@ -1214,3 +1214,23 @@ Made on the server (Linux, no screen, no Windows).
 A new wish in `score:ai` (18 now), solved by the Claude that wrote it.
 **Not checked:** anything on Windows; how well Claude really works through comments and whether it notes the right preferences (no real request was made, it would have used Diego's limits).
 `check:agent`, `check:load`, `check:speed`, `check:stream`, `check:install` and `check:speech` were not run. No installer was built.
+
+## The speed work checked, and what a round has changed — 2026-12-26 (Diego: "start building it and actually doing what it says") — on 0.19.0, no new version
+
+Made on the server (Linux, no graphics card, no Windows).
+
+- **The speed work (9e89be0) had four faults** that all 681 tests let through. Found by running every rewritten function against the code before it, with the same random input. Repaired, each with a test:
+  - A zoom made by hand that lasts to the end of the video slowly drifted out over its whole length instead of standing still.
+  - The live picture could show half of one picture and half of the next after its window had been behind.
+  - The noise floor for cutting silences was wrong in 6 % of random cases, by up to 5 dB (`nthSmallest`).
+  - The export no longer opened videos on top that are QuickTime or Matroska inside but called .mp4 or .webm.
+- **`npm run check:picture`** (new, about 10 s): compiles the real shaders in a browser and compares 25 scenes with the canvas; `AGAINST=<folder>` compares with another version as well.
+  Broken on purpose in four ways, it noticed each one. The shaders of 9e89be0 draw the same as before, at most 1 of 255 apart.
+- **What a wish has done** (`ai/summary.ts`): under every answer in Ask, the number of cuts, zooms and so on, the old and new length, and a line for each change, with the words that were
+  cut. A click goes there, a second early. What the user changed meanwhile is left out. Undoing a wish, also an earlier one, says "Taken back".
+
+**Checked:** 708/708 tests, typecheck, build. `check:picture`. `check:ask` with the real app and Claude Code, answers from a stand-in; one step of it waited too short for the save and now waits 1 s.
+The MCP part of `check:agent`, changed for Linux in a temporary copy, with a real export by this version and by the one before the speed work.
+**Not checked:** anything on Windows; whether the shaders are *faster* on a real graphics card (`check:speed` there); the summary of a real first cut with dozens of changes.
+`check:load`, `check:speed`, `check:stream`, `check:install` and `check:speech` were not run. No installer was built.
+**Open:** `origin/main` has 0.15.1 and 0.15.2, which are not in here; six files are in conflict. Nothing was merged or pushed.

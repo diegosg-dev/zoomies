@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { MOST_WISH, READY_WISHES } from '../shared/ai/assistant'
 import { MOST_PREFERENCE, MOST_PREFERENCES, nextId, type Preference } from '../shared/ai/preferences'
 import { NEXT_ROUND } from '../shared/ai/standard'
+import type { WishSummary } from '../shared/ai/summary'
 import { clock } from '../shared/edit/timeAxis'
 import { MOST_COMMENT, type VideoComment } from '../shared/recording/types'
 import type { Asked, EditorSession } from './editorSession'
@@ -11,6 +12,35 @@ import { Group, Icon, IconButton, Switch } from './ui'
 
 /** null = not known yet */
 const there = signal<boolean | null>(null)
+
+/** This many changes are seen at once; a first cut can have dozens. */
+const FIRST_CHANGES = 6
+/** a cut is best judged by hearing what comes before it */
+const RUN_UP_SEC = 1
+
+/** What a wish has done: enough to look through a round without watching all of it. */
+function Did({ session, summary: { counts, length, changes } }: { session: EditorSession; summary: WishSummary }) {
+  const [all, setAll] = useState(false)
+  if (counts.length === 0 && changes.length === 0) return null
+  const shown = all ? changes : changes.slice(0, FIRST_CHANGES)
+  return (
+    <div class="did">
+      <p class="fine">{[...counts, ...(length ? [`${clock(length.from)} → ${clock(length.to)}`] : [])].join(' · ')}</p>
+      {shown.length > 0 && (
+        <ul class="notes">
+          {shown.map((c, i) => (
+            <li class="note" key={i}>
+              {c.at === null ? <span class="tabular">All</span>
+                : <button type="button" class="tabular" title="Go there" onClick={() => session.player.value?.seekMoment(Math.max(0, c.at! - RUN_UP_SEC))}>{place(session, c.at)}</button>}
+              <div>{c.text}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {changes.length > FIRST_CHANGES && <button type="button" class="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${changes.length}`}</button>}
+    </div>
+  )
+}
 
 function Answer({ session, asked, last }: { session: EditorSession; asked: Asked; last: boolean }) {
   return (
@@ -23,6 +53,7 @@ function Answer({ session, asked, last }: { session: EditorSession; asked: Asked
         </div>
       )}
       {asked.answer && <p class="answer">{asked.answer}</p>}
+      {asked.takenBack ? <p class="fine">Taken back.</p> : asked.state !== 'working' && asked.summary && <Did session={session} summary={asked.summary} />}
       {last && session.canTakeBack.value && (
         <button type="button" class="button" title="Takes back everything this wish changed" onClick={() => session.undo()}><Icon name="undo" />Undo all of it</button>
       )}

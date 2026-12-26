@@ -190,6 +190,14 @@ M._load = function (id, ...rest) { const e = load.call(this, id, ...rest); if (i
     must(answers.some((a) => JSON.stringify(a.content).includes('mistake_key')), 'it heard of the mistake key')
     must(answers.some((a) => JSON.stringify(a.content).includes('"image"')), 'it saw a picture of the video')
     must(project().title === 'Made by asking' && project().cuts?.[0]?.end === 4 && project().cuts?.length === 2, 'both edits are in the project')
+    must((await ui(`${last}.querySelector('.did').innerText`) as string).replaceAll('\n', ' ').startsWith('1 cut · 1 setting'), `the window says what was changed: ${String(await ui(`${last}.querySelector('.did').innerText`)).replaceAll('\n', ' | ')}`)
+    const playhead = async (): Promise<number> => Number(/\n0:(\d\d\.\d)\n/.exec(String(await ui('document.body.innerText')))?.[1])
+    await ui(`document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))`)
+    await wait(500)
+    const away = await playhead()
+    await ui(`${last}.querySelector('.did button.tabular').click()`)
+    await wait(500)
+    must(away > 5 && (await playhead()) === 0, `a click on a change goes there, a second early: from ${away} s to ${await playhead()} s`)
     await picture('3-done')
 
     await type('and wider')
@@ -198,9 +206,11 @@ M._load = function (id, ...rest) { const e = load.call(this, id, ...rest); if (i
     await ui(`${last}.querySelector('.button').click()`)
     await wait(1000)
     must(project().background.paddingPx === 48 && project().title === 'Made by asking', '“Undo all of it” takes back the last wish only')
+    must((await ui(`${last}.innerText`) as string).includes('Taken back.') && !(await ui(`!!${last}.querySelector('.did')`)), 'and what it had changed is no longer listed')
     await ui(`document.querySelector('.titlebar .icon-button').click()`)
     await wait(1000)
     must(isDeepStrictEqual(project(), before), 'one more undo takes back both edits of the first wish')
+    must((await ui(`document.querySelector('.asked').innerText`) as string).includes('Taken back.'), 'which says so as well')
 
     // watch, change something by hand, comment, and hand it back
     await ui(`document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true }))`)
@@ -209,7 +219,7 @@ M._load = function (id, ...rest) { const e = load.call(this, id, ...rest); if (i
     await until(`document.activeElement?.matches('.comment-new textarea')`)
     await picture('4-commenting')
     await ui(`(() => { const t = document.activeElement; t.value = 'I prefer less space around the screen'; t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })()`)
-    await until(`document.querySelectorAll('.tl-comment[data-done=false]').length === 1 && document.querySelectorAll('.notes .note').length === 1`)
+    await until(`document.querySelectorAll('.tl-comment[data-done=false]').length === 1 && document.querySelectorAll('.note[data-done]').length === 1`)
     await wait(500)
     must(project().comments?.length === 1 && !project().comments![0]!.answer && project().zooms.length === 1, `the comment and the hand-made zoom are saved: ${JSON.stringify(project().comments)}`)
     await picture('5-commented')
@@ -228,7 +238,7 @@ M._load = function (id, ...rest) { const e = load.call(this, id, ...rest); if (i
     // the first press takes back opening it again, the second one the round
     for (const _ of [1, 2]) {
       await ui(`document.querySelector('.titlebar .icon-button').click()`)
-      await wait(500)
+      await wait(1000)
     }
     must(!project().comments?.[0]?.answer && project().background.paddingPx === 48, 'when the round is undone, the comment is open again')
 

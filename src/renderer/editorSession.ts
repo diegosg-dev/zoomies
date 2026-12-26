@@ -5,6 +5,7 @@ import { record, redo, startHistory, undo } from '../shared/edit/history'
 import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
 import { STOPPED } from '../shared/ai/assistant'
 import { NEXT_ROUND } from '../shared/ai/standard'
+import { summaryOf, withStep, type Step, type WishSummary } from '../shared/ai/summary'
 import type { CaptionProgress, EditorFocus, RecordingLoad } from '../shared/ipc'
 import { editZoom, freeSpan, MIN_ZOOM_SEC, removeZoom, zoomBlocks, type ZoomBlock } from '../shared/planner/projectEdits'
 import { recordedViews, type ViewStretch } from '../shared/planner/viewPlanner'
@@ -37,6 +38,12 @@ export interface Asked {
   /** while it works */
   doing: string
   answer: string
+  /** its edits, without what the user did in between */
+  did: Step[]
+  /** the same in words; absent = nothing was changed */
+  summary?: WishSummary
+  /** all of it was undone */
+  takenBack?: boolean
 }
 
 const SAVE_AFTER_MS = 400
@@ -227,7 +234,11 @@ export class EditorSession {
   /** Another program changed project.json: one step that can be undone like any other. */
   takeOver(project: ProjectFile): boolean {
     if (JSON.stringify(project) === JSON.stringify(this.project.value)) return false
-    if (this.asking.value && this.history.value.key !== this.wishKey) this.wishSteps++
+    if (this.asking.value) {
+      if (this.history.value.key !== this.wishKey) this.wishSteps++
+      const did = withStep(this.asked.value.at(-1)!.did, this.project.value, project)
+      this.settle({ did, summary: summaryOf(this.meta, this.load.cuts, did) })
+    }
     // everything one wish changes is one step, however long it takes; an edit of the user's in between begins a new one
     this.history.value = record(this.history.value, project, this.asking.value ? this.wishKey : null, Date.now(), Infinity)
     this.aiWasHere.value = true
@@ -241,18 +252,20 @@ export class EditorSession {
     if (this.asking.value) return
     this.wishKey = `wish-${Date.now()}`
     this.wishSteps = 0
-    this.asked.value = [...this.asked.value, { wish, ...(name ? { name } : {}), state: 'working', doing: 'Starting Claude Code', answer: '' }]
-    const settle = (change: Partial<Asked>): void => {
-      this.asked.value = this.asked.value.map((a, i, all) => (i === all.length - 1 ? { ...a, ...change } : a))
-    }
+    this.asked.value = [...this.asked.value, { wish, ...(name ? { name } : {}), state: 'working', doing: 'Starting Claude Code', answer: '', did: [] }]
     await this.flush() // it reads what is on the disk
     api.editorFocus(this.focus())
     try {
-      settle({ state: 'done', answer: await api.askAssistant(this.dir, wish) })
+      const answer = await api.askAssistant(this.dir, wish)
+      this.settle({ state: 'done', answer })
     } catch (e) {
       const why = messageOf(e)
-      settle({ state: why === STOPPED ? 'done' : 'failed', answer: why })
+      this.settle({ state: why === STOPPED ? 'done' : 'failed', answer: why })
     }
+  }
+  /** Something new about the last wish. */
+  private settle(change: Partial<Asked>): void {
+    this.asked.value = this.asked.value.map((a, i, all) => (i === all.length - 1 ? { ...a, ...change } : a))
   }
   /** Another round of improvement, with the open comments and what was changed by hand. */
   nextRound(): Promise<void> {
@@ -260,7 +273,7 @@ export class EditorSession {
     return this.ask(NEXT_ROUND.wish, n > 0 ? `${NEXT_ROUND.name}, with ${n === 1 ? 'one comment' : `${n} comments`}` : NEXT_ROUND.name)
   }
   nowDoing(doing: string): void {
-    if (this.asking.value) this.asked.value = this.asked.value.map((a, i, all) => (i === all.length - 1 ? { ...a, doing } : a))
+    if (this.asking.value) this.settle({ doing })
   }
 
   /** Get everything ready for an AI program and copy the request for it. */
@@ -275,13 +288,23 @@ export class EditorSession {
   }
   undo(): void {
     if (!this.canUndo.value) return
+    const from = this.project.value
     this.history.value = undo(this.history.value)
+    this.stepped(this.project.value, from, true)
     this.changed()
   }
   redo(): void {
     if (!this.canRedo.value) return
+    const from = this.project.value
     this.history.value = redo(this.history.value)
+    this.stepped(from, this.project.value, false)
     this.changed()
+  }
+
+  /** The step between these two was undone or done again; it may have been all of a wish, also of an earlier one. */
+  private stepped(before: ProjectFile, after: ProjectFile, takenBack: boolean): void {
+    const its = (a: Asked): boolean => a.did.length === 1 && a.did[0]![0] === before && a.did[0]![1] === after
+    if (this.asked.value.some(its)) this.asked.value = this.asked.value.map((a) => (its(a) ? { ...a, takenBack } : a))
   }
 
   private changed(): void {

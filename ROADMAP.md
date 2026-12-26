@@ -149,7 +149,8 @@ controllable live". So the editor has a place to ask for changes, done by the us
   sentence); cuts that fall between two breaths.
 - [ ] **3c.1f Rounds** (Diego, 2026-12-25: "standardize the first request and the first cut and then we can … perform comments on the edited part … then we
   give it back and it runs another loop of improvement", hand edits count too, and "a sort of memory"). **Built in 0.19.0:** one fixed first cut and one fixed
-  next round (`ai/standard.ts`), comments on the timeline, Claude told what was changed by hand, preferences it can note itself. *Done when* one real video
+  next round (`ai/standard.ts`), comments on the timeline, Claude told what was changed by hand, preferences it can note itself.
+  **Since 2026-12-26** each answer lists what it changed, with the words that were cut, and leads there with a click. *Done when* one real video
   is ready after the first cut and at most two rounds, and the second video needs fewer comments than the first.
 - [ ] **3c.1c May an AI program record? Diego decides.** "Record a demo of this app" would film the screen because a program
   asked, so it needs at least a question on the screen every time.
