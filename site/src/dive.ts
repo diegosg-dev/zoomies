@@ -1,4 +1,4 @@
-/** The big scroll: five scenes, each one hidden inside the one before, played in a frame like a video. */
+/** The big scroll: three scenes, each one hidden inside the one before, played in a frame like a video. */
 import {
   C, LETTER, WORD_TALL, WORD_WIDE, box, disc, drawBall, drawDog, drawHead, drawLettering, drawPointer, track,
   type Ctx, type Lettering, type Pt, type Track
@@ -45,19 +45,7 @@ const dog = { lap: 0, gait: 0, run: 0 }
 
 const SCREEN_W = (v: View): number => (v.tall ? 860 : Math.min(840, v.w * 0.52))
 
-/* ---------- the sound picture of scene 3 ---------- */
-const PARTS = [
-  { n: 9, loud: true }, { n: 6, loud: false }, { n: 12, loud: true }, { n: 9, loud: false }, { n: 7, loud: true }, { n: 5, loud: false }, { n: 8, loud: true }
-]
-const BARS = PARTS.reduce((s, p) => s + p.n, 0)
-const LOUD = PARTS.reduce((s, p) => s + (p.loud ? p.n : 0), 0)
-const loudness = (i: number): number => 0.3 + 0.7 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.63 + 1))
-const soundLayout = (v: View): { x: number; gap: number; top: number; low: number; high: number } => {
-  const width = v.tall ? 840 : Math.min(800, v.w * 0.52)
-  return { x: v.art.x - width / 2, gap: width / BARS, top: v.art.y - 150, low: v.art.y + 170, high: 105 }
-}
-
-/* ---------- the finished video of scene 4 ---------- */
+/* ---------- the finished video of scene 2 ---------- */
 const videoBox = (v: View): { x: number; y: number; w: number; h: number } => {
   const w = v.tall ? 760 : Math.min(780, v.w * 0.48)
   const h = (w * 9) / 16
@@ -150,73 +138,6 @@ const SCENES: Scene[] = [
     }
   },
   {
-    ground: C.ball,
-    portal: (v) => ({ x: v.art.x - (v.tall ? 60 : 20), y: v.art.y - (v.tall ? 90 : 100), r: 25 }),
-    draw(c, v) {
-      const tip = SCENES[2]!.portal(v)
-      const colors = ['#d9e62a', '#cddb1c', '#bfd010']
-      ;[520, 350, 190].forEach((r, i) => disc(c, tip.x, tip.y, r, colors[i]!))
-      // the corners of the picture closing in on the click
-      c.strokeStyle = C.ink
-      c.lineWidth = 16
-      c.lineCap = 'round'
-      c.lineJoin = 'round'
-      const [w, h] = v.tall ? [390, 270] : [Math.min(370, tip.x + v.w * 0.08), 250]
-      for (const sx of [-1, 1]) {
-        for (const sy of [-1, 1]) {
-          c.beginPath()
-          c.moveTo(tip.x + sx * w, tip.y + sy * (h - 80))
-          c.lineTo(tip.x + sx * w, tip.y + sy * h)
-          c.lineTo(tip.x + sx * (w - 80), tip.y + sy * h)
-          c.stroke()
-        }
-      }
-      drawPointer(c, tip.x, tip.y, v.tall ? 430 : 470)
-      disc(c, tip.x, tip.y, 40, C.ember)
-    }
-  },
-  {
-    ground: C.ink,
-    portal(v) {
-      const l = soundLayout(v)
-      return { x: l.x + LOUD * l.gap + 14, y: l.low - l.high - 44, r: 20 }
-    },
-    draw(c, v) {
-      const l = soundLayout(v)
-      let i = 0
-      let out = 0
-      for (const part of PARTS) {
-        const [x0, x1] = [l.x + i * l.gap, l.x + (i + part.n) * l.gap]
-        if (part.loud) {
-          const [y0, y1] = [l.x + out * l.gap, l.x + (out + part.n) * l.gap]
-          c.fillStyle = '#4a1a0a'
-          c.beginPath()
-          c.moveTo(x0, l.top + l.high)
-          c.lineTo(x1 - 6, l.top + l.high)
-          c.bezierCurveTo(x1 - 6, l.top + l.high + 60, y1 - 6, l.low - l.high - 60, y1 - 6, l.low - l.high)
-          c.lineTo(y0, l.low - l.high)
-          c.bezierCurveTo(y0, l.low - l.high - 60, x0, l.top + l.high + 60, x0, l.top + l.high)
-          c.fill()
-        } else {
-          box(c, x0, l.top - l.high, x1 - x0 - 6, l.high * 2, 12, '#33140a')
-        }
-        for (let b = 0; b < part.n; b++, i++) {
-          const x = l.x + i * l.gap
-          const a = part.loud ? loudness(i) * l.high * 0.9 : 5
-          box(c, x, l.top - a, l.gap * 0.56, a * 2, l.gap * 0.28, part.loud ? C.white : '#a3695a')
-          if (part.loud) {
-            box(c, l.x + out * l.gap, l.low - a, l.gap * 0.56, a * 2, l.gap * 0.28, C.ember)
-            out++
-          }
-        }
-      }
-      text(c, 'What you recorded', l.x, l.top - l.high - 24, 24, 600, C.white)
-      text(c, 'What people hear', l.x, l.low + l.high + 40, 24, 600, C.white)
-      const head = SCENES[3]!.portal(v)
-      box(c, head.x - 3, head.y, 6, l.high * 2 + 60, 3, C.white)
-    }
-  },
-  {
     ground: C.white,
     portal(v) {
       const f = videoBox(v)
@@ -249,7 +170,7 @@ const SCENES: Scene[] = [
       drawHead(c, cam.r * 0.78, 0, 0)
       c.restore()
       // the player's bar
-      const p = SCENES[4]!.portal(v)
+      const p = SCENES[2]!.portal(v)
       box(c, f.x + 16, p.y - 6, f.w * 0.72, 12, 6, '#f0dcd2')
       box(c, f.x + 16, p.y - 6, p.x - f.x - 16, 12, 6, C.ember)
       // the same recording, upright

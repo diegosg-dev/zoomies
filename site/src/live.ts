@@ -79,7 +79,6 @@ export function startLive(root: HTMLElement, calm: MediaQueryList): void {
   const keysBtn = $<HTMLButtonElement>('hold')
   const status = $('live-status')
   const [m, o] = [mine.getContext('2d')!, theirs.getContext('2d')!]
-  const views = [...root.querySelectorAll<HTMLInputElement>('input[name=view]')]
 
   const live = new Live()
   let onAir = live.step(0)
@@ -136,7 +135,6 @@ export function startLive(root: HTMLElement, calm: MediaQueryList): void {
     keysBtn.textContent = steering() ? 'Holding Ctrl + Alt' : 'Hold Ctrl + Alt'
     keysBtn.setAttribute('aria-pressed', String(steering()))
     mine.dataset.steering = String(steering())
-    for (const v of views) v.checked = v.value === live.view
   }
 
   /* ---------- the example ---------- */
@@ -285,15 +283,6 @@ export function startLive(root: HTMLElement, calm: MediaQueryList): void {
       level()
     })
   }
-  for (const v of views) {
-    v.addEventListener('change', () => {
-      takeOver()
-      live.show(v.value as SceneView)
-      labels()
-      tell({ face: 'Only your webcam.', side: 'Your webcam and the screen, next to each other.', screen: 'The screen, with your webcam in the corner.' }[live.view])
-    })
-  }
-
   /* ---------- start ---------- */
   // somewhere worth looking at, also when nothing moves by itself
   for (let i = 0; i < (calm.matches ? 9.6 : 3) * 60; i++) step(1 / 60)

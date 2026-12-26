@@ -1,5 +1,5 @@
 import './styles.css'
-import { drawDog, letteringSvg, track, type Pt } from './art'
+import { drawDog, letteringSvg, track } from './art'
 import { saleOf, shop } from './config'
 import { startDemo } from './demo'
 import { startDive } from './dive'
@@ -93,29 +93,6 @@ window.addEventListener('scroll', () => {
   lastY = y
 }, { passive: true })
 
-/** Curled up, because there is nothing left to do. */
-const sleeper = document.querySelector<HTMLCanvasElement>('#sleeper')!
-const drawSleeper = (): void => {
-  const { c, w, h } = fit(sleeper)
-  const size = Math.min(w, h) * 0.2
-  const roll: Pt[] = []
-  for (let i = 0; i <= 40; i++) {
-    const a = 0.9 + (i / 40) * Math.PI * 3.35
-    const r = size * (0.45 + (i / 40) * 1.5)
-    roll.push({ x: w / 2 + Math.cos(a) * r * 1.12, y: h / 2 + Math.sin(a) * r * 0.92 })
-  }
-  const line = track(roll, false)
-  c.fillStyle = 'rgb(29 10 3 / 0.1)'
-  c.beginPath()
-  c.ellipse(w / 2, h / 2 + size * 1.75, size * 2.7, size * 0.75, 0, 0, Math.PI * 2)
-  c.fill()
-  c.fillStyle = '#321005'
-  c.beginPath()
-  c.arc(w / 2, h / 2, size, 0, Math.PI * 2)
-  c.fill()
-  drawDog(c, { track: line, head: line.length, length: line.length, size, run: 0, gait: 0, asleep: true })
-}
-
 /** As long as the page is wide. */
 const longest = document.querySelector<HTMLCanvasElement>('#longest')!
 const drawLongest = (): void => {
@@ -127,7 +104,6 @@ const drawLongest = (): void => {
 
 const redraw = (): void => {
   drawReader()
-  drawSleeper()
   drawLongest()
 }
 redraw()

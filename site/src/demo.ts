@@ -1,5 +1,5 @@
 /** Record yourself on the pretend PC, then watch it through the app's own camera. */
-import { C, box, drawBall, type Ctx } from './art'
+import { C, box, type Ctx } from './art'
 import { DESK, drawDesk, exampleRecording, text } from './desktop'
 import { WIDE, drawFilm, type Take } from './film'
 import {
@@ -55,21 +55,18 @@ export function summary(p: Plan): string {
 export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
   const $ = <T extends HTMLElement>(id: string): T => root.querySelector<T>(`#${id}`)!
   const canvas = $<HTMLCanvasElement>('pc')
-  const strip = $<HTMLCanvasElement>('curve')
   const recordBtn = $<HTMLButtonElement>('record')
   const replayBtn = $<HTMLButtonElement>('replay')
   const exampleBtn = $<HTMLButtonElement>('example')
   const insane = $<HTMLInputElement>('insane')
   const status = $('demo-status')
   const title = $('demo-title')
-  const speeds = [...root.querySelectorAll<HTMLInputElement>('input[name=speed]')]
   const c = canvas.getContext('2d')!
 
   let mode: 'still' | 'recording' | 'playing' = 'still'
   let take: Take = exampleRecording()
   let own = false
-  let speed: ZoomSpeed = 'normal'
-  let plan = planTake(take, speed)
+  let plan = planTake(take, 'normal')
   let started = 0
   let at = 1.9
   let frame = 0
@@ -82,31 +79,6 @@ export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
     el.height = Math.max(1, Math.round(r.height * dpr))
   }
 
-  const drawStrip = (): void => {
-    const s = strip.getContext('2d')!
-    const dpr = Math.min(2, window.devicePixelRatio || 1)
-    const [w, h] = [strip.width / dpr, strip.height / dpr]
-    s.setTransform(dpr, 0, 0, dpr, 0, 0)
-    s.clearRect(0, 0, w, h)
-    const pad = 12
-    const span = mode === 'recording' ? RECORD_SEC : take.durationSec
-    const X = (t: number): number => pad + (t / span) * (w - pad * 2)
-    box(s, 0, h - 26, w, 26, 13, '#c93511')
-    if (mode === 'recording') {
-      box(s, 0, h - 26, Math.max(26, X(at) + pad), 26, 13, C.ink)
-    } else {
-      const Y = (z: number): number => h - 26 - ((z - 1) / Math.max(0.5, plan.peak - 1)) * (h - 34)
-      s.beginPath()
-      s.moveTo(X(0), h - 14)
-      for (let i = 0; i <= 240; i++) s.lineTo(X((span * i) / 240), Y(cameraAt(plan.path, (span * i) / 240).zoom))
-      s.lineTo(X(span), h - 14)
-      s.fillStyle = C.ink
-      s.fill()
-    }
-    for (const e of take.events) if (e.type === 'click' && e.t <= span) drawBall(s, X(e.t), h - 13, 8, 0.5)
-    if (mode !== 'recording') box(s, X(at) - 2, 0, 4, h, 2, C.white)
-  }
-
   const draw = (): void => {
     const k = canvas.width / DESK.width
     c.setTransform(k, 0, 0, k, 0, 0)
@@ -116,7 +88,6 @@ export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
       disc(c, DESK.width / 2 - 62, 44, at % 1 < 0.6 ? 10 : 7)
       text(c, `${Math.max(0, RECORD_SEC - at).toFixed(1)} s left`, DESK.width / 2 - 40, 52, 24, 650, C.white)
     } else drawFilm(c, take, plan.path, at, WIDE)
-    drawStrip()
   }
   const disc = (x: Ctx, px: number, py: number, r: number): void => {
     x.fillStyle = C.ember
@@ -149,10 +120,10 @@ export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
     replayBtn.disabled = mode === 'recording'
     exampleBtn.disabled = mode === 'recording'
     exampleBtn.hidden = !own
-    for (const s of [...speeds, insane]) s.disabled = mode === 'recording'
+    insane.disabled = mode === 'recording'
   }
   const play = (): void => {
-    plan = planTake(take, speed, insane.checked ? INSANE : 1)
+    plan = planTake(take, 'normal', insane.checked ? INSANE : 1)
     status.textContent = summary(plan)
     mode = 'playing'
     started = performance.now()
@@ -208,14 +179,6 @@ export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
     own = false
     play()
   })
-  for (const s of speeds) {
-    s.addEventListener('change', () => {
-      speed = s.value as ZoomSpeed
-      touched = true
-      play()
-    })
-  }
-
   insane.addEventListener('change', () => {
     touched = true
     play()
@@ -225,7 +188,6 @@ export function startDemo(root: HTMLElement, calm: MediaQueryList): void {
   labels()
   new ResizeObserver(() => {
     size(canvas)
-    size(strip)
     draw()
   }).observe(canvas)
   void document.fonts.load('750 20px "Mona Sans"').then(draw)

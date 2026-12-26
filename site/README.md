@@ -67,7 +67,8 @@ Not on the page on purpose: zooms that show the whole window that was clicked (0
 
 One word for one thing, because testers got lost: **zoom** is what moves the picture, **webcam** is your face (never "camera" for
 either), **recording** is the original, **video** is what comes out, **pretend PC** is what the demos play on. OBS, Claude Code and MCP are
-explained where they first matter. The page goes: what it does by itself, change it afterwards, steer it meanwhile.
+explained where they first matter. The page goes: what it does by itself, change it by telling an AI, try the zoom, steer it live.
+It was cut to less than half on 2026-12-26 (Diego: "too much information", AI much earlier). Something new on it replaces something old.
 
 ## How it works
 

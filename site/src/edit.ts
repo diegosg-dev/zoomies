@@ -164,15 +164,7 @@ export function startEdit(root: HTMLElement, calm: MediaQueryList): void {
   }
   const step = (s: Step): void => {
     const el = add('div', 'step', '')
-    const name = document.createElement('code')
-    name.textContent = s.tool
-    el.append(name, ` ${s.text}`)
-    if (s.args) {
-      const args = document.createElement('code')
-      args.className = 'args'
-      args.textContent = JSON.stringify(s.args, null, 1).replaceAll(/\n\s*/g, ' ')
-      el.append(args)
-    }
+    el.append(s.text)
     if (s.pictures) {
       const row = document.createElement('div')
       row.className = 'looks'
@@ -188,7 +180,7 @@ export function startEdit(root: HTMLElement, calm: MediaQueryList): void {
     }
   }
   const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, calm.matches ? 0 : ms))
-  const converse = async (r: Request): Promise<void> => {
+  const converse = async (r: Request, asked = true): Promise<void> => {
     const mine = ++talk
     busy = true
     stop()
@@ -202,7 +194,8 @@ export function startEdit(root: HTMLElement, calm: MediaQueryList): void {
     await wait(950)
     if (mine !== talk) return
     change(r.apply(edits))
-    canvas.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' })
+    // the example must never move the page under somebody who is reading
+    if (asked) canvas.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' })
     if (calm.matches) at = shownFrom(edits, r.from + 1.6)
     else play(r.from)
     for (const s of r.after) {
@@ -258,7 +251,7 @@ export function startEdit(root: HTMLElement, calm: MediaQueryList): void {
   const seen = new IntersectionObserver((e) => {
     if (!e[0]?.isIntersecting) return
     seen.disconnect()
-    if (!touched && !calm.matches) play(0)
+    if (!touched && !calm.matches) void converse(REQUESTS[0]!, false)
   }, { threshold: 0.6 })
   seen.observe(canvas)
 }
