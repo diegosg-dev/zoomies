@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
+import { downloadFor } from './download.mjs'
 import { handleWaitlistPost } from './waitlist.mjs'
 
 const ROOT = dirname(fileURLToPath(import.meta.url))
@@ -73,7 +74,7 @@ const server = createServer(async (req, res) => {
     return
   }
 
-  if (url.pathname === '/api/waitlist' && method === 'POST') {
+  if (process.env.WAITLIST === 'on' && url.pathname === '/api/waitlist' && method === 'POST') {
     await handleWaitlistPost(req, res)
     return
   }
@@ -84,7 +85,14 @@ const server = createServer(async (req, res) => {
     return
   }
 
-  let filePath = resolveStaticPath(url.pathname)
+  const download = downloadFor(url.pathname)
+  if (!download && url.pathname.startsWith('/download/')) {
+    res.statusCode = 404
+    res.end('Not Found')
+    return
+  }
+
+  let filePath = download?.path ?? resolveStaticPath(url.pathname)
   if (!filePath) {
     res.statusCode = 400
     res.end('Bad Request')
@@ -105,8 +113,9 @@ const server = createServer(async (req, res) => {
   }
 
   const ext = extname(filePath).toLowerCase()
-  const mime = MIME[ext] ?? 'application/octet-stream'
-  const cache = url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=300'
+  const mime = download?.mime ?? MIME[ext] ?? 'application/octet-stream'
+  const cache = download?.cache ?? (url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=300')
+  if (download?.attachment) res.setHeader('Content-Disposition', `attachment; filename="${download.attachment}"`)
 
   res.setHeader('Content-Type', mime)
   res.setHeader('Cache-Control', cache)

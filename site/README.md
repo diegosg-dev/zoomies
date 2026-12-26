@@ -8,17 +8,22 @@ this folder is needed, so it can be brought to any branch.
 | `npm install`, `npm run dev` | look at it while working on it (includes `/api/waitlist`) |
 | `npm run check` | types, tests and build |
 | `npm run build` | the finished static files in `dist/` |
-| `npm run start` | serve `dist/` and `POST /api/waitlist` on port 8080 (`server.mjs`) |
+| `npm run start` | serve `dist/` and `/download` on port 8080 (`server.mjs`) |
 
-## Waitlist & Start selling
+## Download, selling, waitlist
 
-While `price` or `checkoutUrl` in [src/config.ts](src/config.ts) is `null`, the pricing section shows a waitlist email form (`POST /api/waitlist`) instead of a buy button, noting the planned annual-license model without locking in a public price yet.
+The page has three states and picks the first that fits:
 
-- **How signups are stored:** `server.mjs` (and Vite dev/preview middleware) handles `POST /api/waitlist`, validates and deduplicates emails, rate-limits bursts in memory, and appends `{ "email": "...", "createdAt": "..." }` lines to `WAITLIST_FILE` (default: `site/data/waitlist.ndjson` locally, `/data/waitlist.ndjson` inside Docker). No cookies, IPs, or tracking headers are saved.
-- **Persistent storage on the VPS:** mount a persistent volume at `/data` in VPSAgent (or set `WAITLIST_FILE`) so waitlist signups survive container rebuilds.
-- **Purely static hosts:** `npm run build` still outputs standalone static files in `dist/`, though `POST /api/waitlist` requires `server.mjs` (or a host proxy/function at `/api/waitlist`).
+1. **On sale:** `price` and `checkoutUrl` in [src/config.ts](src/config.ts) are both filled in. Every button buys.
+2. **Download:** the server has `/download/latest.yml` and the installer it names. Every button downloads it, with version and size read from that file.
+3. **Not out yet:** neither. The buttons lead to the price tag, which says so.
 
-To open sales, fill in `price` and `checkoutUrl` in [src/config.ts](src/config.ts) and build again. Every buy button, the price tag and the text next to it change automatically, and the waitlist form hides itself. With only one of the two, or a link that is not `https:`, the site stays in waitlist mode.
+**To offer a download**, put `Zoomies-Setup-<version>.exe` and `latest.yml` from the app's `dist/` into `/data/download` on the server, the installer first. Nothing has to be
+built again. To take it back, remove `latest.yml`. The server hands out only files with those names. The same address, `https://<site>/download`, works as the
+app's update source. Neither file belongs in git.
+
+**The waitlist** is switched off (Diego, 2026-12-26). To bring it back, set `waitlist: true` in the config and `WAITLIST=on` for the server; addresses then go to
+`WAITLIST_FILE` (`/data/waitlist.ndjson`). It needs a privacy notice first.
 
 Nothing on the page takes money, sets cookies or loads from another server. The payment page belongs to the shop (Stripe, Paddle, Lemon Squeezy, ...).
 
@@ -26,8 +31,8 @@ Nothing on the page takes money, sets cookies or loads from another server. The 
 
 With VPSAgent, as a new app from GitHub: repository `diegosg-dev/zoomies`, branch `website`,
 Dockerfile path `site/Dockerfile`, port 8080. The container runs the unprivileged Node 24 server
-(`server.mjs`) serving `dist/` (with byte-range support for MP4 video) and `POST /api/waitlist`.
-Mount a volume at `/data` so `/data/waitlist.ndjson` persists across deploys. The Dockerfile path
+(`server.mjs`) serving `dist/` and `/download`, with byte ranges, so that a broken download can go on.
+Mount a volume at `/data`, or the installer is gone after every rebuild. The Dockerfile path
 matters: left on "auto", VPSAgent finds the desktop app in the top folder and builds that instead.
 The repository is private, so VPSAgent needs a saved GitHub token that can read it.
 
@@ -37,7 +42,7 @@ The repository is private, so VPSAgent needs a saved GitHub token that can read 
 - [ ] The app's `package.json` says MIT, which lets any buyer pass the app on for free. Decide the licence.
 - [ ] The app ships FFmpeg (GPL) and libuiohook (LGPL): their source has to be offered with it.
 - [ ] Terms, refunds, privacy notice, and who the seller is. Not written, because they are legal choices.
-- [ ] `og:image` in `index.html` has to become a full address (`https://.../share.png`).
+- [ ] `og:image` in `index.html` names https://zoomies.vps.sgdev.es. Change it with the domain.
 - [ ] Every promise below is true for the version that is sold.
 
 | The page says | Comes from | Still to prove |
@@ -81,4 +86,4 @@ explained where they first matter. The page goes: what it does by itself, change
 - With "reduce motion" switched on, the page cuts between scenes and nothing plays by itself.
 
 Font: Mona Sans, SIL Open Font License ([src/fonts/OFL.txt](src/fonts/OFL.txt)).
-`public/share.png` is a screenshot of the first screen at 1200 x 630.
+`public/share.png` and `public/icon.svg` come from the brand kit (`brand/files` on the app's branch, `share.png` and `mark-small.svg`); `BRAND.md` there says how everything sounds and looks.

@@ -50,7 +50,7 @@ export function startWaitlist(form: HTMLFormElement | null): void {
       if (data.status === 'already_joined') {
         setStatus('You’re already on the list. We’ll write the day Zoomies is ready.', 'already')
       } else {
-        setStatus('Good dog. You’re on the list — we’ll email you when Zoomies is ready.', 'joined')
+        setStatus('Good dog. You’re on the list. We’ll email you when Zoomies is ready.', 'joined')
       }
     } catch {
       setStatus('Could not reach the waitlist right now. Please try again in a moment.', 'error')

@@ -5,6 +5,7 @@ import {
 } from './changes'
 import { saleOf, shop } from './config'
 import { INSANE, planTake, summary } from './demo'
+import { installerFrom } from './download'
 import { THROW, deskAt, dogAt, exampleRecording } from './desktop'
 import { cameraAt, visibleRect } from './engine/planner/zoomPlanner'
 import { CUES } from './live'
@@ -22,6 +23,17 @@ describe('selling', () => {
   })
   it('refuses a payment page that is not https', () => {
     for (const checkoutUrl of ['http://pay.example', 'javascript:alert(1)', 'soon']) expect(saleOf({ ...ready, checkoutUrl }).open).toBe(false)
+  })
+})
+
+describe('the download', () => {
+  const yml = 'version: 0.21.0\nfiles:\n  - url: Zoomies-Setup-0.21.0.exe\n    sha512: abc==\n    size: 155944334\npath: Zoomies-Setup-0.21.0.exe\n'
+  it('is described by latest.yml', () => {
+    expect(installerFrom(yml)).toEqual({ version: '0.21.0', href: './download/Zoomies-Setup-0.21.0.exe', size: '149 MB' })
+    expect(installerFrom(yml.replaceAll('\n', '\r\n'))?.version).toBe('0.21.0')
+  })
+  it('is not offered for anything else a server may answer', () => {
+    for (const bad of ['', '<!doctype html>', 'version: 0.21.0\npath: https://evil.example/x.exe', yml.replace('path: Zoomies-Setup-0.21.0', 'path: Zoomies-Setup-0.20.0')]) expect(installerFrom(bad)).toBeNull()
   })
 })
 

@@ -62,7 +62,7 @@ html:not(.js) .dive { padding-top: 100px; }
 .js .words { visibility: hidden; }
 .hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 24px 5vw; align-items: end; }
 .js .hero { inset: auto 0 0; padding-bottom: clamp(28px, 6vh, 64px); }
-.hero h1 { font-size: clamp(32px, min(4.5vw, 6.6vh), 68px); }
+.hero h1 { font-size: clamp(32px, min(5vw, 8vh), 84px); }
 .hero p { font-size: clamp(17px, 1.45vw, 21px); max-width: 32em; }
 .hero .actions { margin-top: 20px; }
 .js .words { left: 0; top: 0; bottom: 0; width: 41%; display: grid; align-content: center; gap: 20px; transform-origin: 100% 50%; }
@@ -238,7 +238,7 @@ footer .actions { justify-content: center; margin-top: 30px; }
 }
 @media (max-width: 760px), (max-aspect-ratio: 95/100) {
   .hero, .intro { grid-template-columns: 1fr; gap: 14px; }
-  .hero h1 { font-size: clamp(29px, 8vw, 60px); }
+  .hero h1 { font-size: clamp(29px, 10vw, 68px); }
   .js .words { width: auto; right: 0; top: auto; bottom: 0; align-content: start; gap: 12px; min-height: 36%; padding-bottom: 32px; transform-origin: 50% 0; }
   .js .words h2 { font-size: clamp(30px, 8.4vw, 60px); }
 }

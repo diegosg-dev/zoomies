@@ -3,6 +3,7 @@ import { drawDog, letteringSvg, track, type Pt } from './art'
 import { saleOf, shop } from './config'
 import { startDemo } from './demo'
 import { startDive } from './dive'
+import { findInstaller, type Installer } from './download'
 import { startEdit } from './edit'
 import { startLive } from './live'
 import { startWaitlist } from './waitlistClient'
@@ -10,7 +11,7 @@ import { startWaitlist } from './waitlistClient'
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 document.documentElement.classList.add('js')
 
-/* ---------- the shop: the page is written for "not on sale", this opens it ---------- */
+/* ---------- the shop: the page is written for "not out yet", this opens it ---------- */
 const sale = saleOf(shop)
 if (sale.open) {
   for (const a of document.querySelectorAll<HTMLAnchorElement>('[data-buy]')) {
@@ -21,10 +22,29 @@ if (sale.open) {
   document.querySelector('#tag-note')!.textContent = 'per year'
   document.querySelector('#price-title')!.textContent = 'One price, all of it.'
   document.querySelector('#price-text')!.textContent = shop.terms
-  const waitlistForm = document.querySelector<HTMLElement>('#waitlist')
-  const priceActions = document.querySelector<HTMLElement>('#price-actions')
-  if (waitlistForm) waitlistForm.hidden = true
-  if (priceActions) priceActions.hidden = false
+} else {
+  void findInstaller().then((found) => {
+    if (found) offer(found)
+    else if (shop.waitlist) document.querySelector<HTMLElement>('#waitlist')!.hidden = false
+  })
+}
+
+/** An installer lies on the server: every button that said "when" now downloads it. */
+function offer({ version, href, size }: Installer): void {
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('[data-buy]')) {
+    a.href = href
+    a.textContent = a.classList.contains('small') ? 'Download' : 'Download for Windows'
+  }
+  // in the first picture, getting it now comes before trying it
+  const [first, second] = document.querySelectorAll<HTMLAnchorElement>('.hero .button')
+  first!.classList.add('plain')
+  second!.classList.remove('plain')
+  second!.after(first!)
+  document.querySelector('#price-title')!.textContent = 'Off the leash.'
+  document.querySelector('#price-text')!.textContent =
+    `Version ${version}${size ? `, ${size}` : ''}. Windows may say it doesn’t know the publisher: choose “More info”, then “Run anyway”. We’re planning a simple annual license, and the price will go on this tag.`
+  document.querySelector('#tag-price')!.textContent = 'Fetch!'
+  document.querySelector('#tag-note')!.textContent = 'price comes later'
 }
 if (shop.supportEmail) {
   const a = document.querySelector<HTMLAnchorElement>('#support')!

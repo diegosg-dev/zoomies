@@ -12,6 +12,8 @@ export interface Shop {
   checkoutUrl: string | null
   /** what the price means, shown next to it */
   terms: string
+  /** ask for e-mail addresses while it is not on sale. The server needs WAITLIST=on as well */
+  waitlist: boolean
   /** shown in the footer when set */
   supportEmail: string | null
 }
@@ -20,6 +22,7 @@ export const shop: Shop = {
   price: null,
   checkoutUrl: null,
   terms: 'Annual license for Windows. No account or cloud.',
+  waitlist: false,
   supportEmail: null
 }
 
