@@ -477,7 +477,7 @@ export class AgentService {
     })
   }
 
-  private async export(name: string | undefined, { size = 1080, fps = 60 }: { size?: number; fps?: number }, who: string): Promise<AgentContent[]> {
+  private async export(name: string | undefined, { size = 1080, fps = 60, steady = false }: { size?: number; fps?: number; steady?: boolean }, who: string): Promise<AgentContent[]> {
     this.free()
     const { dir, meta } = await this.at(name)
     const sizes = videoSizes(meta.manifest.screen, meta.project.aspect).map((s) => s.short)
@@ -485,7 +485,7 @@ export class AgentService {
     if (fps !== 30 && fps !== 60) throw new Error('fps: 30 or 60.')
     return this.start('export', dir, () => this.host.cancelExport(), async (say) => {
       this.host.tell(`${who} is exporting the video.`)
-      const r = await this.host.export(dir, { size, fps }, (part) => say(`${Math.floor(part * 100)}%`))
+      const r = await this.host.export(dir, { size, fps, steady }, (part) => say(`${Math.floor(part * 100)}%`))
       this.host.tell('The video is ready.', r.outPath)
       return `The video is ready: ${r.outPath} (${(r.bytes / 1e6).toFixed(1)} MB)${r.srtPath ? `, captions: ${r.srtPath}` : ''}${r.chapters ? `\nChapters for the description:\n${r.chapters}` : ''}`
     })

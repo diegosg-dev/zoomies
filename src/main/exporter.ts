@@ -124,7 +124,7 @@ export async function exportVideo(job: ExportJob): Promise<ExportResult> {
   const outPath = exportPath(job.folder, { createdAt: manifest.createdAt, title: project.title, aspect })
   // next to the recording, so an interrupted export leaves nothing among the user's videos
   const picture = join(job.dir, 'export.tmp.mp4')
-  const request = { meta, media: job.media, cuts: timeline?.cuts ?? [], out: { width, height }, fps, aspect }
+  const request = { meta, media: job.media, cuts: timeline?.cuts ?? [], out: { width, height }, fps, steady: job.options.steady === true, aspect }
   const soundPath = join(job.dir, 'export.tmp.m4a')
   const giveUp = new AbortController()
   // made while the picture is being made

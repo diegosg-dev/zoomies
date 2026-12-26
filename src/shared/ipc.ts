@@ -34,6 +34,8 @@ export interface ExportOptions {
   /** along the short side: 720, 1080, 1440 or 2160 */
   size: number
   fps: number
+  /** every picture is in the file, also those that look like the one before; for editing programs */
+  steady?: boolean
 }
 
 export interface ExportProgress {

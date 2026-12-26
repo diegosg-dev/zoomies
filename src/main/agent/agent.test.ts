@@ -26,6 +26,7 @@ let told: string[]
 let asked: StillsRequest[]
 let host: AgentHost
 let finish: (r: ExportResult) => void
+let wanted: unknown = null
 let focus: EditorFocus | null
 let cancelExport: () => void
 /** the file in the recording's folder */
@@ -116,7 +117,8 @@ beforeEach(() => {
       return { background: { color: '#112233', paddingPx: 10, cornerRadiusPx: 5, backdrop: 'image', image: 'background-1.png' }, aspect: '1:1' }
     },
     captions: async (_d, m) => sanitizeProject({ ...m.project, captions: { enabled: true, segments: [{ id: 'cap-0', startSec: 1, endSec: 2, text: 'Hi', words: null }] } }),
-    export: (_d, _o, onProgress) => new Promise((ok, no) => {
+    export: (_d, options, onProgress) => new Promise((ok, no) => {
+      wanted = options
       onProgress(0.4)
       finish = ok
       cancelExport = () => no(new Error('Export cancelled'))
@@ -369,7 +371,8 @@ describe('AgentService', () => {
 
   it('exports in the background, one at a time', async () => {
     await expect(call('export', { size: 999 })).rejects.toThrow('720, 1080, 1440')
-    expect(await said(call('export'))).toContain('Still working on the export of rec-1: 40%')
+    expect(await said(call('export', { steady: true }))).toContain('Still working on the export of rec-1: 40%')
+    expect(wanted).toEqual({ size: 1080, fps: 60, steady: true })
     await expect(call('make_captions')).rejects.toThrow('still busy with the export')
     finish({ outPath: 'C:\\v.mp4', srtPath: null, chapters: '0:00 Hello', bytes: 5e6 })
     expect(await said(call('check_job'))).toBe('The video is ready: C:\\v.mp4 (5.0 MB)\nChapters for the description:\n0:00 Hello')

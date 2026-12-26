@@ -1304,3 +1304,17 @@ The MCP part of `check:agent`, changed for Linux in a temporary copy, with a rea
 - **Film this** leads to the recorder with that plan as the next recording; the start screen now says "Next recording: …" under the recorder. The cards of plans also name their topics.
 - The list of topics without a plan is still a popup. Links from a plan open only when they are http or https.
 - **Checked:** typecheck, build, all tests, and the page in the real app by script, also in the smallest window. **Not checked:** a recording made from the new page, a real link opening in the browser.
+
+## Exports for other editing programs — 2026-12-26 (roadmap 2.5) — version 0.21.0
+
+Made on the server (Linux, no graphics card, no Windows). The open steps before 2.5 need a real Windows computer or Diego.
+
+- **"For another editing program"** in the export window, off at first; `steady` in the tool `export`. The file then has a constant frame rate: a picture that looks like the one before is
+  written again, but not drawn again. Without it exports stay as they were.
+- **`npm run check:export`** (new, about 10 s without the build): exports a recording with flashes and beeps through the window, both ways, and reads the files like a program that counts pictures.
+  Usual: up to 33 s apart after 38 s, because the screen hardly moves. Constant: 5 ms, the same from start to end, with nine silences cut out.
+- **What it costs**, encoding on the processor: a still screen 1.12 -> 1.30 MB and 1.3 -> 2.2 s. With camera and zooms (20 s) 16.2 -> 16.3 MB; 28 -> 31 s at 60 fps, 16 -> 22 s at 30 fps, one run each.
+- **In Blender's video editor** (4.2, picture on its timeline, sound measured in the file): both kinds have every flash on its beep. So programs that read the times are fine with the usual export too.
+
+**Checked:** 709/709 tests, typecheck, build. Both kinds show the same pictures: identical at 30 fps, at 60 fps never below 48 dB.
+**Not checked:** DaVinci Resolve and Premiere; the graphics card's encoder, whose time and file size will differ; anything on Windows.

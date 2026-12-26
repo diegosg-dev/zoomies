@@ -62,9 +62,11 @@ Most checks so far used made-up recordings or a small test window.
 - [ ] **2.4 Breaking it on purpose:** unplug the microphone, close the filmed window, fill
   the disk, lock the screen, sleep, change the display scaling, kill the app.
   *Done when* each one ends in a usable recording or a clear message.
-- [ ] **2.5 Exports elsewhere.** The redesign's exports have a variable frame rate.
+- [x] **2.5 Exports elsewhere** (0.21.0, 2026-12-26). The redesign's exports have a variable frame rate.
   *Done when* one imports in sync into DaVinci Resolve or another common editor, or there is a
   "constant frame rate" choice that does.
+  The choice is there: "For another editing program" in the export window, `steady` for AI programs. In Blender's video editor every flash is on its beep;
+  so is the usual export there. DaVinci Resolve and Premiere themselves have not been tried (TRY-ON-WINDOWS.md 5).
 
 ## 3. The promise: no editing needed
 

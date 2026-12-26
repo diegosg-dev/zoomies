@@ -29,6 +29,8 @@ export interface RenderRequest {
   cuts: CutRange[]
   out: ScreenSize
   fps: number
+  /** a constant frame rate: pictures that look like the one before are written too */
+  steady?: boolean
   aspect: VideoAspect
   /** skip hardware encoding, after it has failed once */
   software: boolean
@@ -42,7 +44,7 @@ export interface EncoderFormat {
 }
 
 /** Single pictures of the finished video, or of the bare recording (`raw`). */
-export interface StillsRequest extends Omit<RenderRequest, 'fps'> {
+export interface StillsRequest extends Omit<RenderRequest, 'fps' | 'steady'> {
   /** moments of the recording, in order */
   at: number[]
   raw: boolean

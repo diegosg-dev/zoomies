@@ -150,7 +150,9 @@ export function follow(source: Source, times: Iterable<number>, keepAll = false,
  * them side by side, and the parts are written in their order.
  *
  * A picture that looks like the one before is not drawn or encoded again: the
- * earlier one is simply shown for longer.
+ * earlier one is simply shown for longer. Editing programs that count pictures
+ * instead of reading their times lose the sound that way, so for them (`steady`)
+ * it is written again, still without drawing it.
  */
 export async function render(bridge: EngineBridge, req: RenderRequest): Promise<{ frames: number }> {
   cancelled = false
@@ -364,6 +366,8 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
       let tops: OverlayReader | null = null
       const hasOverlays = plan.overlays.length > 0
       const noTop = () => null
+      /** the picture that was drawn last, for writing it again */
+      let again: VideoFrame | null = null
       try {
         for (const s of parted()) {
           if (s.i >= writing + ahead) {
@@ -380,6 +384,17 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
           }
           let size = 0
           let key = -Infinity
+          const encode = async (frame: VideoFrame, j: number): Promise<void> => {
+            size++
+            const isKey = j - key >= keyEvery
+            if (isKey) key = j
+            encoder.encode(frame, { keyFrame: isKey })
+            while (encoder.encodeQueueSize >= queueLimit) {
+              check()
+              await new Promise((r) => encoder.addEventListener('dequeue', r, { once: true }))
+            }
+          }
+          const timing = (j: number): { timestamp: number; duration: number } => ({ timestamp: Math.round((j * 1e6) / fps), duration: Math.round(1e6 / fps) })
           for (let j = s.start; j < s.end; j++) {
             check()
             const t = sourceTime(j)
@@ -393,36 +408,33 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
             const repeats = last !== null && j < total - 1 && j - last.j < longest &&
               last.screen === now.screen && last.webcam === now.webcam && last.tops === now.tops && looksSame(last.scene, scene)
             if (repeats) {
+              if (again) {
+                const frame = new VideoFrame(again, timing(j))
+                await encode(frame, j).finally(() => frame.close())
+              }
               report(null, s.i === writing)
               continue
             }
             last = now
-            size++
-            const isKey = j - key >= keyEvery
-            if (isKey) key = j
             let surface = composeScene(kit!, scene)
             if (!surface) {
               const fb = ensureFallback()
               drawScene(fb.ctx, kit!, scene)
               surface = fb.canvas
             }
-            const frame = new VideoFrame(surface, { timestamp: Math.round((j * 1e6) / fps), duration: Math.round(1e6 / fps), alpha: 'discard' })
-            try {
-              encoder.encode(frame, { keyFrame: isKey })
-            } finally {
-              frame.close()
-            }
+            const frame = new VideoFrame(surface, { ...timing(j), alpha: 'discard' })
+            // before anything waits: other lanes draw on the same surfaces
             report(surface, s.i === writing)
-            while (encoder.encodeQueueSize >= queueLimit) {
-              check()
-              await new Promise((r) => encoder.addEventListener('dequeue', r, { once: true }))
-            }
+            again?.close()
+            again = req.steady ? frame : null
+            await encode(frame, j).finally(() => { if (!req.steady) frame.close() })
           }
           parts[s.i]!.size = size
           scheduleFlush()
         }
         await encoder.flush()
       } finally {
+        again?.close()
         if (fallback.canvas) {
           fallback.canvas.width = 0
           fallback.canvas.height = 0

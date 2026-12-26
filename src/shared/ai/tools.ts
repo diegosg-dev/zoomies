@@ -215,7 +215,8 @@ export const TOOLS: readonly Tool[] = [
     name: 'export', title: 'Export the video', annotations: writes,
     description: "Make the finished MP4 in the user's folder for videos. Never replaces an earlier one. Only when the user asked for it. Can take minutes: use check_job.",
     inputSchema: object({
-      recording, size: { type: 'number', description: '720, 1080 (normal), 1440 or 2160; never far above the recording' }, fps: { type: 'number', description: '60 (normal) or 30' }
+      recording, size: { type: 'number', description: '720, 1080 (normal), 1440 or 2160; never far above the recording' }, fps: { type: 'number', description: '60 (normal) or 30' },
+      steady: flag('a constant frame rate, for going on in DaVinci Resolve, Premiere or another editing program')
     })
   },
   {

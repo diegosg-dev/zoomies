@@ -4,7 +4,7 @@ import { videoBitrate, videoSizes } from '../shared/render/scenePlan'
 import { copyChapters } from './chaptersPanel'
 import type { EditorSession } from './editorSession'
 import { api, editor, exporting, exportOpen, exportPicture, failed, settings, startExport, type ExportState } from './store'
-import { Brackets, Dialog, Icon, IconButton, Segmented } from './ui'
+import { Brackets, Dialog, Icon, IconButton, Segmented, Switch } from './ui'
 
 const megabytes = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`)
 const nameOf = (path: string): string => path.split(/[\\/]/).pop() ?? path
@@ -15,6 +15,7 @@ function Choose({ session }: { session: EditorSession }) {
   const sizes = videoSizes(screen, project.aspect)
   const [short, setShort] = useState<number>(1080)
   const [fps, setFps] = useState<number>(60)
+  const [steady, setSteady] = useState(false)
   const size = sizes.find((s) => s.short === short) ?? sizes[sizes.length - 1]!
   const { duration } = session.time.value
   useEffect(() => {
@@ -31,12 +32,13 @@ function Choose({ session }: { session: EditorSession }) {
         <h3>Motion</h3>
         <Segmented label="Frames per second" value={fps as number} onChange={(v) => setFps(v)} options={[{ value: 60, label: '60 fps', title: 'Smoothest' }, { value: 30, label: '30 fps', title: 'Smaller file, faster to make' }]} />
       </div>
+      <Switch on={steady} label="For another editing program" hint="A constant frame rate, so that sound and picture stay together there" onChange={setSteady} />
       <p class="export-facts tabular">
         {clock(duration)} · {size.width} × {size.height} · up to {megabytes((videoBitrate(size.width, size.height, fps) * duration) / 8)}
       </p>
       <footer>
         <span class="path" title={settings.value?.exportsFolder}>{settings.value?.exportsFolder}</span>
-        <button type="button" class="button primary big" autofocus onClick={() => void startExport(session, { size: size.short, fps })}>
+        <button type="button" class="button primary big" autofocus onClick={() => void startExport(session, { size: size.short, fps, steady })}>
           <Icon name="export" />Export video
         </button>
       </footer>

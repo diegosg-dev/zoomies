@@ -52,6 +52,7 @@ describe('the commands', () => {
     expect(argsFrom(look, ['--at', '3,5.5', '--raw', '--recording', 'rec-1'], none)).toEqual({ at: [3, 5.5], raw: true, recording: 'rec-1' })
     expect(argsFrom(look, ['--at=[2]', '--raw', 'false'], none)).toEqual({ at: [2], raw: false })
     expect(argsFrom(toolOf('export')!, ['--size', '720'], none)).toEqual({ size: 720 })
+    expect(argsFrom(toolOf('export')!, ['--fps', '30', '--steady'], none)).toEqual({ fps: 30, steady: true })
   })
   it('take everything else as JSON', () => {
     expect(argsFrom(toolOf('edit')!, ['--recording', 'r', '-'], () => '{"cut":[{"start":1,"end":2}]}')).toEqual({ recording: 'r', cut: [{ start: 1, end: 2 }] })

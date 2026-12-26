@@ -195,8 +195,8 @@ Measured with other people's voices on Linux. Whether yours sounds good only you
   a stand-in for the speech program.* If it says that the "Visual C++
   Redistributable" is needed, install it from the link shown.
 - Your own picture as background.
-- Open an exported video in your editing program and upload one to YouTube. Since
-  0.5.0 exports have a variable frame rate; sound and picture must stay together.
+- Export with "For another editing program" on and open it in DaVinci Resolve or your own editing program: sound and
+  picture stay together to the end. Upload one made without it to YouTube; that kind has a variable frame rate.
 - Dragging the finished file from the export window into a folder or browser.
 
 ## 6. When things go wrong
