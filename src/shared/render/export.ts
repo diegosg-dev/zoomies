@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
 import { readRecordingMeta } from '../recording/io'
+import { cameraStart } from '../recording/types'
 import { finishExport, planCuts } from './finish'
 import { bufferPicture, createRasterizer } from './frameRenderer'
 import { openPipedFrameSource } from './frameSource'
@@ -108,7 +109,7 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
     for (let j = 0; j < totalFrames; j++) {
       const t = timeline ? timeline.toOld(j / outFps) : j / outFps
       await screen.seek(t)
-      if (webcam) await webcam.seek(t - (meta.manifest.webcamOffsetSec ?? 0))
+      if (webcam) await webcam.seek(t - cameraStart(meta.manifest, meta.project))
       const px = draw(sceneAt(plan, t, screen.picture, webcam?.picture ?? null))
       if (!encoder.stdin.write(Buffer.from(px.buffer, px.byteOffset, px.byteLength))) {
         // also wake up when the encoder dies, or this would wait forever

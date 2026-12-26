@@ -16,6 +16,8 @@ export interface TrackRequest {
   mic: string | null
   webcam: string | null
   systemAudio: boolean
+  /** the clock that stamps a camera's pictures (since the computer was started), minus the wall clock, in ms; pages cannot read it */
+  ticksMinusWallMs: number
 }
 
 export type TrackName = 'mic' | 'webcam' | 'systemAudio'

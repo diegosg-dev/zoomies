@@ -2,7 +2,7 @@ import { segmentsToSchedule, splitSegments, type TimelineMap } from '../shared/a
 import { voiceWish, type VoiceWish } from '../shared/audio/voice'
 import { effectiveTimeline, nextStart } from '../shared/edit/cuts'
 import type { RecordingLoad } from '../shared/ipc'
-import type { ProjectFile } from '../shared/recording/types'
+import { cameraStart, type ProjectFile } from '../shared/recording/types'
 import { loadBackdrop, loadOverlayImages } from '../shared/render/backdropImage'
 import { browserKit } from '../shared/render/browserKit'
 import { loadCaptionFont } from '../shared/render/captionFont'
@@ -129,7 +129,6 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   const { canvas, load } = opts
   const { meta, media } = load
   const recorded = meta.manifest.durationSec
-  const webcamOffset = meta.manifest.webcamOffsetSec ?? 0
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw new Error('canvas is not available')
   // Single video slot per track (preview only shows 1 frame at a time); cache bare bg for smooth sliders
@@ -198,6 +197,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   }
 
   let project = opts.project
+  const webcamStart = (): number => cameraStart(meta.manifest, project)
   let plan!: ScenePlan
   let timeline: TimelineMap | null = null
   let playing = false
@@ -443,12 +443,12 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     const next = nextStart(timeline, moment)
     screen.prepare(next)
     // On low-spec PCs, avoid opening a 4th hardware video decoder just for the small webcam bubble at cuts
-    if (!lowSpec) webcam?.prepare(next === null ? null : Math.max(0, next - webcamOffset))
+    if (!lowSpec) webcam?.prepare(next === null ? null : Math.max(0, next - webcamStart()))
   }
   const place = (t: number): void => {
     const moment = toOld(t)
     screen.place(moment)
-    webcam?.place(moment - webcamOffset)
+    webcam?.place(moment - webcamStart())
     steerClips(false)
     prepareCut(moment)
   }
@@ -467,7 +467,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     }
     const moment = toOld(t)
     screen.steer(moment)
-    webcam?.steer(moment - webcamOffset)
+    webcam?.steer(moment - webcamStart())
     steerClips(true)
     prepareCut(moment)
     draw()
@@ -529,9 +529,10 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       // stay at the same moment of the recording when cuts change
       const moment = toOld(now())
       const prevCuts = timeline?.cuts
+      const prevStart = webcamStart()
       project = next
       applyProject()
-      if (!sameCuts(prevCuts, timeline?.cuts)) player.seekMoment(moment)
+      if (!sameCuts(prevCuts, timeline?.cuts) || webcamStart() !== prevStart) player.seekMoment(moment)
       else {
         if (!playing) steerClips(false)
         draw()

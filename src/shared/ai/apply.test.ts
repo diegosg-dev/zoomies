@@ -3,7 +3,7 @@ import { effectiveCuts } from '../edit/cuts'
 import { effectiveZoomSegments, zoomBlocks } from '../planner/projectEdits'
 import type { RecordingMeta } from '../recording/io'
 import { sanitizeProject } from '../recording/project'
-import { defaultProjectFile, type ProjectFile, type RecordedEvent } from '../recording/types'
+import { cameraStart, defaultProjectFile, type ProjectFile, type RecordedEvent } from '../recording/types'
 import { applyEdit, EditRefused, type EditRequest } from './apply'
 import { problemsOf } from './schema'
 import { toolOf } from './tools'
@@ -38,6 +38,15 @@ const refused = (ask: EditRequest, of = meta()): string => {
 const cutsOf = (p: ProjectFile) => effectiveCuts(silences, p, 60)
 
 describe('applyEdit', () => {
+  it('shows the camera earlier when the lips come after the voice', () => {
+    const { project } = edit({ look: { camera_earlier: 0.24 } })
+    expect(project.cameraEarlierSec).toBe(0.24)
+    // the file of the camera began 0.295 s before the screen, as recorded; really it was earlier
+    expect(cameraStart({ webcamOffsetSec: -0.295 }, project)).toBeCloseTo(-0.535)
+    expect('cameraEarlierSec' in edit({ look: { camera_earlier: 0 } }, meta(project)).project).toBe(false)
+    expect(refused({ look: { camera_earlier: 0.2 } }, meta({}, false))).toContain('this recording has no camera')
+  })
+
   it('cuts, trims, and brings back what was cut by hand or for silence', () => {
     const { project, summary } = edit({ cut: [{ start: 10, end: 20 }], trim: { start: 1, end: 58 } })
     expect(cutsOf(project)).toEqual([{ start: 0, end: 1 }, { start: 5, end: 8 }, { start: 10, end: 20 }, { start: 50, end: 52 }, { start: 58, end: 60 }])

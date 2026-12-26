@@ -1,5 +1,6 @@
 import { makeTimelineMap } from '../shared/audio/silence'
 import type { StillsRequest } from '../shared/engineApi'
+import { cameraStart } from '../shared/recording/types'
 import { loadBackdrop } from '../shared/render/backdropImage'
 import { browserKit } from '../shared/render/browserKit'
 import { loadCaptionFont } from '../shared/render/captionFont'
@@ -44,7 +45,7 @@ export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
     const onSheet = sheet?.getContext('2d', { alpha: false })
     // a little later, so that rounding cannot select the picture before
     const screenFrames = follow(screen, req.at.map((t) => t + 0.004), false, 's')
-    const webcamFrames = webcam ? follow(webcam, req.at.map((t) => Math.max(0, t + 0.004 - (manifest.webcamOffsetSec ?? 0))), !kit.optics, 'w') : null
+    const webcamFrames = webcam ? follow(webcam, req.at.map((t) => Math.max(0, t + 0.004 - cameraStart(manifest, project))), !kit.optics, 'w') : null
     const tops = onTop?.read(req.at) ?? null
     const made: Uint8Array[] = []
     try {

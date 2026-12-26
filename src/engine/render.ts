@@ -1,3 +1,4 @@
+import { cameraStart } from '../shared/recording/types'
 import {
   EncodedPacket, EncodedPacketSink, EncodedVideoPacketSource, Input, Mp4OutputFormat, Output, StreamTarget, UrlSource,
   VideoSampleSink, type InputVideoTrack, type StreamTargetChunk, type VideoSample
@@ -348,7 +349,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
       const screenFrames = follow(screen, times(0), false, 's')
       // With single-pass WebGL2 compositing, webcam frames upload straight from VideoFrame to GPU texture
       // with zero intermediate 1080p 2D canvas copy.
-      const webcamFrames = webcam ? follow(webcam, times(meta.manifest.webcamOffsetSec ?? 0), !useGpuCompose, 'w') : null
+      const webcamFrames = webcam ? follow(webcam, times(cameraStart(meta.manifest, meta.project)), !useGpuCompose, 'w') : null
       let tops: OverlayReader | null = null
       try {
         for (const s of parted()) {

@@ -1,3 +1,4 @@
+import { watchFirstPicture } from './firstPicture'
 import { loudness } from '../shared/audio/loudness'
 import type { EngineBridge, EngineSink, StartedTracks, TrackName, TrackRequest } from '../shared/engineApi'
 
@@ -58,10 +59,10 @@ function writer(bridge: EngineBridge) {
   let queue: Promise<void> = Promise.resolve()
   let failed: Error | null = null
   return {
-    add(sink: EngineSink, data: Blob): void {
+    add(sink: EngineSink | Promise<EngineSink>, data: Blob): void {
       if (data.size === 0) return
       queue = queue
-        .then(async () => bridge.write(sink, new Uint8Array(await data.arrayBuffer())))
+        .then(async () => bridge.write(await sink, new Uint8Array(await data.arrayBuffer())))
         .catch((e: unknown) => void (failed ??= e instanceof Error ? e : new Error(String(e))))
     },
     async done(): Promise<void> {
@@ -73,6 +74,9 @@ function writer(bridge: EngineBridge) {
 
 /** a camera recorder that delivers nothing for this long has died */
 const DEAD_MS = 5000
+/** the first picture has always arrived when the recorder reports its start; this is only for a camera that hangs */
+const PICTURE_MS = 500
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 /**
  * The camera is encoded on the graphics chip, next to the screen and whatever
@@ -80,7 +84,7 @@ const DEAD_MS = 5000
  * while, without a word, and the face stood still for the rest of the video.
  * So it is watched, and started again in a new file if that happens.
  */
-async function beginCamera(bridge: EngineBridge, stream: MediaStream, options: MediaRecorderOptions): Promise<number> {
+async function beginCamera(bridge: EngineBridge, stream: MediaStream, options: MediaRecorderOptions, ticksMinusWallMs: number): Promise<number> {
   const writes = writer(bridge)
   let recorder: MediaRecorder
   let wanted = true
@@ -90,25 +94,34 @@ async function beginCamera(bridge: EngineBridge, stream: MediaStream, options: M
   finished.catch(() => undefined) // reported by stopTracks
   const record = (first: boolean): Promise<number> => {
     const r = new MediaRecorder(stream, options)
+    const picture = watchFirstPicture(stream.getVideoTracks()[0]!, wallClock, () => wallClock() + ticksMinusWallMs)
     recorder = r
     heard = performance.now()
-    let from: number | undefined
-    return new Promise<number>((res, rej) => {
+    const started = new Promise<number>((res, rej) => {
       r.onstart = () => {
         const now = wallClock()
-        if (!first) from = Math.round(now)
-        res(now)
+        // the picture came before this event, which waits for the encoder
+        void Promise.race([picture.taken, wait(PICTURE_MS).then(() => null)]).then((taken) => {
+          picture.stop()
+          res(taken ?? now)
+        })
       }
       r.onerror = () => rej(new Error('recording could not start'))
       r.ondataavailable = (e) => {
         if (e.data.size > 0 && recorder === r) heard = performance.now()
-        writes.add({ track: 'webcam', ...(first ? {} : { from }) }, e.data)
+        // a later file has the time of its first picture in its name
+        writes.add(first ? { track: 'webcam' } : started.then((at) => ({ track: 'webcam', from: Math.round(at) })), e.data)
       }
       r.onstop = () => {
         if (!wanted) finish()
         else if (recorder === r) heard = -Infinity // the watch below starts it again
       }
+      picture.begin()
       r.start(CHUNK_MS)
+    })
+    return started.catch((e: unknown) => {
+      picture.stop()
+      throw e
     })
   }
   let watch: ReturnType<typeof setInterval> | undefined
@@ -155,8 +168,7 @@ async function begin(
   const asked = wallClock()
   recorder.start(CHUNK_MS)
   await started
-  // Sound is recorded from the moment of asking; the event only reports it
-  // later. The first webcam picture, on the other hand, comes with the event.
+  // Sound is recorded from the moment of asking; the event only reports it later.
   return asked
 }
 
@@ -203,7 +215,7 @@ export async function startTracks(bridge: EngineBridge, req: TrackRequest): Prom
       // a complete picture every two seconds, like the screen: without being asked, Chromium writes one only
       // every three to seven, and every cut and jump has to work through all the pictures since then
       const options: MediaRecorderOptions & { videoKeyFrameIntervalDuration: number } = { mimeType: type, videoBitsPerSecond: lowSpec ? 6_000_000 : 12_000_000, videoKeyFrameIntervalDuration: 2000 }
-      started.webcam = await beginCamera(bridge, open.webcam, options)
+      started.webcam = await beginCamera(bridge, open.webcam, options, req.ticksMinusWallMs)
     }
     if (open.mic) stopMeter = meter(bridge, open.mic)
     return started

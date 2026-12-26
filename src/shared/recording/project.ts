@@ -1,4 +1,4 @@
-import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, FACE_AT, MOST_CLOSER, MOST_COMMENT, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from './types'
+import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, FACE_AT, MOST_CLOSER, MOST_COMMENT, MOST_EARLIER_SEC, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from './types'
 import { addCameraMove } from '../edit/cameraMoves'
 import { addView } from '../edit/views'
 import type { BackgroundStyle, CameraMove, CaptionSegment, Chapter, CaptionsSettings, CaptionWord, MotionSettings, Overlay, ProjectFile, TimeRange, VideoComment, ViewRange, WebcamStyle, ZoomEdit } from './types'
@@ -242,6 +242,7 @@ export function sanitizeProject(input: unknown): ProjectFile {
     ...(captions ? { captions } : {}),
     ...option('captionSize', p.captionSize, 0.6, 1.8),
     ...(webcamBubble ? { webcamBubble } : {}),
+    ...option('cameraEarlierSec', p.cameraEarlierSec, -MOST_EARLIER_SEC, MOST_EARLIER_SEC, 0),
     ...(p.autoViews === true ? { autoViews: true } : {}),
     ...filled('views', views(p.views)),
     ...filled('cameraMoves', cameraMoves(p.cameraMoves)),

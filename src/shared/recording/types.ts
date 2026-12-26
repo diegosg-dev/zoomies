@@ -32,7 +32,10 @@ export interface RecordingManifest {
   }
   /** frames per second the screen was captured at */
   fps?: number
-  /** seconds between the first screen frame and the first webcam frame (webcam later = positive) */
+  /**
+   * Seconds between the first screen frame and the first webcam frame (webcam later = positive). Recordings from before
+   * 0.21.0 have it 0.15 to 0.4 s too late, different each time: ProjectFile.cameraEarlierSec corrects that.
+   */
   webcamOffsetSec?: number
   /** the camera was lost at this moment of the recording, long before its end */
   webcamEndSec?: number
@@ -197,6 +200,11 @@ export interface WebcamStyle {
   shape?: 'rounded' | 'circle'
   mirror?: boolean
 }
+export const MOST_EARLIER_SEC = 1
+/** Where the camera's file begins, in seconds of the recording: as recorded, and corrected by the user. */
+export const cameraStart = (manifest: Pick<RecordingManifest, 'webcamOffsetSec'>, project: Pick<ProjectFile, 'cameraEarlierSec'>): number =>
+  (manifest.webcamOffsetSec ?? 0) - (project.cameraEarlierSec ?? 0)
+
 export const DEFAULT_BACKGROUND_COLOR = '#5b5fd9'
 export const DEFAULT_WALLPAPER = 'ember'
 
@@ -272,6 +280,8 @@ export interface ProjectFile {
   aspect?: VideoAspect
   /** webcam bubble overlay (default enabled when a webcam track exists) */
   webcamBubble?: WebcamStyle
+  /** seconds the camera's picture is shown earlier than recorded, because the lips came after the voice (default 0) */
+  cameraEarlierSec?: number
   /** the view changes by itself: the camera alone while the screen stands still (default false: always the screen) */
   autoViews?: boolean
   /** views the user chose, in original time; they never overlap */

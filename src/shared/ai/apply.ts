@@ -64,7 +64,7 @@ export interface EditRequest {
     title?: string; aspect?: VideoAspect; backdrop?: 'wallpaper' | 'gradient' | 'solid' | 'blur'; wallpaper?: string; color?: string
     padding?: number; corners?: number; pointer_size?: number; pointer?: boolean
     highlight_clicks?: boolean
-    camera?: boolean; camera_size?: number; camera_corner?: 'tl' | 'tr' | 'bl' | 'br'; camera_shape?: 'rounded' | 'circle'; camera_mirror?: boolean
+    camera?: boolean; camera_size?: number; camera_corner?: 'tl' | 'tr' | 'bl' | 'br'; camera_shape?: 'rounded' | 'circle'; camera_mirror?: boolean; camera_earlier?: number
   }
   behavior?: {
     cut_silences?: boolean; cut_repeats?: boolean; auto_zoom?: boolean; auto_views?: boolean; zoom_strength?: number
@@ -372,13 +372,13 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
   if (l) {
     if (l.color !== undefined && !/^#[0-9a-f]{6}$/i.test(l.color)) problems.push(`look.color: "${l.color}" is not like #5b5fd9`)
     const camera = given({ enabled: l.camera, size: l.camera_size, corner: l.camera_corner, shape: l.camera_shape, mirror: l.camera_mirror })
-    if (Object.keys(camera).length > 0 && !files.webcam) problems.push('look: this recording has no camera')
+    if ((Object.keys(camera).length > 0 || l.camera_earlier !== undefined) && !files.webcam) problems.push('look: this recording has no camera')
     // a wallpaper or color that is chosen should also be seen
     const { backdrop: now } = project.background
     const backdrop = l.backdrop ?? (l.wallpaper ? 'wallpaper' : l.color && now !== 'solid' ? 'gradient' : undefined)
     project = {
       ...project,
-      ...given({ title: l.title, aspect: l.aspect }),
+      ...given({ title: l.title, aspect: l.aspect, cameraEarlierSec: l.camera_earlier }),
       background: { ...project.background, ...given({ backdrop, wallpaper: l.wallpaper, color: l.color, paddingPx: l.padding, cornerRadiusPx: l.corners }) },
       cursor: { ...project.cursor, ...given({ size: l.pointer_size, clicks: l.highlight_clicks, ...(l.pointer === undefined ? {} : { hidden: !l.pointer }) }) },
       ...(Object.keys(camera).length > 0 ? { webcamBubble: { enabled: true, ...project.webcamBubble, ...camera } } : {})

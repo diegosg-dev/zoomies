@@ -20,6 +20,7 @@
     "check:install": "node scripts/check-install.mjs",
     "check:load": "npm run build && vite-node scripts/check-load.ts",
     "check:speed": "npm run build && vite-node scripts/check-speed.ts",
+    "check:camera": "npm run build && vite-node scripts/check-camera.ts",
     "check:stream": "npm run build && vite-node scripts/check-stream.ts",
     "check:agent": "npm run build && vite-node scripts/check-agent.ts",
     "check:ask": "npm run build && vite-node scripts/check-ask.ts",

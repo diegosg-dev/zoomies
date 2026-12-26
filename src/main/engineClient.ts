@@ -20,6 +20,8 @@ const IDLE_MS = 100_000
 /** Short rest once an export, recording or still job has already released its encoders. */
 const SHORT_IDLE_MS = 15_000
 
+const ticksMinusWall = (): number => Number(process.hrtime.bigint()) / 1e6 - (performance.timeOrigin + performance.now())
+
 /** Runs the hidden engine window and writes what it produces to disk. */
 export class EngineClient {
   private win: BrowserWindow | null = null
@@ -149,10 +151,10 @@ export class EngineClient {
     if (this.calls.size === 0 && !this.trackDir && !this.video) this.win?.destroy()
   }
 
-  async startTracks(dir: string, req: TrackRequest): Promise<Partial<Record<TrackName, CapturedTrack>>> {
+  async startTracks(dir: string, req: Omit<TrackRequest, 'ticksMinusWallMs'>): Promise<Partial<Record<TrackName, CapturedTrack>>> {
     if (req.mic === null && req.webcam === null && !req.systemAudio) return {}
     this.trackDir = dir
-    const started: StartedTracks = await this.call('startTracks', req)
+    const started: StartedTracks = await this.call('startTracks', { ...req, ticksMinusWallMs: ticksMinusWall() })
     return Object.fromEntries(
       Object.entries(started).map(([name, startedAtMs]) => [name, { file: TRACK_FILES[name as TrackName], startedAtMs }])
     )

@@ -11,7 +11,7 @@ export function settingsOf(p: ProjectFile, camera: boolean): { look: object; beh
       padding: b.paddingPx, corners: b.cornerRadiusPx,
       pointer: cursor.hidden !== true, pointer_size: cursor.size ?? 1, highlight_clicks: cursor.clicks !== false,
       ...(camera
-        ? { camera: w?.enabled !== false, camera_size: w?.size ?? 1, camera_corner: w?.corner ?? 'br', camera_shape: w?.shape ?? 'rounded', camera_mirror: w?.mirror === true }
+        ? { camera: w?.enabled !== false, camera_size: w?.size ?? 1, camera_corner: w?.corner ?? 'br', camera_shape: w?.shape ?? 'rounded', camera_mirror: w?.mirror === true, camera_earlier: p.cameraEarlierSec ?? 0 }
         : {})
     },
     behavior: {

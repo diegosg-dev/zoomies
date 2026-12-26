@@ -1,5 +1,5 @@
 import { LANGUAGES } from '../captions/languages'
-import { ASPECTS, BACKDROPS, CORNERS, MOST_CLOSER, MOST_COMMENT, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from '../recording/types'
+import { ASPECTS, BACKDROPS, CORNERS, MOST_CLOSER, MOST_COMMENT, MOST_EARLIER_SEC, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from '../recording/types'
 import { WALLPAPERS } from '../render/wallpapers'
 import { MOST_PREFERENCE } from './preferences'
 import type { Schema } from './schema'
@@ -125,7 +125,8 @@ export const EDIT_FIELDS: Record<string, Schema> = {
     camera_size: number(0.5, 2, '1 = normal'),
     camera_corner: choice(CORNERS, 'top/bottom, left/right'),
     camera_shape: choice(['rounded', 'circle'], 'shape of the small camera'),
-    camera_mirror: flag('mirrored, as people know themselves')
+    camera_mirror: flag('mirrored, as people know themselves'),
+    camera_earlier: number(-MOST_EARLIER_SEC, MOST_EARLIER_SEC, 'seconds the camera is shown earlier, when the lips move after the voice; 0 = as recorded')
   }, [], 'How the video looks.'),
   behavior: object({
     cut_silences: flag('leave pauses in the talking out'),

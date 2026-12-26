@@ -8,7 +8,7 @@ import { clock } from '../shared/edit/timeAxis'
 import { GLASS_SIZE } from '../shared/planner/magnifier'
 import type { ZoomBlock } from '../shared/planner/projectEdits'
 import {
-  ASPECTS, CORNERS, VIEWS, DEFAULT_BACKGROUND_COLOR, MOST_CLOSER, NORMAL_STAY_SEC, type BackgroundStyle, type CameraMove, type CaptionSegment, type Corner, type MotionSettings,
+  ASPECTS, CORNERS, VIEWS, DEFAULT_BACKGROUND_COLOR, MOST_CLOSER, MOST_EARLIER_SEC, NORMAL_STAY_SEC, type BackgroundStyle, type CameraMove, type CaptionSegment, type Corner, type MotionSettings,
   type ProjectFile, type TimeRange, type VideoAspect
 } from '../shared/recording/types'
 import { gradientOf, hexToRgb } from '../shared/render/style'
@@ -396,6 +396,15 @@ function Camera({ session }: P) {
         </>
       )}
     </Group>
+    {w.enabled && (
+      <Group title="Lips and voice">
+        <Slider
+          label="Camera earlier" value={session.project.value.cameraEarlierSec ?? 0} min={-MOST_EARLIER_SEC} max={MOST_EARLIER_SEC} step={0.02} normal={0}
+          show={(v) => `${v > 0 ? '+' : ''}${v.toFixed(2)} s`} onChange={(sec) => session.edit((p) => ({ ...p, cameraEarlierSec: sec }), 'camera-earlier')}
+        />
+        <p class="fine">If your lips move after your voice, move this to the right. Recordings made before version 0.21 often need 0.15 to 0.4 s.</p>
+      </Group>
+    )}
     </>
   )
 }
