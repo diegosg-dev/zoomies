@@ -4,12 +4,13 @@ import { signal } from '@preact/signals'
 import { render } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { clock } from '../shared/edit/timeAxis'
-import type { LiveState, LiveViewApi } from '../shared/ipc'
+import { DEFAULT_PRESENTER, type PresenterSettings, TOPIC_KEYS, type HudState, type LiveState, type LiveViewApi } from '../shared/ipc'
 import { LiveCamera, NORMAL_ZOOM, zoomOnArea, type HeldZoom } from '../shared/planner/liveCamera'
 import { ZOOM_SPEEDS, type ZoomSpeed } from '../shared/recording/types'
 import type { CameraState } from '../shared/planner/zoomPlanner'
 import { LivePictureView } from '../shared/render/livePicture'
 import { recordedSec } from '../shared/recorder/hudTime'
+import { parseNote, topicLinks, type NoteSpan } from '../shared/recorder/topics'
 import { cameraOf, placeFrame, press, wheelSteps, type Point } from './gestures'
 
 const { liveView } = window as unknown as { liveView: LiveViewApi }
@@ -18,7 +19,9 @@ const seconds = (): number => performance.now() / 1000
 // listening before anything is drawn, so that the first message is never missed
 const camera = new LiveCamera()
 const state = signal<LiveState | null>(null)
+const preferences = signal(DEFAULT_PRESENTER)
 liveView.onState((s) => {
+  if (!state.value && s.presenter) preferences.value = s.presenter
   camera.auto = s.autoZoom
   camera.speed = s.speed
   // the same zoom again must not take the camera back to where it began
@@ -181,21 +184,253 @@ const Switch = (p: { label: string; on: boolean; off?: boolean; set(on: boolean)
   </label>
 )
 
+function Customize() {
+  const prefs = preferences.value
+  const change = (patch: Partial<PresenterSettings>): void => {
+    preferences.value = { ...prefs, ...patch }
+    liveView.configure(preferences.value)
+  }
+  return (
+    <div class="customize">
+      <label>Text
+        <input type="range" min="16" max="32" value={prefs.size}
+          onInput={(e) => { preferences.value = { ...preferences.value, size: e.currentTarget.valueAsNumber } }}
+          onChange={() => liveView.configure(preferences.value)} />
+        {prefs.size}
+      </label>
+      <Switch label="Swap sides" on={prefs.swap} set={(swap) => change({ swap })} />
+      <Switch label="Materials" on={prefs.materials} set={(materials) => change({ materials })} />
+      <Switch label="Topics on filmed screen" on={prefs.mirror} set={(mirror) => change({ mirror })} />
+    </div>
+  )
+}
+
+function TopicsPanel({ hud }: { hud: HudState }) {
+  const topic = hud.topic!
+  const { now, number, count, next, all, visited, sinceSec } = topic
+  const currentRow = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    currentRow.current?.scrollIntoView({ block: 'nearest' })
+  }, [number])
+  const [copied, setCopied] = useState<string | null>(null)
+  const [, tick] = useState(0)
+  const copyTimer = useRef<number | null>(null)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => tick((n) => n + 1), 250)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => () => {
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+  }, [])
+
+  const copySnippet = (text: string): void => {
+    liveView.topicCopy(text)
+    setCopied(text)
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+    copyTimer.current = window.setTimeout(() => setCopied(null), 1400)
+  }
+
+  const elapsedSec = Math.max(0, recordedSec(hud, Date.now()) - sinceSec)
+  const parsed = now.notes.map((n, i) => ({ index: i, note: parseNote(n) }))
+  const points = parsed.filter((p): p is { index: number; note: { kind: 'point'; parts: NoteSpan[] } } => p.note.kind === 'point')
+  const links = parsed.filter((p): p is { index: number; note: { kind: 'link'; url: string; label: string } } => p.note.kind === 'link')
+  const snippets = parsed.filter((p): p is { index: number; note: { kind: 'snippet'; text: string } } => p.note.kind === 'snippet')
+  const allUrls = topicLinks(now)
+  const visitedSet = new Set(visited)
+
+  return (
+    <aside class="topics-panel" aria-label="Presenter" style={{ '--reading': preferences.value.size + 'px' }}>
+      <div class="tp-active" key={number}>
+        <div class="tp-head">
+          <span class="tp-step">Topic {number} / {count}</span>
+          <span class="tp-timer" title="Time on this topic">{clock(elapsedSec)}</span>
+        </div>
+        <h2 class="tp-title" title={now.title}>{now.title}</h2>
+
+        {points.length > 0 && (
+          <ul class="tp-points">
+            {points.map(({ index, note }) => {
+              const checked = hud.checkedPoints?.includes(index) ?? false
+              return (
+                <li key={index} class="tp-point" data-done={checked} onClick={() => liveView.togglePoint(number, index)}>
+                  <span class="tp-box" aria-hidden="true">
+                    {checked && (
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                    )}
+                  </span>
+                  <span class="tp-pt-text">
+                    {note.parts.map((p, k) =>
+                      p.kind === 'link' ? (
+                        <a
+                          key={k}
+                          role="link"
+                          title={p.url}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            liveView.topicLink(p.url)
+                          }}
+                        >
+                          {p.label}
+                        </a>
+                      ) : p.kind === 'snippet' ? (
+                        <button
+                          key={k}
+                          type="button"
+                          class="tp-inline-snip"
+                          data-copied={copied === p.text}
+                          title="Click to copy"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            copySnippet(p.text)
+                          }}
+                        >
+                          {copied === p.text ? 'Copied' : p.text}
+                        </button>
+                      ) : (
+                        p.text
+                      )
+                    )}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+
+        {preferences.value.materials && (links.length > 0 || snippets.length > 0) && (
+          <div class="tp-mats">
+            <div class="tp-label">Materials</div>
+            {links.map(({ index, note }) => (
+              <button key={`l-${index}`} type="button" class="tp-chip link" title={note.url} onClick={() => liveView.topicLink(note.url)}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3" /></svg>
+                <span>{note.label}</span>
+              </button>
+            ))}
+            {allUrls.length >= 2 && (
+              <button
+                type="button"
+                class="tp-chip open-all"
+                title={`Open all ${allUrls.length} links in browser`}
+                onClick={() => {
+                  for (const u of allUrls) liveView.topicLink(u)
+                }}
+              >
+                Open all ({allUrls.length})
+              </button>
+            )}
+            {snippets.map(({ index, note }) => {
+              const isCopied = copied === note.text
+              return (
+                <button
+                  key={`s-${index}`}
+                  type="button"
+                  class="tp-chip snippet"
+                  data-copied={isCopied}
+                  title={`Click to copy: ${note.text}`}
+                  onClick={() => copySnippet(note.text)}
+                >
+                  {isCopied ? (
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                  ) : (
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="12" height="12" x="9" y="9" rx="2" /><path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2" /></svg>
+                  )}
+                  <span>{isCopied ? 'Copied' : note.text}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+      </div>
+      <div class="tp-nav">
+          <button type="button" class="tp-nav-btn" disabled={number === 1} title={`Previous topic (${TOPIC_KEYS.back})`} onClick={() => liveView.topicStep('back')}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+            Back
+          </button>
+          <button type="button" class="tp-nav-btn primary" disabled={next === null} title={`Next topic (${TOPIC_KEYS.next})`} onClick={() => liveView.topicStep('next')}>
+            <span>{next ? `Next: ${next}` : 'Last topic'}</span>
+            {next && <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg>}
+          </button>
+      </div>
+
+      <div class="tp-rundown">
+        <div class="tp-rundown-head">Rundown</div>
+        <ol class="tp-outline">
+          {all.map((title, i) => {
+            const current = i === number - 1
+            const seen = visitedSet.has(i) && !current
+            return (
+              <li key={i}>
+                <button
+                  type="button"
+                  class="tp-out-item"
+                  ref={current ? currentRow : undefined}
+                  aria-current={current ? 'step' : undefined}
+                  data-current={current}
+                  data-seen={seen}
+                  onClick={() => liveView.topicJump(i)}
+                >
+                  <span class="tp-out-num">{i + 1}</span>
+                  <span class="tp-out-title">{title}</span>
+                  {seen && (
+                    <svg class="tp-out-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                  )}
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+    </aside>
+  )
+}
+
 function LiveView() {
   const [view, setView] = useState<View>('result')
+  const [showTopics, setShowTopics] = useState(true)
   const s = state.value
+  const [customize, setCustomize] = useState(false)
+  const hasTopics = !!(s?.hud?.topic && !s.hud.finishing)
+  const panelOpen = hasTopics && showTopics
+  const prefs = preferences.value
+  useEffect(() => {
+    liveView.showHudTopics(!panelOpen || prefs.mirror)
+  }, [panelOpen, prefs.mirror])
   if (!s) return null
   const tab = (v: View, label: string) => <button type="button" role="radio" aria-checked={view === v} onClick={() => setView(v)}>{label}</button>
   return (
     <div class="live-view" onPointerEnter={() => liveView.hover(true)} onPointerLeave={() => liveView.hover(false)}>
       <header>
         <Time />
+        {hasTopics && <button class="topics-toggle" onClick={() => liveView.pause()}>
+          {s.hud!.pausedSinceMs === null ? 'Pause' : 'Resume'}
+        </button>}
         <div class="tabs" role="radiogroup" aria-label="What to show">{tab('result', 'With zooms')}{tab('screen', 'Whole screen')}</div>
-        <button type="button" class="close" title="Close the live view. The recording goes on." aria-label="Close the live view" onClick={() => liveView.close()}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
-        </button>
+        <div class="head-right">
+          {panelOpen && <button class="topics-toggle" aria-expanded={customize} onClick={() => setCustomize(!customize)}>Customize</button>}
+          {hasTopics && (
+            <button
+              type="button"
+              class="topics-toggle"
+              aria-pressed={showTopics}
+              title={showTopics ? 'Hide topics panel' : 'Show topics panel'}
+              onClick={() => setShowTopics((v) => !v)}
+            >
+              Presenter
+            </button>
+          )}
+          <button type="button" class="close" title="Close the live view. The recording goes on." aria-label="Close the live view" onClick={() => liveView.close()}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
+        </div>
       </header>
-      <Picture view={view} />
+      <div class="stage" data-topics={panelOpen} data-swap={prefs.swap}>
+        {panelOpen && customize && <Customize />}
+        <Picture view={view} />
+        {panelOpen && <TopicsPanel hud={s.hud!} />}
+      </div>
       <footer>
         <div class="tools" data-off={!ready()}>
           <div class="tabs" role="group" aria-label="How close">

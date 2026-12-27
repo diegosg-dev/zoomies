@@ -5,7 +5,7 @@ import { LANGUAGES } from '../shared/captions/languages'
 import { sanitizeStyles } from '../shared/recording/styles'
 import { normalizeUpdateSource } from '../shared/update'
 import { preferencesFrom, sanitizePreferences } from '../shared/ai/preferences'
-import { COUNTDOWNS, type AppSettings } from '../shared/ipc'
+import { COUNTDOWNS, DEFAULT_PRESENTER, type AppSettings } from '../shared/ipc'
 
 /** Accept only what has the right type; everything else keeps its value. */
 export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
@@ -22,7 +22,15 @@ export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
       : typeof r.updateSource === 'string' && r.updateSource.length < 1000
         ? (normalizeUpdateSource(r.updateSource) ?? base.updateSource)
         : base.updateSource
+  const presenter = base.presenter ?? DEFAULT_PRESENTER
+  const p = r.presenter && typeof r.presenter === 'object' ? r.presenter as Record<string, unknown> : null
   return {
+    presenter: p ? {
+      size: typeof p.size === 'number' && Number.isInteger(p.size) && p.size >= 16 && p.size <= 32 ? p.size : presenter.size,
+      swap: typeof p.swap === 'boolean' ? p.swap : presenter.swap,
+      materials: typeof p.materials === 'boolean' ? p.materials : presenter.materials,
+      mirror: typeof p.mirror === 'boolean' ? p.mirror : presenter.mirror
+    } : base.presenter,
     preferences: r.preferences !== undefined ? sanitizePreferences(r.preferences)
       : typeof r.always === 'string' && base.preferences.length === 0 ? preferencesFrom(r.always) // as it was called until 0.18.0
         : base.preferences,

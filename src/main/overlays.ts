@@ -1,16 +1,16 @@
 import { BrowserWindow, ipcMain, session, type DesktopCapturerSource, type Display } from 'electron'
 import { join } from 'node:path'
-import type { AimAction, HudAction, HudState, LiveState } from '../shared/ipc'
+import type { AimAction, HudAction, HudState, LiveState, PresenterSettings, TopicKey } from '../shared/ipc'
 import { CLOSEST_ZOOM, type HeldZoom, type LiveInput } from '../shared/planner/liveCamera'
 import type { CameraState } from '../shared/planner/zoomPlanner'
-import { linkParts } from '../shared/recorder/topics'
+import { topicLinks, topicSnippets } from '../shared/recorder/topics'
 import { ZOOM_SPEEDS, type ZoomSpeed } from '../shared/recording/types'
 
 /** Names of the small windows; the main window is called Zoomies. */
 export const OWN_WINDOWS = ['Zoomies', 'Zoomies countdown', 'Zoomies recorder', 'Zoomies live view', 'Zoomies aiming', 'Zoomies Live']
 
 /** `views`: with a webcam there are three buttons more */
-const HUD = { width: 452, height: 76, views: 126, mostRoom: 340 }
+const HUD = { width: 452, height: 76, views: 126, mostRoom: 480 }
 
 type Load = (win: BrowserWindow, page: 'hud' | 'countdown' | 'liveView' | 'aim') => Promise<void>
 
@@ -78,13 +78,33 @@ export class Countdown {
 /** The floating bar with time, microphone level and buttons. */
 export class Hud {
   private win: BrowserWindow | null = null
+  private latest: HudState | null = null
+  private showTopics = true
+
+  showCard(show: boolean): void {
+    this.showTopics = show
+    if (this.latest) this.update(this.latest)
+  }
+
   /** since when the pointer is on the bar; null when it is elsewhere */
   hoveredSince: number | null = null
   /** those that are on it now, the only ones it may open */
   private links: string[] = []
+  /** snippets on the current topic, the only ones it may copy */
+  private snippets: string[] = []
 
-  constructor(private readonly load: Load, onAction: (a: HudAction) => void, onLink: (url: string) => void) {
+  constructor(
+    private readonly load: Load,
+    onAction: (a: HudAction) => void,
+    onLink: (url: string) => void,
+    onCopy: (text: string) => void,
+    onJump: (index: number) => void,
+    onPoint: (topic: number, index: number) => void
+  ) {
     const mine = (sender: Electron.WebContents): boolean => !!this.win && !this.win.isDestroyed() && sender === this.win.webContents
+    ipcMain.on('hud:point', (e, topic: number, index: number) => {
+      if (mine(e.sender)) onPoint(topic, index)
+    })
     ipcMain.on('hud:act', (e, action: HudAction) => {
       if (mine(e.sender)) onAction(action)
     })
@@ -100,6 +120,13 @@ export class Hud {
     })
     ipcMain.on('hud:link', (e, url: unknown) => {
       if (mine(e.sender) && this.links.includes(String(url))) onLink(String(url))
+    })
+    ipcMain.on('hud:copy', (e, text: unknown) => {
+      if (mine(e.sender) && this.snippets.includes(String(text))) onCopy(String(text))
+    })
+    ipcMain.on('hud:jump', (e, index: unknown) => {
+      const n = Number(index)
+      if (mine(e.sender) && Number.isInteger(n) && n >= 0) onJump(n)
     })
   }
 
@@ -120,7 +147,10 @@ export class Hud {
   }
 
   update(state: HudState): void {
-    this.links = (state.topic?.now.notes ?? []).flatMap(linkParts).filter((p) => p.link).map((p) => p.text)
+    this.latest = state
+    if (!this.showTopics) state = { ...state, topic: undefined }
+    this.links = state.topic ? topicLinks(state.topic.now) : []
+    this.snippets = state.topic ? topicSnippets(state.topic.now) : []
     this.send('hud:state', state)
   }
 
@@ -131,6 +161,7 @@ export class Hud {
   close(): void {
     if (this.win && !this.win.isDestroyed()) this.win.destroy()
     this.win = null
+    this.latest = null
     this.hoveredSince = null
   }
 
@@ -143,12 +174,20 @@ export class Hud {
 const LIVE_BARS = 130
 
 interface LiveActions {
+  onPoint(topic: number, index: number): void
+  onPause(): void
+  onHudTopics(show: boolean): void
+  onConfigure(settings: PresenterSettings): void
   onHold(zoom: HeldZoom | null): void
   onZoomBy(steps: number, at: { x: number; y: number }): void
   onLevel(zoom: number): void
   onFollow(on: boolean): void
   onAutoZoom(on: boolean): void
   onSpeed(speed: ZoomSpeed): void
+  onTopicStep(key: TopicKey): void
+  onTopicJump(index: number): void
+  onTopicLink(url: string): void
+  onTopicCopy(text: string): void
 }
 
 /** What is being filmed, with its zooms, on a screen that is not. */
@@ -158,12 +197,14 @@ export class LiveView {
   private place: { display: number; bounds: Electron.Rectangle } | null = null
   private source: () => Promise<DesktopCapturerSource | null> = async () => null
   private state: LiveState | null = null
+  private links: string[] = []
+  private snippets: string[] = []
   hovered = false
 
   /** whether a message came from this window */
   owns = (sender: Electron.WebContents): boolean => !!this.win && !this.win.isDestroyed() && sender === this.win.webContents
 
-  constructor(private readonly load: Load, actions: LiveActions) {
+  constructor(private readonly load: Load, private readonly actions: LiveActions) {
     const on = <T>(channel: string, act: (value: T) => void): void =>
       void ipcMain.on(channel, (e, value: T) => {
         if (this.owns(e.sender)) act(value)
@@ -178,6 +219,23 @@ export class LiveView {
     on<boolean>('live:auto', (v) => actions.onAutoZoom(v === true))
     on<boolean>('live:hover', (v) => (this.hovered = v === true))
     on('live:close', () => this.close())
+    on<{ topic: number; index: number }>('live:point', (v) => actions.onPoint(v?.topic, v?.index))
+    on('live:pause', () => actions.onPause())
+    on<boolean>('live:hudTopics', (v) => actions.onHudTopics(v !== false))
+    on<PresenterSettings>('live:configure', (p) => actions.onConfigure(p))
+    on<TopicKey>('live:topicStep', (k) => {
+      if (k === 'next' || k === 'back') actions.onTopicStep(k)
+    })
+    on<number>('live:topicJump', (index) => {
+      const n = Number(index)
+      if (Number.isInteger(n) && n >= 0) actions.onTopicJump(n)
+    })
+    on<string>('live:topicLink', (url) => {
+      if (this.links.includes(String(url))) actions.onTopicLink(String(url))
+    })
+    on<string>('live:topicCopy', (text) => {
+      if (this.snippets.includes(String(text))) actions.onTopicCopy(String(text))
+    })
   }
 
   async open(display: Display, source: () => Promise<DesktopCapturerSource | null>, state: LiveState): Promise<void> {
@@ -199,17 +257,27 @@ export class LiveView {
       transparent: false, backgroundColor: '#191715', resizable: true, hasShadow: true, minWidth: 760, minHeight: 420, webPreferences: { session: own }
     })
     this.win = win
+    const restore = (): void => {
+      if (this.win === win) {
+        this.hovered = false
+        this.actions.onHudTopics(true)
+      }
+    }
+    win.on('closed', restore)
+    win.webContents.on('render-process-gone', restore)
     const remember = (): void => void (this.place = { display: display.id, bounds: win.getBounds() })
     win.on('moved', remember)
     win.on('resized', remember)
     await this.load(win, 'liveView')
     if (win.isDestroyed()) return
-    this.send('live:state', this.state)
+    this.update(this.state)
     win.showInactive()
   }
 
   update(state: LiveState): void {
     this.state = state
+    this.links = state.hud?.topic ? topicLinks(state.hud.topic.now) : []
+    this.snippets = state.hud?.topic ? topicSnippets(state.hud.topic.now) : []
     this.send('live:state', state)
   }
 
@@ -218,9 +286,13 @@ export class LiveView {
   }
 
   close(): void {
-    if (this.win && !this.win.isDestroyed()) this.win.destroy()
+    const win = this.win
     this.win = null
     this.hovered = false
+    if (win) {
+      this.actions.onHudTopics(true)
+      if (!win.isDestroyed()) win.destroy()
+    }
   }
 
   private send(channel: string, value: unknown): void {

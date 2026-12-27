@@ -81,7 +81,17 @@ export interface CaptionProgress {
 export const COUNTDOWNS = [0, 3, 5] as const
 
 /** Choices that stay from one start of the app to the next. */
+export interface PresenterSettings {
+  size: number
+  swap: boolean
+  materials: boolean
+  mirror: boolean
+}
+
+export const DEFAULT_PRESENTER: PresenterSettings = { size: 20, swap: false, materials: true, mirror: false }
+
 export interface AppSettings {
+  presenter?: PresenterSettings
   countdown: (typeof COUNTDOWNS)[number]
   /** zoom in where the user clicks */
   autoZoom: boolean
@@ -136,7 +146,20 @@ export interface HudState {
   /** only with a webcam: the view that was chosen, null = Zoomies decides */
   view?: SceneView | null
   /** only with a list of topics: the one it is about now */
-  topic?: { number: number; count: number; now: Topic; next: string | null }
+  topic?: {
+    number: number
+    count: number
+    now: Topic
+    next: string | null
+    /** titles of all topics in order, for jumping directly */
+    all: string[]
+    /** 0-based indices of topics already visited during this recording */
+    visited: number[]
+    /** recording seconds when the current topic was entered */
+    sinceSec: number
+  }
+  /** Checked note indices on the current topic, shared by both displays. */
+  checkedPoints?: number[]
   /** how often the mistake key was pressed */
   mistakes?: number
 }
@@ -157,6 +180,7 @@ export interface PicturesApi {
 }
 
 export interface LiveState {
+  presenter?: PresenterSettings
   /** null until the recording has begun */
   hud: HudState | null
   autoZoom: boolean
@@ -357,6 +381,18 @@ export interface LiveViewApi {
   setSpeed(speed: ZoomSpeed): void
   hover(inside: boolean): void
   close(): void
+  togglePoint(topic: number, index: number): void
+  pause(): void
+  showHudTopics(show: boolean): void
+  configure(settings: PresenterSettings): void
+  /** step to the next or previous topic */
+  topicStep(key: TopicKey): void
+  /** jump directly to a topic by 0-based index */
+  topicJump(index: number): void
+  /** open a link from the current topic in the browser */
+  topicLink(url: string): void
+  /** copy a snippet from the current topic to the clipboard */
+  topicCopy(text: string): void
 }
 
 /** API of the see-through window for aiming a zoom. */
@@ -370,6 +406,7 @@ export interface AimApi {
 
 /** API of the two small windows shown while recording. */
 export interface OverlayApi {
+  togglePoint(topic: number, index: number): void
   onHud(cb: (s: HudState) => void): void
   onLevel(cb: (value: number) => void): void
   onCount(cb: (n: number) => void): void
@@ -380,4 +417,8 @@ export interface OverlayApi {
   room(height: number): void
   /** open a link from the notes in the browser */
   link(url: string): void
+  /** copy a snippet from the current topic to the clipboard */
+  copy(text: string): void
+  /** jump directly to a topic by 0-based index */
+  jump(index: number): void
 }

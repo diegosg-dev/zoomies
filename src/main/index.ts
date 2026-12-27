@@ -131,19 +131,41 @@ const backend = createCaptureBackend({
   isOwnWindow: (name) => OWN_WINDOWS.includes(name),
   onEnded: () => void recording.stop()
 })
-const hud = new Hud(page, (action) => {
-  // while live, zooms and views are the stream's, and the recording hears of them from there
-  if (stream.active && action === 'zoom') stream.toggleZoom()
-  else if (stream.active && views.includes(action)) stream.pressView(action as SceneView)
-  else recording.act(action)
-}, (url) => void shell.openExternal(url).catch((e) => console.error('opening a link:', e)))
+const hud = new Hud(
+  page,
+  (action) => {
+    // while live, zooms and views are the stream's, and the recording hears of them from there
+    if (stream.active && action === 'zoom') stream.toggleZoom()
+    else if (stream.active && views.includes(action)) stream.pressView(action as SceneView)
+    else recording.act(action)
+  },
+  (url) => void shell.openExternal(url).catch((e) => console.error('opening a link:', e)),
+  (text) => clipboard.writeText(text),
+  (index) => recording.jumpTopic(index),
+  (topic, index) => recording.togglePoint(topic, index)
+)
 const liveView = new LiveView(page, {
+  onPause: () => recording.act('pause'),
+  onPoint: (topic, index) => recording.togglePoint(topic, index),
+  onHudTopics: (show) => hud.showCard(show),
+  onConfigure: (presenter) => {
+    try {
+      const saved = settings.save({ presenter })
+      win?.webContents.send('settings:changed', saved)
+    } catch (error) {
+      console.error('Saving presenter settings:', error)
+    }
+  },
   onHold: (zoom) => recording.holdZoom(zoom),
   onZoomBy: (steps, at) => recording.zoomBy(steps, at, true),
   onLevel: (zoom) => recording.setLevel(zoom),
   onFollow: (on) => recording.setFollow(on),
   onAutoZoom: (on) => recording.setAutoZoom(on),
-  onSpeed: (speed) => recording.setSpeed(speed)
+  onSpeed: (speed) => recording.setSpeed(speed),
+  onTopicStep: (key) => recording.act(key),
+  onTopicJump: (index) => recording.jumpTopic(index),
+  onTopicLink: (url) => void shell.openExternal(url).catch((e) => console.error('opening a link:', e)),
+  onTopicCopy: (text) => clipboard.writeText(text)
 })
 /** running pictures, by the window that shows them */
 const pictures = new Map<Electron.WebContents, LivePictures>()
@@ -219,10 +241,10 @@ const recording = new RecordingController({
     async open(display, request, state) {
       filmed = request.source
       const other = screen.getAllDisplays().find((d) => d.id !== display.id)
-      if (other && settings.get().liveView && !stream.active) await liveView.open(other, () => capturable(request.source.id), state)
+      if (other && settings.get().liveView && !stream.active) await liveView.open(other, () => capturable(request.source.id), { ...state, presenter: settings.get().presenter })
       adjustEffort()
     },
-    update: (s) => liveView.update(s),
+    update: (s) => liveView.update({ ...s, presenter: settings.get().presenter }),
     input: (e) => liveView.input(e),
     close: () => liveView.close()
   },

@@ -135,20 +135,49 @@ describe('RecordingController', () => {
   })
 
   it('goes through the topics, notes when each began, and begins again with the first one', async () => {
-    const t = setup({ countdown: 0, topics: [{ title: 'Hello', notes: ['wave'] }, { title: 'Demo', notes: [] }] })
+    const t = setup({ countdown: 0, topics: [{ title: 'Hello', notes: ['wave'] }, { title: 'Demo', notes: [] }, { title: 'Wrap', notes: [] }] })
     await t.c.start(request)
-    expect(t.hudState().topic).toEqual({ number: 1, count: 2, now: { title: 'Hello', notes: ['wave'] }, next: 'Demo' })
+    expect(t.hudState().topic).toEqual({
+      number: 1, count: 3, now: { title: 'Hello', notes: ['wave'] }, next: 'Demo',
+      all: ['Hello', 'Demo', 'Wrap'], visited: [0], sinceSec: expect.any(Number)
+    })
     t.topicKey('back') // nothing before the first
     t.topicKey('next')
+    expect(t.hudState().topic).toMatchObject({ number: 2, now: { title: 'Demo' }, next: 'Wrap', visited: [0, 1] })
+    t.c.jumpTopic(2)
+    t.c.jumpTopic(2) // jumping to the same topic is a no-op
+    t.c.jumpTopic(99) // out of bounds ignored
+    expect(t.hudState().topic).toMatchObject({ number: 3, now: { title: 'Wrap' }, next: null, visited: [0, 1, 2] })
     t.topicKey('next') // nothing after the last
-    expect(t.hudState().topic).toMatchObject({ number: 2, now: { title: 'Demo' }, next: null })
     t.c.act('back')
-    expect(t.marks.at(-1)).toEqual({ topics: ['Hello', 'Demo', 'Hello'].map((title) => ({ atMs: expect.any(Number), title })) })
+    expect(t.marks.at(-1)).toEqual({ topics: ['Hello', 'Demo', 'Wrap', 'Demo'].map((title) => ({ atMs: expect.any(Number), title })) })
     t.c.act('restart')
     await vi.waitFor(() => expect(t.marks.at(-1)).toEqual({ topics: [{ atMs: expect.any(Number), title: 'Hello' }] }))
     await vi.waitFor(() => expect(t.c.active && !t.topicKeys()).toBe(false))
     await t.c.stop()
     expect(t.topicKeys()).toBe(false)
+  })
+
+  it('shares checked notes across displays and resets them for a new take', async () => {
+    const t = setup({ countdown: 0, topics: [{ title: 'Intro', notes: ['Wave'] }, { title: 'Demo', notes: ['Click'] }] })
+    await t.c.start(request)
+    const marks = t.marks.length
+    t.c.togglePoint(1, 0)
+    expect(t.hudState().checkedPoints).toEqual([0])
+    expect(t.live()?.hud?.checkedPoints).toEqual([0])
+    expect(t.marks).toHaveLength(marks)
+    t.topicKey('next')
+    t.c.togglePoint(1, 0)
+    t.c.togglePoint(2, 1)
+    expect(t.live()?.hud?.checkedPoints).toEqual([])
+    t.topicKey('back')
+    expect(t.hudState().checkedPoints).toEqual([0])
+    t.c.togglePoint(1, 0)
+    expect(t.live()?.hud?.checkedPoints).toEqual([])
+    t.c.togglePoint(1, 0)
+    t.c.act('restart')
+    await vi.waitFor(() => expect(t.live()?.hud?.checkedPoints).toEqual([]))
+    await t.c.stop()
   })
 
   it('shows no topic and takes no key without a list', async () => {

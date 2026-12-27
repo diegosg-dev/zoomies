@@ -5,7 +5,7 @@ import { render, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { clock } from '../shared/edit/timeAxis'
 import { MISTAKE_KEYS, TOPIC_KEYS, VIEW_KEYS, ZOOM_SHORTCUT, type HudAction, type HudState, type OverlayApi } from '../shared/ipc'
-import { linkParts } from '../shared/recorder/topics'
+import { parseNote, topicLinks, type NoteSpan } from '../shared/recorder/topics'
 import { recordedSec } from '../shared/recorder/hudTime'
 import { VIEWS, type SceneView } from '../shared/recording/types'
 
@@ -61,11 +61,37 @@ const Tool = ({ shape, label, on, off, act }: { shape: keyof typeof SHAPES; labe
   </button>
 )
 
-/** What to talk about now. The video never shows it, like the bar itself. */
-function TopicCard({ topic, wide, act }: { topic: NonNullable<HudState['topic']>; wide: boolean; act(a: HudAction): void }) {
+/** What to talk about now, with checkable points, clickable links, copyable snippets, and topic jump. Never in the video. */
+function TopicCard({
+  topic,
+  elapsedSec,
+  startedAtMs,
+  wide,
+  act
+}: {
+  topic: NonNullable<HudState['topic']>
+  elapsedSec: number
+  startedAtMs: number
+  wide: boolean
+  act(a: HudAction): void
+}) {
   const card = useRef<HTMLElement>(null)
-  const { now, number, count, next } = topic
+  const { now, number, count, next, all, visited } = topic
   const [open, setOpen] = useState(true)
+  const [big, setBig] = useState(false)
+  const [outline, setOutline] = useState(false)
+  const [copied, setCopied] = useState<string | null>(null)
+  const copyTimer = useRef<number | null>(null)
+
+  // reset the outline when a new recording begins (e.g. Start over)
+  useEffect(() => {
+    setOutline(false)
+  }, [startedAtMs])
+
+  useEffect(() => () => {
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+  }, [])
+
   useLayoutEffect(() => {
     const watch = new ResizeObserver(() => overlay.room(card.current!.offsetHeight + 8))
     watch.observe(card.current!)
@@ -74,25 +100,199 @@ function TopicCard({ topic, wide, act }: { topic: NonNullable<HudState['topic']>
       overlay.room(0)
     }
   }, [])
+
+  const copySnippet = (text: string): void => {
+    overlay.copy(text)
+    setCopied(text)
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+    copyTimer.current = window.setTimeout(() => setCopied(null), 1400)
+  }
+
+  const parsed = now.notes.map((n, i) => ({ index: i, note: parseNote(n) }))
+  const points = parsed.filter((p): p is { index: number; note: { kind: 'point'; parts: NoteSpan[] } } => p.note.kind === 'point')
+  const links = parsed.filter((p): p is { index: number; note: { kind: 'link'; url: string; label: string } } => p.note.kind === 'link')
+  const snippets = parsed.filter((p): p is { index: number; note: { kind: 'snippet'; text: string } } => p.note.kind === 'snippet')
+  const allUrls = topicLinks(now)
+  const visitedSet = new Set(visited)
+
   return (
-    <section class="topic" ref={card} data-views={wide} aria-label="Topic">
+    <section class="topic" ref={card} data-views={wide} data-big={big} aria-label="Topic">
+      <div class="topic-progress" aria-hidden="true">
+        <i style={{ width: `${(number / Math.max(1, count)) * 100}%` }} />
+      </div>
       <header>
         <h1 title={now.title}>{now.title}</h1>
-        <span class="number">{number} of {count}</span>
+        <span class="topic-timer" title="Time on this topic">{clock(elapsedSec)}</span>
+        <button
+          type="button"
+          class="topic-step"
+          data-on={outline}
+          title="Jump to any topic"
+          aria-expanded={outline}
+          onClick={() => {
+            setOpen(true)
+            setOutline((v) => !v)
+          }}
+        >
+          <span>{number}/{count}</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d={outline ? 'm18 15-6-6-6 6' : 'm6 9 6 6 6-6'} /></svg>
+        </button>
+        <button
+          type="button"
+          class="tool text-size"
+          data-on={big}
+          aria-label={big ? 'Smaller text' : 'Larger text'}
+          title={big ? 'Smaller text' : 'Larger text for reading on camera'}
+          onClick={() => setBig((v) => !v)}
+        >
+          <span>A+</span>
+        </button>
         <button type="button" class="tool" aria-label={open ? 'Hide the notes' : 'Show the notes'} title={open ? 'Hide the notes' : 'Show the notes'} onClick={() => setOpen(!open)}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d={open ? 'm6 9 6 6 6-6' : 'm6 15 6-6 6 6'} /></svg>
         </button>
         <Tool shape="back" label={`One topic back (${TOPIC_KEYS.back})`} off={number === 1} act={() => act('back')} />
         <Tool shape="next" label={`Next topic (${TOPIC_KEYS.next})`} off={next === null} act={() => act('next')} />
       </header>
-      {open && now.notes.length > 0 && (
-        <ul>
-          {now.notes.map((n, i) => (
-            <li key={i}>{linkParts(n).map((p, k) => (p.link ? <a key={k} role="link" title="Open in the browser" onClick={() => overlay.link(p.text)}>{p.text}</a> : p.text))}</li>
-          ))}
-        </ul>
+
+      {open && outline && all.length > 0 && (
+        <ol class="topic-outline" aria-label="All topics">
+          {all.map((title, i) => {
+            const current = i === number - 1
+            const seen = visitedSet.has(i) && !current
+            return (
+              <li key={i}>
+                <button
+                  type="button"
+                  class="outline-item"
+                  data-current={current}
+                  data-seen={seen}
+                  onClick={() => {
+                    overlay.jump(i)
+                    setOutline(false)
+                  }}
+                >
+                  <span class="outline-num">{i + 1}</span>
+                  <span class="outline-title">{title}</span>
+                  {seen && (
+                    <svg class="outline-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                  )}
+                </button>
+              </li>
+            )
+          })}
+        </ol>
       )}
-      {open && <p class="then">{next === null ? 'This is the last one' : `Then: ${next}`}</p>}
+
+      {open && !outline && (
+        <div class="topic-body">
+          {points.length > 0 && (
+            <ul class="topic-points">
+              {points.map(({ index, note }) => {
+                const checked = hud.value?.checkedPoints?.includes(index) ?? false
+                return (
+                  <li key={index} class="topic-point" data-done={checked} onClick={() => overlay.togglePoint(number, index)}>
+                    <span class="point-box" aria-hidden="true">
+                      {checked && (
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                      )}
+                    </span>
+                    <span class="point-text">
+                      {note.parts.map((p, k) =>
+                        p.kind === 'link' ? (
+                          <a
+                            key={k}
+                            role="link"
+                            title={p.url}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              overlay.link(p.url)
+                            }}
+                          >
+                            {p.label}
+                          </a>
+                        ) : p.kind === 'snippet' ? (
+                          <button
+                            key={k}
+                            type="button"
+                            class="inline-snippet"
+                            data-copied={copied === p.text}
+                            title="Click to copy"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              copySnippet(p.text)
+                            }}
+                          >
+                            {copied === p.text ? 'Copied' : p.text}
+                          </button>
+                        ) : (
+                          p.text
+                        )
+                      )}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+
+          {(links.length > 0 || snippets.length > 0) && (
+            <div class="topic-materials">
+              {links.map(({ index, note }) => (
+                <button
+                  key={`l-${index}`}
+                  type="button"
+                  class="mat-chip link"
+                  title={note.url}
+                  onClick={() => overlay.link(note.url)}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3" /></svg>
+                  <span>{note.label}</span>
+                </button>
+              ))}
+              {allUrls.length >= 2 && (
+                <button
+                  type="button"
+                  class="mat-chip open-all"
+                  title={`Open all ${allUrls.length} links in browser`}
+                  onClick={() => {
+                    for (const u of allUrls) overlay.link(u)
+                  }}
+                >
+                  Open all ({allUrls.length})
+                </button>
+              )}
+              {snippets.map(({ index, note }) => {
+                const isCopied = copied === note.text
+                return (
+                  <button
+                    key={`s-${index}`}
+                    type="button"
+                    class="mat-chip snippet"
+                    data-copied={isCopied}
+                    title={`Click to copy: ${note.text}`}
+                    onClick={() => copySnippet(note.text)}
+                  >
+                    {isCopied ? (
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                    ) : (
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="12" height="12" x="9" y="9" rx="2" /><path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2" /></svg>
+                    )}
+                    <span>{isCopied ? 'Copied' : note.text}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {next !== null ? (
+            <button type="button" class="then next-btn" title={`Go to next topic (${TOPIC_KEYS.next})`} onClick={() => act('next')}>
+              Next: {next}
+            </button>
+          ) : (
+            <p class="then">Last topic</p>
+          )}
+        </div>
+      )}
     </section>
   )
 }
@@ -134,9 +334,18 @@ function Bar() {
     overlay.act(a)
   }
   const paused = state.pausedSinceMs !== null
+  const totalSec = recordedSec(state, Date.now())
   return (
     <>
-    {state.topic && !state.finishing && <TopicCard topic={state.topic} wide={state.view !== undefined} act={act} />}
+    {state.topic && !state.finishing && (
+      <TopicCard
+        topic={state.topic}
+        elapsedSec={Math.max(0, totalSec - state.topic.sinceSec)}
+        startedAtMs={state.startedAtMs}
+        wide={state.view !== undefined}
+        act={act}
+      />
+    )}
     <div class="hud" data-paused={paused} data-views={state.view !== undefined} onPointerEnter={() => overlay.hover(true)} onPointerLeave={() => { setSure(null); overlay.hover(false) }}>
       {state.finishing ? (
         <p class="note">Preparing your video…</p>

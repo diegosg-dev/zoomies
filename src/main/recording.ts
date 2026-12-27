@@ -6,6 +6,7 @@ import { nextView } from '../shared/edit/views'
 import type { CameraState } from '../shared/planner/zoomPlanner'
 import { ZoomSteering } from '../shared/planner/steering'
 import { VIEWS, type MotionSettings, type SceneView, type ZoomSpeed } from '../shared/recording/types'
+import { recordedSec } from '../shared/recorder/hudTime'
 import type { RecorderSession } from '../shared/recorder/session'
 import type { Topic } from '../shared/recorder/topics'
 import type { UiAction } from '../shared/recorder/uiState'
@@ -76,8 +77,10 @@ export class RecordingController {
   private autoWanted = false
   private motion: MotionSettings = {}
   private views: NonNullable<CaptureMarks['views']> = []
+  private checked = new Map<number, Set<number>>()
   private topics: Topic[] = []
   private talked: NonNullable<CaptureMarks['topics']> = []
+  private visitedTopics = new Set<number>()
   private mistakes: number[] = []
   private steering = new ZoomSteering((zoom) => this.holdZoom(zoom))
   private changedAt = -Infinity
@@ -152,7 +155,9 @@ export class RecordingController {
       this.pauses = []
       this.state = { startedAtMs: now, pausedMs: 0, pausedSinceMs: null, mic: request.mic, finishing: false, zoomed: false, ...(request.webcam ? { view: null } : {}) }
       this.topics = deps.topics?.() ?? []
+      this.checked.clear()
       this.talked = []
+      this.visitedTopics = new Set()
       this.mistakes = []
       deps.onMistakeKey?.(() => this.mistake())
       if (this.topics.length > 0) {
@@ -264,8 +269,40 @@ export class RecordingController {
   private goToTopic(index: number, now: number): void {
     const topic = this.topics[index]!
     this.talked.push({ atMs: now, title: topic.title })
-    this.show({ ...this.state!, topic: { number: index + 1, count: this.topics.length, now: topic, next: this.topics[index + 1]?.title ?? null } })
+    this.visitedTopics.add(index)
+    this.show({
+      ...this.state!,
+      checkedPoints: [...(this.checked.get(index + 1) ?? [])],
+      topic: {
+        number: index + 1,
+        count: this.topics.length,
+        now: topic,
+        next: this.topics[index + 1]?.title ?? null,
+        all: this.topics.map((t) => t.title),
+        visited: [...this.visitedTopics],
+        sinceSec: recordedSec(this.state!, now)
+      }
+    })
     void this.note({ topics: this.talked.map((t) => ({ ...t })) })
+  }
+
+  /** Both windows share the checklist. Ignore clicks from a topic we just left. */
+  togglePoint(number: number, index: number): void {
+    const topic = this.state?.topic
+    if (!this.state || !topic || topic.number !== number || this.state.finishing) return
+    if (!Number.isInteger(index) || index < 0 || index >= topic.now.notes.length) return
+    const points = this.checked.get(number) ?? new Set<number>()
+    if (!points.delete(index)) points.add(index)
+    this.checked.set(number, points)
+    this.show({ ...this.state, checkedPoints: [...points] })
+  }
+
+  /** Jump straight to any topic by 0-based index. */
+  jumpTopic(index: number): void {
+    if (!this.state?.topic || this.busy) return
+    if (!Number.isInteger(index) || index < 0 || index >= this.topics.length) return
+    if (index === this.state.topic.number - 1) return
+    this.goToTopic(index, Date.now())
   }
 
   /** On to the next topic, or one back. */

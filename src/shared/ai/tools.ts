@@ -221,7 +221,7 @@ export const TOOLS: readonly Tool[] = [
     name: 'topics', title: 'Topics for the next recording', annotations: writes,
     description: 'The list of what the user wants to talk about. They see it while recording, one topic after the other, and it is never in the video; each topic becomes a chapter. Without write you get the list.',
     inputSchema: object({
-      write: { type: 'string', maxLength: 50_000, description: 'the whole new list, in place of the old one: read that first. One topic on each line, a few words; under it, indented by two spaces, short notes to talk from and links' }
+      write: { type: 'string', maxLength: 50_000, description: 'the whole new list, in place of the old one: read that first. One topic on each line, a few words; under it, indented by two spaces, short talking points, links (https://... or [Label](https://...)), and one-click copyable snippets in `backticks`' }
     })
   },
   {

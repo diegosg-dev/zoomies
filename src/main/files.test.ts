@@ -20,6 +20,15 @@ describe('names of finished videos', () => {
 })
 
 describe('mergeSettings', () => {
+  it('retains presenter preferences and ignores invalid sizes and switches', () => {
+    const presenter = { size: 26, swap: true, materials: false, mirror: true }
+    const saved = mergeSettings(base, { presenter })
+    expect(saved.presenter).toEqual(presenter)
+    expect(mergeSettings(saved, { countdown: 0 }).presenter).toEqual(presenter)
+    expect(mergeSettings(saved, { presenter: { size: 300, swap: 'no', mirror: false } }).presenter)
+      .toEqual({ ...presenter, mirror: false })
+  })
+
   it('takes what is valid and keeps the rest', () => {
     expect(mergeSettings(base, { countdown: 5, mic: 'yes', webcam: true, micId: 'abc', exportsFolder: 'relative' })).toEqual({ ...base, countdown: 5, webcam: true, micId: 'abc' })
     expect(mergeSettings(base, null)).toEqual(base)
