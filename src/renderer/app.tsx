@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { Editor } from './editor'
 import { ExportDialog } from './exportDialog'
 import { Library } from './library'
+import { PlanDialog, Plans } from './plans'
 import { TopicsDialog } from './topicsDialog'
 import { SettingsPage } from './settingsPage'
 import { closeEditor, editor, exporting, exportOpen, installReadyUpdate, recorder, stream, updateStatus } from './store'
@@ -115,11 +116,13 @@ export function App() {
       ) : (
         <main class="home">
           {busy ? <RecordingNow /> : stream.value.phase !== 'off' ? <StreamingNow /> : <Studio />}
+          <Plans />
           <Library />
         </main>
       )}
       {exportOpen.value && <ExportDialog />}
       <TopicsDialog />
+      <PlanDialog />
       <Toasts />
     </>
   )

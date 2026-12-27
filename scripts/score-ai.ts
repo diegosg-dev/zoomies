@@ -7,6 +7,7 @@ import { adoptMedia } from '../src/main/adoptMedia'
 import { AgentService, type AgentHost, type UndoStep } from '../src/main/agent/service'
 import { help } from '../src/shared/ai/commandLine'
 import type { ToolName } from '../src/shared/ai/tools'
+import { noPlans } from '../src/shared/plans'
 import { resolveFfmpegPath } from '../src/shared/ffmpeg'
 import { makeTimelineMap } from '../src/shared/audio/silence'
 import type { StillsRequest } from '../src/shared/engineApi'
@@ -115,7 +116,7 @@ function hostOf(task: AiTask): AgentHost {
     },
     media: () => ({ folder: dir }) as unknown as ReturnType<AgentHost['media']>, stills: (req) => stills(task, req), busy: () => null,
     adopt: (to, path) => adoptMedia(resolveFfmpegPath(), to, path), forget: async (from, file) => rmSync(join(from, file), { force: true }),
-    topics: () => '', saveTopics: none, preferences: () => (existsSync(likesFile(dir)) ? JSON.parse(readFileSync(likesFile(dir), 'utf8')) as Preference[] : task.preferences ?? []),
+    plans: noPlans, changePlans: async () => { throw new Error('not here') }, topics: () => '', saveTopics: none, preferences: () => (existsSync(likesFile(dir)) ? JSON.parse(readFileSync(likesFile(dir), 'utf8')) as Preference[] : task.preferences ?? []),
     savePreferences: (all) => writeFileSync(likesFile(dir), JSON.stringify(all)),
     styles: () => task.styles?.map((s) => s.name) ?? [],
     style: async (_dir, name) => task.styles?.find((s) => s.name === name)?.parts ?? none(),

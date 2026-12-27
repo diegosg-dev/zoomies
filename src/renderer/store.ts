@@ -3,6 +3,7 @@ import { FIRST_CUT } from '../shared/ai/standard'
 import type { CaptureSource } from '../shared/capture/capture'
 import type { AppSettings, ExportOptions, ExportResult, LibraryItem, RecordingInfo, StreamStatus, ZoomiesApi } from '../shared/ipc'
 import type { UpdateStatus } from '../shared/update'
+import { noPlans, type PlanList } from '../shared/plans'
 import { initialUiState, reduceUi, type UiAction } from '../shared/recorder/uiState'
 import { EditorSession } from './editorSession'
 
@@ -19,6 +20,8 @@ export const recorder = signal(initialUiState())
 export const settings = signal<AppSettings | null>(null)
 /** the user's list of topics, as it is in its file */
 export const topics = signal('')
+/** the videos the user may make */
+export const plans = signal<PlanList>(noPlans())
 export const sources = signal<CaptureSource[] | null>(null)
 export const mics = signal<MediaDeviceInfo[]>([])
 export const webcams = signal<MediaDeviceInfo[]>([])
@@ -344,6 +347,8 @@ export async function boot(): Promise<void> {
   navigator.mediaDevices.addEventListener('devicechange', () => {
     if (devicesLoaded) void refreshDevices()
   })
+  api.onPlans((list) => (plans.value = list))
+  void api.plans().then((list) => (plans.value = list), failed('Could not read your planned videos.'))
   api.onTopics((t) => (topics.value = t))
   void api.topics().then((t) => (topics.value = t), failed('Could not read your topics.'))
   try {

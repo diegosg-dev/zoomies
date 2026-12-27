@@ -132,6 +132,9 @@ Do 2.3 (captions with real speech) before 3b.2.
   to the next one; each becomes a chapter. The list is a plain text file, so an AI program can write it.
   **Chapters built in 0.14.0:** made in the editor (key C) or by an AI program, saved in the video, ready to paste.
   **List and key built in 0.15.0:** Ctrl+Alt+N and Ctrl+Alt+B, `topics.txt`, the tool `topics` for AI programs. To be tried on Windows (3d).
+- [ ] **3b.4b Planned videos** (Diego, 2026-12-27: "allow agents to create the video ideas … a sort of video management thing inside zoomies").
+  **Built:** a list on the start screen (idea, planned, filmed, published), the tools `video_plans` and `plan_videos` for AI programs, "Film next"
+  lends its topics to the recorder, and the recording is linked to its plan. *Done when* Diego has filmed one video that an AI program planned.
 - [x] **3b.5 Something on top.** Put a video, animation or picture at a moment; the voice goes on under it.
   *Done when* an animation made in code sits on the right word, in preview and export alike.
   **Done in 0.14.0** (2026-12-25), tried here with a picture, a video and two see-through animations. Their own sound is not used.

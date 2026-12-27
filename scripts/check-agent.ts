@@ -74,6 +74,12 @@ const main = async (): Promise<void> => {
   }
   await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '0' } })
   must((await ask('tools/list', {})).tools.length === TOOL_NAMES.length, 'MCP offers the tools')
+  const planned = await tool('plan_videos', { add: [{ title: 'Ten keys', idea: 'For beginners', topics: 'Hook\n  why it matters\nThe keys' }, { title: 'My desk' }] })
+  const planId = /New: (video-\w+) \(Ten keys\)/.exec(planned.text)?.[1]
+  must(!planned.isError && planId, 'MCP plans two videos')
+  await tool('plan_videos', { film_next: planId })
+  must((await tool('topics')).text.startsWith('Hook'), 'the one that is filmed next lends its topics')
+  must(JSON.parse(command('video_plans --state planned').text).plans[0].id === planId, 'the command reads the plans')
   let made = await tool('make_captions', { download: true }) // made-up recordings bring their words along: nothing is downloaded
   while (made.text.startsWith('Still')) made = await tool('check_job')
   must(made.text.startsWith('Captions are ready'), made.text)

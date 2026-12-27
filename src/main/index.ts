@@ -30,6 +30,8 @@ import { cutsOf, exportFormat, exportVideo, soundsOf } from './exporter'
 import { adoptBackground, IMAGE_TYPES, library, makePoster, replaceFile, savePoster } from './library'
 import { adoptMedia, OVERLAY_TYPES } from './adoptMedia'
 import { Styles } from './styles'
+import { nextPlan, type PlanChange } from '../shared/plans'
+import { VideoPlans } from './plans'
 import { TopicList } from './topics'
 import { parseTopics } from '../shared/recorder/topics'
 import { applyStyle } from '../shared/recording/styles'
@@ -89,6 +91,7 @@ declare const __BUILD_FOLDER__: string | null
 const exported = new Set<string>()
 const styles = new Styles(settings, join(app.getPath('userData'), 'styles'))
 const topics = new TopicList(join(app.getPath('userData'), 'topics.txt'), (text) => win?.webContents.send('topics:changed', text))
+const plans = new VideoPlans(join(app.getPath('userData'), 'plans.json'), (list) => win?.webContents.send('plans:changed', list))
 const STOP_SHORTCUT = 'CommandOrControl+Shift+X'
 
 const isInside = (root: string, abs: string): boolean => abs === root || abs.startsWith(root + sep)
@@ -257,13 +260,20 @@ const recording = new RecordingController({
   },
   onZoomKey: (cb) => { if (!stream.active) onZoomKey(cb) },
   onViewKey: (cb) => { if (!stream.active) onViewKey(cb) },
-  topics: () => parseTopics(topics.get()),
+  topics: () => parseTopics(plans.begin() ?? topics.get()),
   onTopicKey,
   onMistakeKey,
   leader: () => stream.shown,
   displayOf: (r) => displayOf(r.source),
   countdownSec: () => settings.get().countdown,
   async finished(dir) {
+    try {
+      const title = await plans.finish(basename(dir))
+      const { project } = await readRecordingMeta(dir)
+      if (title && !project.title) await projectFile.save(dir, { ...project, title })
+    } catch (e) {
+      console.error('noting the recording for its plan:', e) // its look is still to come
+    }
     const { usualStyle } = settings.get()
     if (!usualStyle) return
     const { project } = await readRecordingMeta(dir)
@@ -589,6 +599,8 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('topics:get', () => topics.get())
   ipcMain.handle('topics:save', (_e, text: unknown) => topics.save(String(text)))
+  ipcMain.handle('plans:get', () => plans.get())
+  ipcMain.handle('plans:change', async (_e, ask: PlanChange) => (await plans.change(ask, null)).list)
   ipcMain.handle('text:copy', (_e, text: unknown) => clipboard.writeText(String(text).slice(0, 20000)))
   ipcMain.on('export:drag', (e, path: string) => {
     e.sender.startDrag({ file: exportedFile(path), icon: nativeImage.createFromPath(join(__dirname, '../../assets/icon.png')).resize({ width: 64 }) })
@@ -670,8 +682,14 @@ app.whenReady().then(() => {
     busy: notWhileFilming,
     adopt: (dir, path) => adoptMedia(resolveFfmpegPath(), dir, path),
     forget: (dir, file) => rm(join(dir, file), { force: true }),
-    topics: () => topics.get(),
-    saveTopics: (text) => topics.save(text),
+    plans: () => plans.get(),
+    changePlans: (ask, by) => plans.change(ask, by),
+    topics: () => (nextPlan(plans.get()) ?? { topics: topics.get() }).topics,
+    async saveTopics(text) {
+      const plan = nextPlan(plans.get())
+      if (plan) await plans.change({ change: [{ id: plan.id, topics: text }] }, null)
+      else await topics.save(text)
+    },
     preferences: () => settings.get().preferences,
     savePreferences: (preferences) => send('settings:changed', settings.save({ preferences })),
     styles: () => styles.names,

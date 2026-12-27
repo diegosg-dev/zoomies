@@ -1288,3 +1288,11 @@ The MCP part of `check:agent`, changed for Linux in a temporary copy, with a rea
   version numbers, logs and two constants in `main/recording.ts`.
 - Looked for other work left out: `perf-and-memory` came in earlier as 1aa0a00 and f444890, the unsaved changes in the worktree `main` are the same as 1959b79. Only the website stays on its own branch.
 - **Checked:** 719/719 tests, typecheck. What was checked of the finished build is in the report of that day.
+
+## Planned videos, also by AI programs — 2026-12-27 (Diego: "allow agents to create the video ideas … a sort of video management thing inside zoomies")
+
+- **Planned videos** on the start screen, above the recordings: title, idea, topics, and idea / planned / filmed / published. Kept in `plans.json` beside the settings; a damaged file is never written over.
+- **Two tools** over MCP and as commands: `video_plans` reads, `plan_videos` adds, changes and says which is filmed next. All or nothing, no title twice, the answer has what was replaced. Programs cannot remove a plan.
+- **Film next:** the recorder shows the topics of that plan, also in the tool `topics`; the old list of topics is used when none is next. The finished recording gets the title and is noted in the plan, and `get_recording` says what it was meant to be.
+- Not in "Edit with AI": that only reaches the open recording. Recordings recovered after a crash are not linked to their plan. No new version number and no installer.
+- **Checked:** 773/773 tests, typecheck, build, `check:agent` with the new tools in the real app. In the real app by script: writing a plan, a change from elsewhere while it is open, Film next, and a 6 s recording of a test window that ended up in its plan with its title. **Not checked:** Claude Code inventing ideas by itself, the topics on screen while filming a plan, the packaged app.

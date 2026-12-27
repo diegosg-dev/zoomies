@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals'
+import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { TOPIC_KEYS } from '../shared/ipc'
 import {
@@ -11,7 +12,9 @@ import {
   topicSnippets,
   type Topic
 } from '../shared/recorder/topics'
-import { api, failed, topics as text } from './store'
+import { nextPlan } from '../shared/plans'
+import { openPlan } from './plans'
+import { api, failed, plans, topics as text } from './store'
 import { Dialog, Icon, IconButton, Keys, Segmented } from './ui'
 
 const open = signal(false)
@@ -29,22 +32,23 @@ Wrap up
 
 type Mode = 'cards' | 'text'
 
-/** In the bar of the start screen. */
+/** In the bar of the start screen: the plan that is filmed next, or the list without one. */
 export function TopicsButton() {
-  const count = parseTopics(text.value).length
+  const plan = nextPlan(plans.value)
+  const count = parseTopics(plan ? plan.topics : text.value).length
   return (
     <button
-      type="button" class="dock-item" data-on={count > 0}
-      title="What you want to talk about, with links and snippets. You see it while recording, the video does not."
-      onClick={() => (open.value = true)}
+      type="button" class="dock-item" data-on={count > 0 || plan !== null}
+      title={plan ? `Filmed next: ${plan.title}` : 'What you want to talk about, with links and snippets. You see it while recording, the video does not.'}
+      onClick={() => { if (plan) openPlan.value = plan.id; else open.value = true }}
     >
       <Icon name="chapters" size={18} />
-      <span class="dock-text tabular">{count > 0 ? `${count} ${count === 1 ? 'topic' : 'topics'}` : 'Topics'}</span>
+      <span class="dock-text tabular plan-name">{plan ? plan.title : count > 0 ? `${count} ${count === 1 ? 'topic' : 'topics'}` : 'Topics'}</span>
     </button>
   )
 }
 
-function summaryOf(list: Topic[]): string {
+export function summaryOf(list: Topic[]): string {
   const valid = list.filter((t) => t.title.trim().length > 0)
   if (valid.length === 0) return 'No topics'
   const links = valid.reduce((n, t) => n + topicLinks(t).length, 0)
@@ -169,30 +173,44 @@ function TopicCardEditor({
   )
 }
 
-function List() {
+/** The topics as cards or as text. `onChange` gets the text; a new `value` from elsewhere takes over. */
+export function TopicsEditor({ value, onChange, children }: { value: string; onChange(text: string): void; children: (modes: ComponentChildren) => ComponentChildren }) {
   const [mode, setMode] = useState<Mode>('cards')
-  const [draft, setDraft] = useState(text.value)
-  const [cards, setCards] = useState<Topic[]>(() => parseTopics(text.value))
+  const [draft, setDraft] = useState(value)
+  const [cards, setCards] = useState<Topic[]>(() => parseTopics(value))
   const field = useRef<HTMLTextAreaElement>(null)
+  /** what was last said or heard; cards may hold more, such as a topic without a name yet */
+  const known = useRef(value)
 
   useEffect(() => {
     if (mode === 'text') field.current?.focus()
   }, [mode])
+  useEffect(() => {
+    if (value === known.current) return
+    known.current = value
+    setDraft(value)
+    setCards(parseTopics(value))
+  }, [value])
+
+  const write = (text: string): void => {
+    known.current = text
+    setDraft(text)
+    onChange(text)
+  }
 
   const syncCards = (next: Topic[]): void => {
     setCards(next)
-    setDraft(formatTopics(next))
+    write(formatTopics(next))
   }
 
   const switchMode = (next: Mode): void => {
     if (next === mode) return
     if (next === 'cards') setCards(parseTopics(draft))
-    else setDraft(formatTopics(cards))
     setMode(next)
   }
 
   const applyTemplate = (tplText: string): void => {
-    setDraft(tplText)
+    write(tplText)
     setCards(parseTopics(tplText))
   }
 
@@ -220,38 +238,19 @@ function List() {
     syncCards(cards.filter((_, i) => i !== index))
   }
 
-  const clearAll = (): void => {
-    setDraft('')
-    setCards([])
-  }
-
-  const close = (): void => {
-    const final = mode === 'cards' ? formatTopics(cards) : draft
-    if (final !== text.value) void api.saveTopics(final).catch(failed('Could not save your topics.'))
-    open.value = false
-  }
-
-  const currentList = mode === 'cards' ? cards : parseTopics(draft)
-  const hasAnything = mode === 'cards' ? cards.length > 0 : draft.trim().length > 0
-
   return (
-    <Dialog label="Topics" class="topics" onClose={close}>
-      <header>
-        <h2>What you talk about</h2>
-        <div class="topics-head-tools">
-          <Segmented
-            label="View mode"
-            value={mode}
-            options={[
-              { value: 'cards', label: 'Cards' },
-              { value: 'text', label: 'Text' }
-            ]}
-            onChange={switchMode}
-          />
-          <IconButton icon="x" label="Close" onClick={close} />
-        </div>
-      </header>
-
+    <>
+      {children(
+        <Segmented
+          label="View mode"
+          value={mode}
+          options={[
+            { value: 'cards', label: 'Cards' },
+            { value: 'text', label: 'Text' }
+          ]}
+          onChange={switchMode}
+        />
+      )}
       {mode === 'cards' ? (
         cards.length === 0 ? (
           <div class="topics-empty">
@@ -301,18 +300,43 @@ function List() {
             spellcheck={false}
             placeholder={EXAMPLE}
             aria-label="Topics"
-            onInput={(e) => setDraft(e.currentTarget.value)}
+            onInput={(e) => write(e.currentTarget.value)}
           />
         </>
       )}
+    </>
+  )
+}
 
-      <p class="fine">
-        <Keys keys={TOPIC_KEYS.next} /> next topic, <Keys keys={TOPIC_KEYS.back} /> back — or jump to any topic in the recorder bar. Each becomes a chapter.
-      </p>
+export const TopicKeysHint = () => (
+  <p class="fine">
+    <Keys keys={TOPIC_KEYS.next} /> next topic, <Keys keys={TOPIC_KEYS.back} /> back — or jump to any topic in the recorder bar. Each becomes a chapter.
+  </p>
+)
 
+function List() {
+  const [draft, setDraft] = useState(text.value)
+  const close = (): void => {
+    if (draft !== text.value) void api.saveTopics(draft).catch(failed('Could not save your topics.'))
+    open.value = false
+  }
+  return (
+    <Dialog label="Topics" class="topics" onClose={close}>
+      <TopicsEditor value={draft} onChange={setDraft}>
+        {(modes) => (
+          <header>
+            <h2>What you talk about</h2>
+            <div class="topics-head-tools">
+              {modes}
+              <IconButton icon="x" label="Close" onClick={close} />
+            </div>
+          </header>
+        )}
+      </TopicsEditor>
+      <TopicKeysHint />
       <footer>
-        <span class="path tabular">{summaryOf(currentList)}</span>
-        {hasAnything && <button type="button" class="button quiet" onClick={clearAll}>Clear</button>}
+        <span class="path tabular">{summaryOf(parseTopics(draft))}</span>
+        {draft.trim().length > 0 && <button type="button" class="button quiet" onClick={() => setDraft('')}>Clear</button>}
         <button type="button" class="button primary" onClick={close}>Done</button>
       </footer>
     </Dialog>

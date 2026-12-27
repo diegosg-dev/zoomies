@@ -210,6 +210,35 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .broken > .icon { color: var(--accent); }
 .broken p { flex: 1; }
 
+/* ---------- home: planned videos ---------- */
+.plans { max-width: 1320px; margin: 44px auto 0; }
+.plans-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.plans-head h2 { flex: 1; font-size: 20px; font-weight: 700; font-stretch: 112%; }
+.plans-head .segmented { width: 220px; }
+.plans-none { padding: 18px 20px; color: var(--text-2); background: var(--raised); border-radius: 13px; }
+.plan-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.plan { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 132px; padding: 14px 16px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 13px; }
+.plan:hover { border-color: var(--line-strong); }
+.plan[data-next='true'] { border-color: var(--accent); }
+.plan-open { padding: 0; overflow: hidden; text-align: left; font-size: 15px; font-weight: 620; background: none; border: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.plan-open::after { content: ''; position: absolute; inset: 0; border-radius: 13px; }
+.plan-idea { overflow: hidden; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.plan-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; min-height: 30px; }
+.plan-foot .fine { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-foot .button { position: relative; z-index: 1; height: 30px; padding: 0 11px; font-size: 13px; }
+.plan-now { color: #ff8a66; font-size: 13px; font-weight: 600; }
+.dialog.plan-dialog { width: 720px; }
+.plan-title { flex: 1; min-width: 0; height: 38px; margin-left: -10px; padding: 0 10px; font-size: 20px; font-weight: 700; font-stretch: 112%; background: none; border: 1px solid transparent; border-radius: 9px; }
+.plan-title:hover { background: var(--control); }
+.plan-title:focus { background: var(--control); border-color: var(--line-strong); outline: none; user-select: text; }
+.topics .plan-idea-field { min-height: 76px; }
+.plan-sub { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: -8px; }
+.plan-sub h3 { font-size: 14px; font-weight: 620; }
+.plan-sub .segmented { width: 136px; }
+.plan-films { display: flex; flex-wrap: wrap; gap: 8px; }
+.plan-dialog footer .path { flex: 1; }
+.plan-name { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+
 /* ---------- editor ---------- */
 .editor { display: grid; grid-template: minmax(0, 1fr) 58px 178px / minmax(0, 1fr) 372px; min-height: 0; }
 .editor:has(.tops) { grid-template-rows: minmax(0, 1fr) 58px 210px; }

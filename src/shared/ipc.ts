@@ -6,6 +6,7 @@ import type { VoiceWish } from './audio/voice'
 import type { RecordingMeta } from './recording/io'
 import type { MotionSettings, ProjectFile, RecordingManifest, SceneView, ScreenSize, TimeRange, ZoomSpeed } from './recording/types'
 import type { SavedStyle, StyleParts } from './recording/styles'
+import type { PlanChange, PlanList } from './plans'
 import type { Topic } from './recorder/topics'
 import type { UiAction } from './recorder/uiState'
 import type { HeldZoom, LiveInput } from './planner/liveCamera'
@@ -344,7 +345,12 @@ export interface ZoomiesApi {
   revealInFolder(path: string): Promise<void>
   playFile(path: string): Promise<void>
   copyText(text: string): Promise<void>
-  /** the user's list of topics, as text */
+  /** the videos the user may make */
+  plans(): Promise<PlanList>
+  changePlans(ask: PlanChange): Promise<PlanList>
+  /** they were changed, here, by an AI program or because one was filmed */
+  onPlans(cb: (list: PlanList) => void): void
+  /** what to talk about when no planned video is next, as text */
   topics(): Promise<string>
   saveTopics(text: string): Promise<void>
   /** it was changed, here or by an AI program */

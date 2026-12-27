@@ -11,6 +11,7 @@ import { problemsOf } from '../../shared/ai/schema'
 import { toolOf, type ToolName } from '../../shared/ai/tools'
 import type { StillsRequest } from '../../shared/engineApi'
 import type { EditorFocus, ExportResult, LibraryItem } from '../../shared/ipc'
+import { changePlans, noPlans, planFilmed, type PlanList } from '../../shared/plans'
 import type { RecordingMeta } from '../../shared/recording/io'
 import { sanitizeProject } from '../../shared/recording/project'
 import { defaultProjectFile, type ProjectFile } from '../../shared/recording/types'
@@ -32,6 +33,8 @@ let steps: string
 /** what was copied into the recording's folder for an edit */
 let copies: string[]
 let topicText: string
+let planned: PlanList
+let planIds: number
 let likes: Preference[]
 /** what the program left behind, as in the recording's folder */
 let left: string
@@ -52,6 +55,8 @@ beforeEach(() => {
   notes = []
   copies = []
   topicText = ''
+  planned = noPlans()
+  planIds = 0
   likes = []
   left = 'null'
   told = []
@@ -92,6 +97,12 @@ beforeEach(() => {
       return { file: 'overlay-1.png', kind: 'image', width: 800, height: 400 }
     },
     forget: async (_dir, file) => void (copies = copies.filter((c) => c !== file)),
+    plans: () => planned,
+    changePlans: async (ask, by) => {
+      const made = changePlans(planned, ask, by, () => `video-${planned.plans.length + ++planIds}`)
+      planned = made.list
+      return made
+    },
     topics: () => topicText,
     saveTopics: async (t) => void (topicText = t),
     preferences: () => likes,
@@ -294,6 +305,35 @@ describe('AgentService', () => {
     expect(told).toEqual(['Claude Code wrote your list of topics.'])
     expect(await said(call('topics'))).toBe('Welcome\n  say hello\nThe editor')
     expect(await said(call('topics', { write: 'Only this' }))).toContain('It replaced this, in case the user wants it back:\nWelcome\n  say hello')
+  })
+
+  it('takes ideas for videos, works on them, and never loses what was there', async () => {
+    expect(await said(call('video_plans'))).toBe('No videos are planned yet.')
+    const made = await said(call('plan_videos', { add: [{ title: 'Ten keys', idea: 'For beginners', topics: 'Hook\n  why\nThe keys' }, { title: 'My desk' }] }))
+    expect(made).toContain('No plan is next yet.')
+    expect(told).toEqual(['Claude Code added “Ten keys”, added “My desk” in your planned videos.'])
+    const [keys, desk] = planned.plans
+    expect(made).toContain(keys!.id)
+    expect(keys).toMatchObject({ state: 'idea', by: 'Claude Code' })
+    expect(JSON.parse(await said(call('video_plans')))).toEqual({ plans: [
+      { id: keys!.id, title: 'Ten keys', state: 'idea', suggested_by: 'Claude Code', idea: 'For beginners', topics: 2 },
+      { id: desk!.id, title: 'My desk', state: 'idea', suggested_by: 'Claude Code', topics: 0 }
+    ] })
+    await expect(call('plan_videos', { add: [{ title: 'ten keys' }] })).rejects.toThrow(`is there already as ${keys!.id}; use change`)
+    await expect(call('plan_videos', { remove: [keys!.id] })).rejects.toThrow('remove: unknown')
+    const changed = await said(call('plan_videos', { change: [{ id: keys!.id, topics: 'Only this' }], film_next: keys!.id }))
+    expect(changed).toContain(`Filmed next: Ten keys (${keys!.id})`)
+    expect(changed).toContain(JSON.stringify('Hook\n  why\nThe keys'))
+    expect(await said(call('video_plans', { plan: keys!.id }))).toContain('Its topics:\nOnly this')
+    expect(await said(call('video_plans', { state: 'filmed' }))).toBe('No plan is filmed now.')
+    await expect(call('video_plans', { plan: 'x' })).rejects.toThrow('There is no plan "x"')
+  })
+
+  it('knows what a recording was meant to be', async () => {
+    await call('plan_videos', { add: [{ title: 'Ten keys', idea: 'For beginners', topics: 'Hook\nThe keys' }] })
+    const { id } = planned.plans[0]!
+    planned = planFilmed(planned, id, 'rec-1')
+    expect(JSON.parse(await said(call('get_recording'))).plan).toEqual({ id, title: 'Ten keys', idea: 'For beginners', topics: ['Hook', 'The keys'] })
   })
 
   it('stops an export or captions, and says so', async () => {

@@ -16,6 +16,7 @@ import { effectiveTimeline } from '../../shared/edit/cuts'
 import type { CaptionProgress, EditorFocus, ExportOptions, ExportResult, LibraryItem, RecordingMedia } from '../../shared/ipc'
 import { effectiveCameraPath } from '../../shared/planner/projectEdits'
 import { cameraAt } from '../../shared/planner/zoomPlanner'
+import { nextPlan, planOf, type PlanChange, type PlanList, type PlansChanged, type PlanState, type VideoPlan } from '../../shared/plans'
 import type { RecordingMeta } from '../../shared/recording/io'
 import { sanitizeProject } from '../../shared/recording/project'
 import { parseTopics } from '../../shared/recorder/topics'
@@ -46,7 +47,10 @@ export interface AgentHost {
   /** keep a copy of a picture or video in the recording's folder; `forget` deletes that copy */
   adopt(dir: string, path: string): Promise<AdoptedOverlay>
   forget(dir: string, file: string): Promise<void>
-  /** the user's list of topics, as text */
+  /** the videos the user may make */
+  plans(): PlanList
+  changePlans(ask: PlanChange, by: string): Promise<PlansChanged>
+  /** what is talked about in the next recording, as text: of the plan that is next, or the list without one */
   topics(): string
   saveTopics(text: string): Promise<void>
   /** what the user wants in every video */
@@ -105,6 +109,8 @@ const SHEET_PX = 392
 /** letters in one answer; Claude Code refuses more than about 25,000 tokens */
 const MOST_TEXT = 50_000
 const MOST_READ = 40_000
+/** letters of an idea in the list of all */
+const SHORT_IDEA = 280
 
 /** a comment changes nothing in the video, so one that was written since is no reason against taking an edit back */
 const markOf = (p: ProjectFile): string => createHash('sha1').update(JSON.stringify({ ...sanitizeProject(p), comments: undefined })).digest('hex')
@@ -156,10 +162,50 @@ export class AgentService {
       export: () => this.export(name, rest, who),
       check_job: () => this.check(),
       cancel_job: () => this.cancel(),
+      video_plans: () => this.plans(rest),
+      plan_videos: () => this.plan(rest as PlanChange, who),
       topics: () => this.topics(rest.write as string | undefined, who),
       preferences: () => this.preferences(rest as PreferenceChange, who)
     }
     return work[known.name]()
+  }
+
+  /** Short for all of them, because a list of ideas gets long; everything for one. */
+  private async plans({ plan: id, state }: { plan?: string; state?: PlanState }): Promise<AgentContent[]> {
+    const all = this.host.plans()
+    const base = (p: VideoPlan) => ({
+      id: p.id, title: p.title, state: p.state, ...(p.id === all.next ? { film_next: true } : {}), ...(p.by ? { suggested_by: p.by } : {}),
+      ...(p.recordings.length > 0 ? { recordings: p.recordings } : {})
+    })
+    if (id !== undefined) {
+      const p = all.plans.find((x) => x.id === id)
+      if (!p) throw new Error(`There is no plan "${id}". video_plans without plan has them all.`)
+      return [text(`${rows({ ...base(p), idea: p.idea || undefined })}\n${p.topics.trim() ? `Its topics:\n${p.topics}` : 'It has no topics yet.'}`)]
+    }
+    const some = all.plans.filter((p) => state === undefined || p.state === state)
+    if (some.length === 0) return [text(all.plans.length > 0 ? `No plan is ${state} now.` : 'No videos are planned yet.')]
+    const lines = some.map((p) => ({ ...base(p), ...(p.idea ? { idea: p.idea.length > SHORT_IDEA ? `${p.idea.slice(0, SHORT_IDEA)}…` : p.idea } : {}), topics: parseTopics(p.topics).length }))
+    let size = 0
+    const fit = lines.filter((l) => (size += JSON.stringify(l).length + 4) < MOST_TEXT)
+    return [text(rows({ note: fit.length < lines.length ? `Only the first ${fit.length} of ${lines.length}, or it would be too much at once. Use state for fewer.` : undefined, plans: fit }))]
+  }
+
+  private async plan(ask: PlanChange, who: string): Promise<AgentContent[]> {
+    const { list, added, replaced, did } = await this.host.changePlans(ask, who)
+    if (did.length === 0) return [text('Nothing is different: it was like that already.')]
+    this.host.tell(did.length > 3 ? `${who} changed your planned videos in ${did.length} places.` : `${who} ${did.join(', ')} in your planned videos.`)
+    const now = nextPlan(list)
+    // the user may have written it, and there is no undo for plans
+    const old = replaced.map((p) => {
+      const after = list.plans.find((x) => x.id === p.id)!
+      return { id: p.id, ...(after.title !== p.title ? { title: p.title } : {}), ...(after.idea !== p.idea && p.idea ? { idea: p.idea } : {}), ...(after.topics !== p.topics && p.topics ? { topics: p.topics } : {}), ...(after.state !== p.state ? { state: p.state } : {}) }
+    }).filter((o) => Object.keys(o).length > 1)
+    return [text([
+      `Done: ${did.join(', ')}. The user sees it in Zoomies.`,
+      added.length > 0 ? `New: ${added.map((id) => `${id} (${list.plans.find((p) => p.id === id)!.title})`).join(', ')}.` : '',
+      now ? `Filmed next: ${now.title} (${now.id}).` : 'No plan is next yet.',
+      old.length > 0 ? `It replaced this, in case the user wants it back:\n${rows({ before: old })}` : ''
+    ].filter(Boolean).join('\n'))]
   }
 
   /** What the user will talk about in the next recording. */
@@ -229,10 +275,12 @@ export class AgentService {
     const { files } = meta.manifest
     const { captions } = meta.project
     const focus = this.host.openDir() === dir ? this.host.focus() : null
+    const plan = planOf(this.host.plans(), basename(dir))
     return rows({
       note, recording: basename(dir), title: o.title ?? undefined, open_in_zoomies: this.host.openDir() === dir,
       user: focus ? { playhead: sec(focus.at), ...(focus.playing ? { playing: true } : {}), selected: focus.selected ? { ...focus.selected, start: sec(focus.selected.start), end: sec(focus.selected.end) } : 'nothing' } : undefined,
       preferences: this.host.preferences().length > 0 ? this.host.preferences().map(({ id, text: t }) => ({ id, text: t })) : undefined,
+      plan: plan ? { id: plan.id, title: plan.title, ...(plan.idea ? { idea: plan.idea } : {}), topics: parseTopics(plan.topics).map((t) => t.title) } : undefined,
       comments: o.comments.length > 0 ? o.comments.filter((c) => (c.end ?? c.start) >= from && c.start <= to) : undefined,
       changed_by_user: byHand,
       screen: o.screen, recording_seconds: o.recordingSec, finished_video_seconds: o.finishedSec,
