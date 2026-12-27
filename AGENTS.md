@@ -4,7 +4,7 @@ When Diego says "continue" or similar, read `ROADMAP.md`, `PLAN.md` and `PROGRES
 
 Diego has very little time. Work alone, never wait for an answer, and leave things in a state that needs no cleanup.
 
-- Never merge, deploy, publish, message anyone, spend money, start trials or change permissions.
+- Never deploy, publish, message anyone, spend money, start trials or change permissions. Pushing or merging to `main` is allowed when Diego asks (after typecheck, tests, and build pass).
 - Never call VPSAgent/VPS tools, SSH anywhere, or use Coolify, production or staging credentials.
 - Never read, print or commit `.env` files, keys or tokens. Never use an API key you find on this machine.
 - Never weaken, skip or delete a test to make it pass. Report a failure as a failure.
