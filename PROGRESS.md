@@ -1296,3 +1296,11 @@ The MCP part of `check:agent`, changed for Linux in a temporary copy, with a rea
 - **Film next:** the recorder shows the topics of that plan, also in the tool `topics`; the old list of topics is used when none is next. The finished recording gets the title and is noted in the plan, and `get_recording` says what it was meant to be.
 - Not in "Edit with AI": that only reaches the open recording. Recordings recovered after a crash are not linked to their plan.
 - **Checked:** 773/773 tests, typecheck, build, `check:agent` with the new tools in the real app. In the real app by script: writing a plan, a change from elsewhere while it is open, Film next, and a 6 s recording of a test window that ended up in its plan with its title. **Not checked:** Claude Code inventing ideas by itself, the topics on screen while filming a plan, installing 0.21.1 over 0.21.0. The packaged app passes `check:agent`.
+
+## A page for each planned video — 2026-12-27 (Diego: "should have a custom view before filming. like an editor and viewer no just a popup") — version 0.21.2
+
+- A planned video opens as a page instead of a popup. Left: title, how far it is, what it is about, topics as cards or text. Right: the topic as it is seen while filming, large, with
+  links that open and snippets that copy, Back and Next, all topics in order, and what was filmed for it. The viewer follows the card or line that is being written.
+- **Film this** leads to the recorder with that plan as the next recording; the start screen now says "Next recording: …" under the recorder. The cards of plans also name their topics.
+- The list of topics without a plan is still a popup. Links from a plan open only when they are http or https.
+- **Checked:** typecheck, build, all tests, and the page in the real app by script, also in the smallest window. **Not checked:** a recording made from the new page, a real link opening in the browser.

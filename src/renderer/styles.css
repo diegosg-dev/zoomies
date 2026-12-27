@@ -227,17 +227,56 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 .plan-foot .fine { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-foot .button { position: relative; z-index: 1; height: 30px; padding: 0 11px; font-size: 13px; }
 .plan-now { color: #ff8a66; font-size: 13px; font-weight: 600; }
-.dialog.plan-dialog { width: 720px; }
-.plan-title { flex: 1; min-width: 0; height: 38px; margin-left: -10px; padding: 0 10px; font-size: 20px; font-weight: 700; font-stretch: 112%; background: none; border: 1px solid transparent; border-radius: 9px; }
+.plan-topics { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filming-next .link { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-title { width: calc(100% + 10px); height: 46px; margin-left: -10px; padding: 0 10px; font-size: 26px; font-weight: 700; font-stretch: 112%; background: none; border: 1px solid transparent; border-radius: 9px; }
 .plan-title:hover { background: var(--control); }
 .plan-title:focus { background: var(--control); border-color: var(--line-strong); outline: none; user-select: text; }
 .topics .plan-idea-field { min-height: 76px; }
 .plan-sub { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: -8px; }
 .plan-sub h3 { font-size: 14px; font-weight: 620; }
 .plan-sub .segmented { width: 136px; }
-.plan-films { display: flex; flex-wrap: wrap; gap: 8px; }
-.plan-dialog footer .path { flex: 1; }
 .plan-name { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- a planned video: write on the left, see it on the right ---------- */
+.plan-page { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
+.plan-write { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 20px; padding: 24px 32px 32px; overflow-y: auto; scrollbar-gutter: stable; }
+.plan-write .topic-cards { max-height: none; padding-right: 0; overflow: visible; }
+.plan-write .topic-card[data-active='true'] { border-color: var(--accent); }
+.plan-write footer { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.plan-view { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 24px 32px 32px; overflow-y: auto; background: #151311; border-left: 1px solid var(--line); }
+.plan-view > * { flex: none; }
+.plan-view header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.plan-view h3 { font-size: 14px; font-weight: 620; }
+.viewer { display: flex; flex-direction: column; gap: 24px; min-height: 320px; padding: 24px 28px 20px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 16px; }
+.viewer-topic { flex: 1; min-width: 0; user-select: text; }
+.viewer-topic h2 { margin: 4px 0 16px; font-size: 30px; line-height: 1.2; font-weight: 700; font-stretch: 112%; overflow-wrap: anywhere; }
+.viewer-topic ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; font-size: 19px; line-height: 1.45; overflow-wrap: anywhere; }
+.viewer-topic [data-kind='point'] { position: relative; padding-left: 20px; }
+.viewer-topic [data-kind='point']::before { content: ''; position: absolute; left: 2px; top: 0.6em; width: 7px; height: 7px; background: var(--accent); border-radius: 50%; }
+.viewer-topic .link { padding: 0; text-align: left; overflow-wrap: anywhere; }
+.viewer-snippet { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 5px 10px; color: var(--good); text-align: left; vertical-align: middle; background: var(--control); border: 0; border-radius: 8px; }
+.viewer-snippet:hover { background: var(--control-hover); }
+.viewer-snippet code { min-width: 0; font: 500 14px/1.4 ui-monospace, 'Cascadia Mono', monospace; overflow-wrap: anywhere; }
+.viewer-steps { display: flex; justify-content: space-between; gap: 8px; }
+.viewer-next { min-width: 0; }
+.viewer-next span { overflow: hidden; text-overflow: ellipsis; }
+.viewer-empty { display: grid; flex: 1; place-content: center; justify-items: center; gap: 14px; color: var(--text-3); text-align: center; }
+.viewer-empty p { max-width: 320px; color: var(--text-2); }
+.rundown { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.rundown button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 6px 12px; text-align: left; color: var(--text-2); background: none; border: 0; border-radius: 10px; }
+.rundown button:hover { color: var(--text); background: var(--raised); }
+.rundown [aria-current] { color: var(--text); background: var(--control); }
+.rundown span { flex: none; width: 18px; color: var(--text-3); }
+.rundown [aria-current] span { color: var(--accent); }
+.rundown b { min-width: 0; overflow: hidden; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
+.plan-films { display: grid; gap: 10px; }
+.plan-films > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.plan-films button { display: grid; gap: 2px; min-width: 0; padding: 0; text-align: left; background: none; border: 0; border-radius: 10px; }
+.plan-films button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-films small { color: var(--text-3); }
+.plan-film { display: grid; place-items: center; aspect-ratio: 16 / 9; margin-bottom: 4px; color: var(--text-3); background: var(--raised); border-radius: 10px; }
+.plan-film img { width: 100%; height: 100%; object-fit: cover; }
 
 /* ---------- editor ---------- */
 .editor { display: grid; grid-template: minmax(0, 1fr) 58px 178px / minmax(0, 1fr) 372px; min-height: 0; }

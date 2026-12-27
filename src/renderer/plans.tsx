@@ -1,10 +1,10 @@
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { isDone, MOST_PLAN_IDEA, MOST_PLAN_TITLE, planTitle, type PlanChange, type PlanState, type VideoPlan } from '../shared/plans'
-import { parseTopics } from '../shared/recorder/topics'
+import { isDone, MOST_PLAN_IDEA, MOST_PLAN_TITLE, nextPlan, planTitle, type PlanChange, type PlanState, type VideoPlan } from '../shared/plans'
+import { parseNote, parseTopics, type Topic } from '../shared/recorder/topics'
 import { api, dateOf, failed, library, openEditor, plans } from './store'
 import { summaryOf, TopicKeysHint, TopicsEditor } from './topicsDialog'
-import { Dialog, Icon, IconButton, Segmented } from './ui'
+import { Icon, IconButton, Segmented } from './ui'
 
 /** id of the plan that is open */
 export const openPlan = signal<string | null>(null)
@@ -29,12 +29,14 @@ const addPlan = async (): Promise<void> => {
 
 function PlanCard({ plan }: { plan: VideoPlan }) {
   const next = plans.value.next === plan.id
-  const count = parseTopics(plan.topics).length
+  const topics = parseTopics(plan.topics)
+  const count = topics.length
   const about = [STATES.find((s) => s.value === plan.state)!.label, count > 0 ? `${count} ${count === 1 ? 'topic' : 'topics'}` : '', plan.by ? `from ${plan.by}` : ''].filter(Boolean).join(' · ')
   return (
     <article class="plan" data-next={next}>
       <button type="button" class="plan-open" onClick={() => (openPlan.value = plan.id)}>{plan.title}</button>
       {plan.idea.trim() && <p class="plan-idea">{plan.idea}</p>}
+      {count > 0 && <p class="plan-topics fine">{topics.map((t) => t.title).join(' → ')}</p>}
       <div class="plan-foot">
         <span class="fine" title={about}>{about}</span>
         {next ? <span class="plan-now">Filmed next</span>
@@ -110,70 +112,197 @@ function useSaved(value: string, save: (text: string) => void, late = false) {
   }
 }
 
-function PlanEditor({ plan }: { plan: VideoPlan }) {
+const Snippet = ({ text }: { text: string }) => {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(false), 1500)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+  return (
+    <button type="button" class="viewer-snippet" title="Copy" onClick={() => void api.copyText(text).then(() => setCopied(true), failed('Could not copy it.'))}>
+      <Icon name={copied ? 'check' : 'copy'} size={14} /><code>{text}</code>
+    </button>
+  )
+}
+const WebLink = ({ url, label }: { url: string; label: string }) => (
+  <button type="button" class="link" title={url} onClick={() => void api.openLink(url).catch(failed('Could not open the link.'))}>{label}</button>
+)
+
+/** One topic, large, with its links and snippets working, as the user has it beside them while filming. */
+function Viewer({ topics, at, onAt }: { topics: Topic[]; at: number; onAt(index: number): void }) {
+  const topic = topics[at]
+  if (!topic) {
+    return (
+      <div class="viewer-empty">
+        <Icon name="chapters" size={28} />
+        <p>Add your first topic on the left. Here you see it the way you will have it in front of you while filming.</p>
+      </div>
+    )
+  }
+  return (
+    <>
+      <article class="viewer-topic" key={at}>
+        <span class="fine tabular">Topic {at + 1} of {topics.length}</span>
+        <h2>{topic.title}</h2>
+        {topic.notes.length > 0 ? (
+          <ul>
+            {topic.notes.map((text, i) => {
+              const note = parseNote(text)
+              return (
+                <li key={i} data-kind={note.kind}>
+                  {note.kind === 'link' ? <WebLink {...note} /> : note.kind === 'snippet' ? <Snippet text={note.text} />
+                    : note.parts.map((p, k) => (p.kind === 'link' ? <WebLink key={k} {...p} /> : p.kind === 'snippet' ? <Snippet key={k} text={p.text} /> : p.text))}
+                </li>
+              )
+            })}
+          </ul>
+        ) : <p class="fine">No talking points yet.</p>}
+      </article>
+      <nav class="viewer-steps" aria-label="Go through the topics">
+        <button type="button" class="button" disabled={at === 0} onClick={() => onAt(at - 1)}>Back</button>
+        <button type="button" class="button viewer-next" disabled={at === topics.length - 1} onClick={() => onAt(at + 1)}>
+          <span>{topics[at + 1] ? `Next: ${topics[at + 1]!.title}` : 'Last topic'}</span>
+        </button>
+      </nav>
+    </>
+  )
+}
+
+const closePlan = (): void => { openPlan.value = null } // what is not saved yet is saved on the way out
+/** To the start screen, where screen, microphone and camera are chosen, with this plan as the next recording. */
+const filmPlan = async (id: string): Promise<void> => {
+  if (plans.value.next === id || (await change({ film_next: id }))) closePlan()
+}
+
+/** The plan that is open, if it is still there. */
+export const planOpen = (): VideoPlan | null => plans.value.plans.find((p) => p.id === openPlan.value) ?? null
+
+/** What the title bar holds while a plan is open. */
+export function PlanBar({ plan }: { plan: VideoPlan }) {
+  const next = plans.value.next === plan.id
+  return (
+    <>
+      <button type="button" class="back" onClick={closePlan}><Icon name="back" size={18} />Videos</button>
+      <span class="settings-title">Plan your video</span>
+      <span class="grow" />
+      {next && <button type="button" class="button quiet" onClick={() => void change({ film_next: '' })}>Do not film next</button>}
+      <button type="button" class="button primary" title="Choose screen, microphone and camera, then record. Its topics are shown to you while you film." onClick={() => void filmPlan(plan.id)}>
+        {isDone(plan) && !next ? 'Film again' : 'Film this'}
+      </button>
+    </>
+  )
+}
+
+/** A whole page to get a video ready: writing on the left, on the right what the user will see while filming. */
+export function PlanPage({ plan }: { plan: VideoPlan }) {
   const { id } = plan
   const [removing, setRemoving] = useState(false)
+  const [at, setAt] = useState(0)
   const name = useRef<HTMLInputElement>(null)
   useEffect(() => { if (plan.title === NEW_TITLE) name.current?.select() }, [])
-  const next = plans.value.next === id
+  useEffect(() => {
+    const key = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      // out of the field first, so that a word half written is not left behind
+      if (document.activeElement instanceof HTMLElement && document.activeElement.matches('input, textarea')) document.activeElement.blur()
+      else closePlan()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
   const title = useSaved(plan.title, (text) => { if (planTitle(text)) void change({ change: [{ id, title: text }] }) }, true)
   const idea = useSaved(plan.idea, (text) => void change({ change: [{ id, idea: text }] }))
   // nothing but dashes on the way to a first topic is no list yet
   const topics = useSaved(plan.topics, (text) => { if (!text.trim() || parseTopics(text).length > 0) void change({ change: [{ id, topics: text }] }) })
-  const close = (): void => { openPlan.value = null } // what is not saved yet is saved on the way out
+  const list = parseTopics(topics.draft)
+  const shown = Math.min(at, Math.max(0, list.length - 1))
   const films = plan.recordings.flatMap((name) => library.value?.find((r) => r.dir.split(/[\\/]/).at(-1) === name) ?? [])
   const remove = async (): Promise<void> => {
     for (const f of [title, idea, topics]) f.flush()
-    if (await change({ remove: [id] })) close()
+    if (await change({ remove: [id] })) closePlan()
   }
   return (
-    <Dialog label="Planned video" class="topics plan-dialog" onClose={close}>
-      <header>
+    <main class="plan-page">
+      <section class="plan-write topics" aria-label="Plan">
         <input
           class="plan-title" aria-label="Title" maxLength={MOST_PLAN_TITLE} value={title.draft}
           ref={name}
           onInput={(e) => title.write(e.currentTarget.value)} onBlur={() => { if (!planTitle(title.draft)) title.write(plan.title); title.flush() }}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
         />
-        <IconButton icon="x" label="Close" onClick={close} />
-      </header>
-      <Segmented label="How far it is" value={plan.state} options={STATES} onChange={(state) => void change({ change: [{ id, state }] })} />
-      <textarea
-        class="plan-idea-field" rows={3} maxLength={MOST_PLAN_IDEA} aria-label="Idea" placeholder="What is it about, for whom, and why is it worth making?"
-        value={idea.draft} onInput={(e) => idea.write(e.currentTarget.value)}
-      />
-      <TopicsEditor value={topics.draft} onChange={topics.write}>
-        {(modes) => <div class="plan-sub"><h3>What you talk about</h3>{modes}</div>}
-      </TopicsEditor>
-      <TopicKeysHint />
-      {films.length > 0 && (
-        <div class="plan-films">
-          {films.map((r) => (
-            <button key={r.dir} type="button" class="button" onClick={() => { close(); void openEditor(r.dir) }}><Icon name="play" size={13} />{r.title ? `${r.title}, ` : ''}{dateOf(r.manifest.createdAt)}</button>
-          ))}
+        <Segmented label="How far it is" value={plan.state} options={STATES} onChange={(state) => void change({ change: [{ id, state }] })} />
+        <div class="field">
+          <h3>What it is about</h3>
+          <textarea
+            class="plan-idea-field" rows={3} maxLength={MOST_PLAN_IDEA} aria-label="Idea" placeholder="What is it about, for whom, and why is it worth making?"
+            value={idea.draft} onInput={(e) => idea.write(e.currentTarget.value)}
+          />
         </div>
-      )}
-      {removing ? (
+        <TopicsEditor value={topics.draft} onChange={topics.write} at={shown} onAt={setAt}>
+          {(modes) => <div class="plan-sub"><h3>What you talk about</h3>{modes}</div>}
+        </TopicsEditor>
         <footer>
-          <span class="path">Delete this plan? Its recordings stay.</span>
-          <button type="button" class="button" onClick={() => setRemoving(false)}>Keep it</button>
-          <button type="button" class="button danger" onClick={() => void remove()}>Delete</button>
+          {removing ? (
+            <>
+              <span class="path">Delete this plan? Its recordings stay.</span>
+              <button type="button" class="button" onClick={() => setRemoving(false)}>Keep it</button>
+              <button type="button" class="button danger" onClick={() => void remove()}>Delete</button>
+            </>
+          ) : (
+            <>
+              <span class="path tabular">{summaryOf(list)}</span>
+              <IconButton icon="trash" label="Delete this plan" onClick={() => setRemoving(true)} />
+            </>
+          )}
         </footer>
-      ) : (
-        <footer>
-          <span class="path tabular">{summaryOf(parseTopics(topics.draft))}</span>
-          <IconButton icon="trash" label="Delete this plan" onClick={() => setRemoving(true)} />
-          <button type="button" class="button" title="The recorder shows its topics in your next recording" onClick={() => void change({ film_next: next ? '' : id })}>
-            {next ? 'Do not film next' : isDone(plan) ? 'Film again' : 'Film next'}
-          </button>
-          <button type="button" class="button primary" onClick={close}>Done</button>
-        </footer>
-      )}
-    </Dialog>
+      </section>
+      <section class="plan-view" aria-label="While you film">
+        <header>
+          <h3>While you film</h3>
+          <span class="fine">Only you see this. It is never in the video.</span>
+        </header>
+        <div class="viewer"><Viewer topics={list} at={shown} onAt={setAt} /></div>
+        {list.length > 0 && (
+          <>
+            <ol class="rundown" aria-label="All topics">
+              {list.map((t, i) => (
+                <li key={i}>
+                  <button type="button" aria-current={i === shown ? 'step' : undefined} onClick={() => setAt(i)}>
+                    <span class="tabular">{i + 1}</span><b>{t.title}</b>
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <TopicKeysHint />
+          </>
+        )}
+        {films.length > 0 && (
+          <div class="plan-films">
+            <h3>Filmed</h3>
+            <div>
+              {films.map((r) => (
+                <button key={r.dir} type="button" onClick={() => void openEditor(r.dir)}>
+                  <span class="plan-film">{r.poster ? <img src={r.poster} alt="" loading="lazy" /> : <Icon name="play" />}</span>
+                  <span>{r.title || plan.title}</span>
+                  <small>{dateOf(r.manifest.createdAt)}</small>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+    </main>
   )
 }
 
-export function PlanDialog() {
-  const plan = plans.value.plans.find((p) => p.id === openPlan.value)
-  return plan ? <PlanEditor key={plan.id} plan={plan} /> : null
+/** On the start screen, under the recorder: which video the next recording is. */
+export function FilmingNext() {
+  const plan = nextPlan(plans.value)
+  if (!plan) return null
+  return (
+    <p class="hint filming-next">
+      Next recording: <button type="button" class="link" onClick={() => (openPlan.value = plan.id)}>{plan.title}</button>
+    </p>
+  )
 }

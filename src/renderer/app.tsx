@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { Editor } from './editor'
 import { ExportDialog } from './exportDialog'
 import { Library } from './library'
-import { PlanDialog, Plans } from './plans'
+import { PlanBar, planOpen, PlanPage, Plans } from './plans'
 import { TopicsDialog } from './topicsDialog'
 import { SettingsPage } from './settingsPage'
 import { closeEditor, editor, exporting, exportOpen, installReadyUpdate, recorder, stream, updateStatus } from './store'
@@ -64,6 +64,7 @@ export function App() {
   useEffect(() => { if (session) setSettingsOpen(false) }, [session])
   const { phase } = recorder.value
   const busy = phase === 'recording' || phase === 'stopping' || phase === 'countdown'
+  const plan = busy ? null : planOpen()
   return (
     <>
       <header class="titlebar">
@@ -71,7 +72,7 @@ export function App() {
           <>
             <button type="button" class="back" onClick={() => void closeEditor()}>
               <Icon name="back" size={18} />
-              Recordings
+              {plan ? 'Plan' : 'Recordings'}
             </button>
             <Title />
             <span class="grow" />
@@ -99,6 +100,8 @@ export function App() {
             <ExportChip />
             <UpdateChip />
           </>
+        ) : plan ? (
+          <PlanBar plan={plan} />
         ) : (
           <>
             <span class="wordmark"><Mark /> Zoomies</span>
@@ -113,6 +116,8 @@ export function App() {
         <Editor key={session.dir} session={session} />
       ) : settingsOpen ? (
         <SettingsPage onClose={() => setSettingsOpen(false)} />
+      ) : plan ? (
+        <PlanPage key={plan.id} plan={plan} />
       ) : (
         <main class="home">
           {busy ? <RecordingNow /> : stream.value.phase !== 'off' ? <StreamingNow /> : <Studio />}
@@ -122,7 +127,6 @@ export function App() {
       )}
       {exportOpen.value && <ExportDialog />}
       <TopicsDialog />
-      <PlanDialog />
       <Toasts />
     </>
   )

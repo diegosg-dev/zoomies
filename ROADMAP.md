@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-25)
 
-Work goes on in **`main`** (0.21.1): Zoomies with the timeline editor, OBS live window,
+Work goes on in **`main`** (0.21.2): Zoomies with the timeline editor, OBS live window,
 face-and-screen views, speed improvements, and AI program tools. All older lines
 (`redesign-0.4`, `zoomies`, `zoomies-agent`, and the pre-redesign `main`) have been retired.
 
@@ -134,7 +134,8 @@ Do 2.3 (captions with real speech) before 3b.2.
   **List and key built in 0.15.0:** Ctrl+Alt+N and Ctrl+Alt+B, `topics.txt`, the tool `topics` for AI programs. To be tried on Windows (3d).
 - [ ] **3b.4b Planned videos** (Diego, 2026-12-27: "allow agents to create the video ideas … a sort of video management thing inside zoomies").
   **Built:** a list on the start screen (idea, planned, filmed, published), the tools `video_plans` and `plan_videos` for AI programs, "Film next"
-  lends its topics to the recorder, and the recording is linked to its plan. *Done when* Diego has filmed one video that an AI program planned.
+  lends its topics to the recorder, and the recording is linked to its plan. Since 2026-12-27 a plan opens as a page, writing on the left and
+  what is seen while filming on the right, no longer as a popup. *Done when* Diego has filmed one video that an AI program planned.
 - [x] **3b.5 Something on top.** Put a video, animation or picture at a moment; the voice goes on under it.
   *Done when* an animation made in code sits on the right word, in preview and export alike.
   **Done in 0.14.0** (2026-12-25), tried here with a picture, a video and two see-through animations. Their own sound is not used.

@@ -602,6 +602,11 @@ app.whenReady().then(() => {
   ipcMain.handle('plans:get', () => plans.get())
   ipcMain.handle('plans:change', async (_e, ask: PlanChange) => (await plans.change(ask, null)).list)
   ipcMain.handle('text:copy', (_e, text: unknown) => clipboard.writeText(String(text).slice(0, 20000)))
+  ipcMain.handle('link:open', async (_e, url: unknown) => {
+    // it comes out of a plan, and an AI program may have written that
+    if (!/^https?:\/\//i.test(String(url))) throw new Error('Only web pages can be opened.')
+    await shell.openExternal(String(url))
+  })
   ipcMain.on('export:drag', (e, path: string) => {
     e.sender.startDrag({ file: exportedFile(path), icon: nativeImage.createFromPath(join(__dirname, '../../assets/icon.png')).resize({ width: 64 }) })
   })

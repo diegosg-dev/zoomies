@@ -66,6 +66,7 @@ const api: ZoomiesApi = {
   revealInFolder: call('export:reveal'),
   playFile: call('export:play'),
   copyText: call('text:copy'),
+  openLink: call('link:open'),
   plans: call('plans:get'),
   changePlans: call('plans:change'),
   onPlans: on('plans:changed'),

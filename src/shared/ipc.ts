@@ -345,6 +345,8 @@ export interface ZoomiesApi {
   revealInFolder(path: string): Promise<void>
   playFile(path: string): Promise<void>
   copyText(text: string): Promise<void>
+  /** a web page, in the browser */
+  openLink(url: string): Promise<void>
   /** the videos the user may make */
   plans(): Promise<PlanList>
   changePlans(ask: PlanChange): Promise<PlanList>

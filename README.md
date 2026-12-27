@@ -21,7 +21,8 @@ the way through. What you recorded stays as it is; both can be switched off unde
 
 **Planned videos:** keep your video ideas on the start screen, each with what it is about, what to say and how far it is. Any AI program
 connected in Settings can suggest some and work them out ("suggest five videos and plan them in Zoomies"), and remove those you no longer want.
-Press "Film next", and the recorder shows its topics; afterwards the recording carries its title and belongs to it.
+Each opens on a page of its own: you write on the left, and on the right you see it as you will while filming, with links and
+snippets that work. Press "Film this", and the recorder shows its topics; afterwards the recording carries its title and belongs to it.
 
 **Topics:** write down what you want to talk about, with notes and links. While you record, the current topic stands above the
 recorder bar, which is never in the video; Ctrl+Alt+N goes to the next one and Ctrl+Alt+B back. Each becomes a chapter.
@@ -47,12 +48,12 @@ program that speaks MCP. AI programs cannot start a recording or delete one, onl
 
 ## Install it
 
-Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.21.1.exe`: it
+Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.21.2.exe`: it
 installs without questions or administrator rights and starts Zoomies. Windows may
 warn about an unknown publisher, because the app is not signed yet: "More info", then
 "Run anyway". To remove it, use Settings, Apps; your recordings stay.
 
-`Zoomies-0.21.1-win.zip` is the same app without installing.
+`Zoomies-0.21.2-win.zip` is the same app without installing.
 
 It contains FFmpeg (GPL-3.0) and other free software: [LICENSES.md](LICENSES.md) says
 where to get their source code.

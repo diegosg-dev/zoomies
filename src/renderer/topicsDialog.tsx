@@ -65,6 +65,8 @@ function TopicCardEditor({
   topic,
   index,
   total,
+  active,
+  onFocus,
   onChange,
   onMove,
   onRemove
@@ -72,11 +74,17 @@ function TopicCardEditor({
   topic: Topic
   index: number
   total: number
+  /** the viewer beside the list shows it */
+  active: boolean
+  onFocus(): void
   onChange(next: Topic): void
   onMove(dir: -1 | 1): void
   onRemove(): void
 }) {
   const [adding, setAdding] = useState('')
+  const name = useRef<HTMLInputElement>(null)
+  // a card without a name was just added: write on
+  useEffect(() => { if (!topic.title) name.current?.focus() }, [])
   const commitAdd = (): void => {
     const clean = adding.trim()
     if (!clean) return
@@ -92,10 +100,11 @@ function TopicCardEditor({
     onChange({ ...topic, notes: topic.notes.filter((_, k) => k !== i) })
   }
   return (
-    <article class="topic-card">
+    <article class="topic-card" data-active={active} onFocusIn={onFocus}>
       <div class="topic-card-head">
         <span class="topic-index tabular">{index + 1}</span>
         <input
+          ref={name}
           type="text"
           class="topic-title-input"
           value={topic.title}
@@ -173,8 +182,17 @@ function TopicCardEditor({
   )
 }
 
+interface TopicsEditorProps {
+  value: string
+  onChange(text: string): void
+  /** which topic is shown beside the list, and the one the user goes to; counted without cards that have no name yet */
+  at?: number
+  onAt?(index: number): void
+  children: (modes: ComponentChildren) => ComponentChildren
+}
+
 /** The topics as cards or as text. `onChange` gets the text; a new `value` from elsewhere takes over. */
-export function TopicsEditor({ value, onChange, children }: { value: string; onChange(text: string): void; children: (modes: ComponentChildren) => ComponentChildren }) {
+export function TopicsEditor({ value, onChange, at, onAt, children }: TopicsEditorProps) {
   const [mode, setMode] = useState<Mode>('cards')
   const [draft, setDraft] = useState(value)
   const [cards, setCards] = useState<Topic[]>(() => parseTopics(value))
@@ -219,10 +237,18 @@ export function TopicsEditor({ value, onChange, children }: { value: string; onC
     setCards(next)
   }
 
+  /** place of a card among those with a name */
+  const placeOf = (index: number, list = cards): number => list.slice(0, index + 1).filter((t) => t.title.trim()).length - 1
+  const atCaret = (el: HTMLTextAreaElement): void => {
+    const end = el.value.indexOf('\n', el.selectionStart)
+    onAt?.(Math.max(0, parseTopics(end < 0 ? el.value : el.value.slice(0, end)).length - 1))
+  }
+
   const updateCard = (index: number, next: Topic): void => {
     const copy = cards.slice()
     copy[index] = next
     syncCards(copy)
+    onAt?.(Math.max(0, placeOf(index, copy))) // a new one counts from its first letter
   }
 
   const moveCard = (index: number, dir: -1 | 1): void => {
@@ -232,6 +258,7 @@ export function TopicsEditor({ value, onChange, children }: { value: string; onC
     const [moved] = copy.splice(index, 1)
     copy.splice(to, 0, moved!)
     syncCards(copy)
+    onAt?.(Math.max(0, placeOf(to, copy)))
   }
 
   const removeCard = (index: number): void => {
@@ -277,6 +304,8 @@ export function TopicsEditor({ value, onChange, children }: { value: string; onC
                 topic={topic}
                 index={i}
                 total={cards.length}
+                active={at !== undefined && topic.title.trim() !== '' && placeOf(i) === at}
+                onFocus={() => onAt?.(Math.max(0, placeOf(i)))}
                 onChange={(next) => updateCard(i, next)}
                 onMove={(dir) => moveCard(i, dir)}
                 onRemove={() => removeCard(i)}
@@ -300,7 +329,9 @@ export function TopicsEditor({ value, onChange, children }: { value: string; onC
             spellcheck={false}
             placeholder={EXAMPLE}
             aria-label="Topics"
-            onInput={(e) => write(e.currentTarget.value)}
+            onInput={(e) => { write(e.currentTarget.value); atCaret(e.currentTarget) }}
+            onClick={(e) => atCaret(e.currentTarget)}
+            onKeyUp={(e) => atCaret(e.currentTarget)}
           />
         </>
       )}

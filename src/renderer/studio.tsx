@@ -10,6 +10,7 @@ import {
   api, chooseDevice, chooseSource, clearSourceThumbnails, micId, mics, recorder, recordingSince, refreshDevices, refreshSources, remember, settings, source, sources,
   startRecording, startStream, stream, toggleInput, webcamId, webcams, windowActive
 } from './store'
+import { FilmingNext } from './plans'
 import { TopicsButton } from './topicsDialog'
 import { Brackets, Icon, Keys, Popover, type IconName } from './ui'
 
@@ -326,6 +327,7 @@ export function Studio() {
       <p class="hint">
         {auto ? 'Just use your computer. Zoomies zooms and cuts the pauses.' : 'Zoomies cuts the pauses, you do the zooms.'} Zoom yourself with <Keys keys={ZOOM_SHORTCUT} /> Stop with <Keys keys="Ctrl+Shift+X" />
       </p>
+      <FilmingNext />
     </section>
   )
 }
