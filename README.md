@@ -20,7 +20,7 @@ the video and ready to paste for YouTube. Save a look you like and use it for th
 the way through. What you recorded stays as it is; both can be switched off under Sound.
 
 **Planned videos:** keep your video ideas on the start screen, each with what it is about, what to say and how far it is. Any AI program
-connected in Settings can suggest some and work them out ("suggest five videos and plan them in Zoomies"); only you can remove one.
+connected in Settings can suggest some and work them out ("suggest five videos and plan them in Zoomies"), and remove those you no longer want.
 Press "Film next", and the recorder shows its topics; afterwards the recording carries its title and belongs to it.
 
 **Topics:** write down what you want to talk about, with notes and links. While you record, the current topic stands above the
@@ -43,7 +43,7 @@ videos, in a list you can change. This uses the Claude Code on your computer and
 that video go to Claude, and nothing is sent unless you ask or switch that on.
 
 You can also edit from a conversation in Claude Code: Settings, AI programs, "Connect". "Copy setup" is the same for any
-program that speaks MCP. AI programs cannot start a recording or delete one.
+program that speaks MCP. AI programs cannot start a recording or delete one, only planned videos.
 
 ## Install it
 

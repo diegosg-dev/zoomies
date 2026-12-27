@@ -36,7 +36,7 @@ export interface PlanChange {
   change?: PlanEdit[]
   /** id of the one to film next; '' = none */
   film_next?: string
-  /** only the user removes plans */
+  /** ids; recordings stay */
   remove?: string[]
 }
 
@@ -82,6 +82,7 @@ export interface PlansChanged {
   added: string[]
   /** as they were before; without those that stay the same */
   replaced: VideoPlan[]
+  removed: VideoPlan[]
   /** what is different, for the user */
   did: string[]
 }
@@ -92,6 +93,7 @@ export function changePlans(before: PlanList, ask: PlanChange, by: string | null
   const did: string[] = []
   const added: string[] = []
   const replaced: VideoPlan[] = []
+  const removed: VideoPlan[] = []
   let plans = [...before.plans]
   let { next } = before
   const known = (id: string, where: string): VideoPlan | undefined => {
@@ -106,6 +108,7 @@ export function changePlans(before: PlanList, ask: PlanChange, by: string | null
     const p = known(id, `remove[${i}]`)
     if (!p) continue
     plans = plans.filter((x) => x !== p)
+    removed.push(p)
     did.push(`removed “${p.title}”`)
   }
   for (const [i, { id, ...wish }] of (ask.change ?? []).entries()) {
@@ -148,7 +151,7 @@ export function changePlans(before: PlanList, ask: PlanChange, by: string | null
     did.push(p ? `put “${p.title}” next` : 'put no plan next')
   }
   if (problems.length > 0) throw new Error(`Nothing was changed:\n${problems.map((p) => `- ${p}`).join('\n')}`)
-  return { list: sanitizePlans({ plans, next }), added, replaced, did }
+  return { list: sanitizePlans({ plans, next }), added, replaced, removed, did }
 }
 
 /** It was filmed. `recording`: name of the folder. */

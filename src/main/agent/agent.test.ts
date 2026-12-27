@@ -320,13 +320,18 @@ describe('AgentService', () => {
       { id: desk!.id, title: 'My desk', state: 'idea', suggested_by: 'Claude Code', topics: 0 }
     ] })
     await expect(call('plan_videos', { add: [{ title: 'ten keys' }] })).rejects.toThrow(`is there already as ${keys!.id}; use change`)
-    await expect(call('plan_videos', { remove: [keys!.id] })).rejects.toThrow('remove: unknown')
     const changed = await said(call('plan_videos', { change: [{ id: keys!.id, topics: 'Only this' }], film_next: keys!.id }))
     expect(changed).toContain(`Filmed next: Ten keys (${keys!.id})`)
     expect(changed).toContain(JSON.stringify('Hook\n  why\nThe keys'))
     expect(await said(call('video_plans', { plan: keys!.id }))).toContain('Its topics:\nOnly this')
     expect(await said(call('video_plans', { state: 'filmed' }))).toBe('No plan is filmed now.')
     await expect(call('video_plans', { plan: 'x' })).rejects.toThrow('There is no plan "x"')
+    await expect(call('plan_videos', { remove: [desk!.id, 'x'] })).rejects.toThrow('there is no plan "x"')
+    const removed = await said(call('plan_videos', { remove: [keys!.id] }))
+    expect(removed).toContain('No plan is next yet.')
+    expect(removed).toContain('"idea":"For beginners","topics":"Only this"')
+    expect(told.at(-1)).toBe('Claude Code removed “Ten keys” in your planned videos.')
+    expect(planned.plans.map((p) => p.id)).toEqual([desk!.id])
   })
 
   it('knows what a recording was meant to be', async () => {

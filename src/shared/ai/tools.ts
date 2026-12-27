@@ -8,7 +8,7 @@ import type { Schema } from './schema'
 /**
  * What an AI program can do with Zoomies. The same list is offered over MCP
  * (cli/mcp.ts) and as commands (cli/index.ts); main/agent/service.ts does the work.
- * Nothing here records the screen or deletes anything: that stays with the user.
+ * Nothing here records the screen or deletes a recording: that stays with the user.
  */
 export interface Tool {
   name: ToolName
@@ -235,10 +235,11 @@ export const TOOLS: readonly Tool[] = [
   },
   {
     name: 'plan_videos', title: 'Plan videos', annotations: writes,
-    description: 'Put new video ideas into the list of the user, or work on those that are there: a better title, what to talk about, which one is filmed next. Read video_plans first, so that nothing is there twice. The user sees every change in Zoomies, and only they can remove a plan. All of it is done or nothing.',
+    description: 'Put new video ideas into the list of the user, or work on those that are there: a better title, what to talk about, which one is filmed next, or remove some. Read video_plans first, so that nothing is there twice. The user sees every change in Zoomies. All of it is done or nothing.',
     inputSchema: object({
       add: { ...list(object(planFields, ['title']), 'New ones.'), maxItems: 50 },
       change: { ...list(object({ id: { type: 'string' }, ...planFields }, ['id']), 'Only what is given changes, and that is replaced whole: read the plan first and keep what the user wrote.'), maxItems: 50 },
+      remove: list({ type: 'string' }, 'Ids of plans to delete, when the user wants them gone. Their recordings stay. The answer has all that was in them.'),
       film_next: { type: 'string', description: 'id of the plan the recorder shows in the next recording, when the user chose it; empty = none' }
     })
   },

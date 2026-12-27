@@ -191,7 +191,7 @@ export class AgentService {
   }
 
   private async plan(ask: PlanChange, who: string): Promise<AgentContent[]> {
-    const { list, added, replaced, did } = await this.host.changePlans(ask, who)
+    const { list, added, replaced, removed, did } = await this.host.changePlans(ask, who)
     if (did.length === 0) return [text('Nothing is different: it was like that already.')]
     this.host.tell(did.length > 3 ? `${who} changed your planned videos in ${did.length} places.` : `${who} ${did.join(', ')} in your planned videos.`)
     const now = nextPlan(list)
@@ -204,7 +204,8 @@ export class AgentService {
       `Done: ${did.join(', ')}. The user sees it in Zoomies.`,
       added.length > 0 ? `New: ${added.map((id) => `${id} (${list.plans.find((p) => p.id === id)!.title})`).join(', ')}.` : '',
       now ? `Filmed next: ${now.title} (${now.id}).` : 'No plan is next yet.',
-      old.length > 0 ? `It replaced this, in case the user wants it back:\n${rows({ before: old })}` : ''
+      old.length > 0 ? `It replaced this, in case the user wants it back:\n${rows({ before: old })}` : '',
+      removed.length > 0 ? `Removed, in case the user wants it back (add makes it anew):\n${rows({ removed: removed.map(({ by: _, ...p }) => p) })}` : ''
     ].filter(Boolean).join('\n'))]
   }
 
