@@ -565,9 +565,18 @@ export function buildPathFromSegments(
   const home: Pose = { x: W / 2, y: H / 2, w: W }
   const atHome: Hold = () => home
   const around = surroundings(events)
-  const cursor = events
-    .filter((e): e is PositionedEvent => 'x' in e && 'y' in e)
-    .sort((a, b) => a.t - b.t)
+  const cursor: PositionedEvent[] = []
+  let sorted = true
+  let lastT = -Infinity
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i]!
+    if ('x' in e && 'y' in e) {
+      if (e.t < lastT) sorted = false
+      lastT = e.t
+      cursor.push(e)
+    }
+  }
+  if (!sorted) cursor.sort((a, b) => a.t - b.t)
 
   // ---------- when the camera goes from where to where ----------
   const moves: Array<{ from: number; to: number; a: Hold; b: Hold }> = []

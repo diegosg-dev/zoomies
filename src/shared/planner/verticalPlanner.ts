@@ -1,7 +1,7 @@
 import type { RecordedEvent, Rect, ScreenSize } from '../recording/types'
 import { fitting, showAll, shows, surroundings } from './frames'
 import { smooth } from './smooth'
-import { cameraAt, type CameraKeyframe, type CameraPath } from './zoomPlanner'
+import type { CameraKeyframe, CameraPath } from './zoomPlanner'
 
 /**
  * The on-screen rectangle a portrait camera (e.g. 9:16 Shorts) shows:
@@ -54,40 +54,103 @@ const SAMPLE_HZ = 60
  */
 export function followVertically(path: CameraPath, events: RecordedEvent[], aspect = 9 / 16): CameraPath {
   const { screen, durationSec } = path
-  const pts = events.filter((e): e is Extract<RecordedEvent, { x: number; y: number }> => 'x' in e && 'y' in e)
+  const W = screen.width
+  const H = screen.height
+  const pts: Array<Extract<RecordedEvent, { x: number; y: number }>> = []
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i]!
+    if ('x' in e && 'y' in e) pts.push(e)
+  }
   const n = Math.ceil(durationSec * SAMPLE_HZ) + 1
-  const view = Array.from({ length: n }, (_, k) => {
-    const t = Math.min(durationSec, k / SAMPLE_HZ)
-    const base = cameraAt(path, t)
-    const zoom = 1 + (base.zoom - 1) * PORTRAIT_ZOOM_SHARE
-    const h = screen.height / zoom
-    return { t, zoom, w: h * aspect, cy: Math.min(Math.max(base.cy, h / 2), screen.height - h / 2) }
-  })
+  const ts = new Float64Array(n)
+  const zooms = new Float64Array(n)
+  const ws = new Float64Array(n)
+  const cys = new Float64Array(n)
+  const kfs = path.keyframes
+  const kfsLen = kfs.length
+  const sampled = path.sampled === true
+  let kIdx = 0
+  for (let k = 0; k < n; k++) {
+    const t = k / SAMPLE_HZ < durationSec ? k / SAMPLE_HZ : durationSec
+    ts[k] = t
+    let baseCy: number
+    let baseZoom: number
+    if (kfsLen === 0) {
+      baseCy = H / 2
+      baseZoom = 1
+    } else if (t <= kfs[0]!.t) {
+      baseCy = kfs[0]!.cy
+      baseZoom = kfs[0]!.zoom
+    } else if (t >= kfs[kfsLen - 1]!.t) {
+      const last = kfs[kfsLen - 1]!
+      baseCy = last.cy
+      baseZoom = last.zoom
+    } else {
+      while (kIdx + 1 < kfsLen - 1 && kfs[kIdx + 1]!.t <= t) kIdx++
+      const a = kfs[kIdx]!
+      const b = kfs[kIdx + 1]!
+      const u = (t - a.t) / (b.t - a.t)
+      const s = sampled ? u : u * u * u * (u * (u * 6 - 15) + 10)
+      baseCy = a.cy + (b.cy - a.cy) * s
+      baseZoom = a.zoom + (b.zoom - a.zoom) * s
+    }
+    const zoom = 1 + (baseZoom - 1) * PORTRAIT_ZOOM_SHARE
+    const h = H / zoom
+    const halfH = h / 2
+    zooms[k] = zoom
+    ws[k] = h * aspect
+    cys[k] = baseCy < halfH ? halfH : baseCy > H - halfH ? H - halfH : baseCy
+  }
   const around = surroundings(events)
   const xs = new Float64Array(n)
   let i = 0
-  let cx = pts[0]?.x ?? screen.width / 2
-  view.forEach(({ t, w, cy }, k) => {
+  let cx = pts[0]?.x ?? W / 2
+  const lookAhead = 2 * FOLLOW_SMOOTH_SEC
+  for (let k = 0; k < n; k++) {
+    const t = ts[k]!
+    const w = ws[k]!
+    const cy = cys[k]!
     while (i + 1 < pts.length && pts[i + 1]!.t <= t) i++
     const p = pts[i]
     const dead = w * DEAD_ZONE
     // a dialog or field that fits is shown whole, in time for the click that names it, and then the camera stands still
-    const area = p ? fitting(around(t + 2 * FOLLOW_SMOOTH_SEC, p), w, screen.height) : null
+    const area = p ? fitting(around(t + lookAhead, p), w, H) : null
     if (area && shows({ x: cx, y: cy }, { ...area, y: cy, h: 0 }, w, 1)) {
       xs[k] = cx
-      return
+      continue
     }
     if (p && p.x > cx + dead) cx = p.x - dead
     else if (p && p.x < cx - dead) cx = p.x + dead
-    if (area) cx = showAll({ x: cx, y: cy }, area, w, screen.height).x
-    cx = Math.min(Math.max(cx, w / 2), screen.width - w / 2)
+    if (area) cx = showAll({ x: cx, y: cy }, area, w, H).x
+    const halfW = w / 2
+    cx = cx < halfW ? halfW : cx > W - halfW ? W - halfW : cx
     xs[k] = cx
-  })
+  }
   const soft = smooth(xs, FOLLOW_SMOOTH_SEC * SAMPLE_HZ)
-  const place = ({ t, zoom, w, cy }: (typeof view)[number], k: number): CameraKeyframe =>
-    ({ t, cx: Math.min(Math.max(soft[k]!, w / 2), screen.width - w / 2), cy, zoom })
-  const cuts = new Set((path.cuts ?? []).map((t) => Math.round(t * SAMPLE_HZ)))
-  // at a cut the camera is still where it was, and then somewhere else
-  const keyframes = view.flatMap((v, k) => (cuts.has(k) && k > 0 ? [{ ...place(view[k - 1]!, k), t: v.t }, place(v, k)] : [place(v, k)]))
+  const cuts = path.cuts && path.cuts.length > 0 ? new Set(path.cuts.map((t) => Math.round(t * SAMPLE_HZ))) : null
+  const keyframes: CameraKeyframe[] = []
+  const pushKf = (t: number, xVal: number, cy: number, zoom: number, force = false): void => {
+    if (!force && keyframes.length >= 2) {
+      const a = keyframes[keyframes.length - 2]!
+      const b = keyframes[keyframes.length - 1]!
+      if (a.cx === b.cx && b.cx === xVal && a.cy === b.cy && b.cy === cy && a.zoom === b.zoom && b.zoom === zoom) {
+        b.t = t
+        return
+      }
+    }
+    keyframes.push({ t, cx: xVal, cy, zoom })
+  }
+  for (let k = 0; k < n; k++) {
+    const sk = soft[k]!
+    const tk = ts[k]!
+    if (cuts && cuts.has(k) && k > 0) {
+      const prevHalfW = ws[k - 1]! / 2
+      const prevCx = sk < prevHalfW ? prevHalfW : sk > W - prevHalfW ? W - prevHalfW : sk
+      pushKf(tk, prevCx, cys[k - 1]!, zooms[k - 1]!, true)
+    }
+    const halfW = ws[k]! / 2
+    const kCx = sk < halfW ? halfW : sk > W - halfW ? W - halfW : sk
+    pushKf(tk, kCx, cys[k]!, zooms[k]!, cuts !== null && cuts.has(k))
+  }
   return { version: 1, screen, durationSec, keyframes, sampled: true, ...(path.cuts ? { cuts: path.cuts } : {}) }
 }

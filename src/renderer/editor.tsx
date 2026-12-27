@@ -71,10 +71,11 @@ function Preview({ session }: { session: EditorSession }) {
   const ready = session.player.value !== null
   useEffect(() => {
     let gone = false
+    const initialProject = session.project.value
     createPreviewPlayer({
       canvas: canvas.current!,
       load: session.load,
-      project: session.project.value,
+      project: initialProject,
       onTime: (t) => (session.time.value = t),
       onPlayingChange: (p) => {
         session.playing.value = p
@@ -87,7 +88,7 @@ function Preview({ session }: { session: EditorSession }) {
     }).then(
       (player) => {
         if (gone) return player.destroy() // left before it was ready
-        player.setProject(session.project.value) // it may have been edited while loading
+        if (session.project.value !== initialProject) player.setProject(session.project.value) // it may have been edited while loading
         session.player.value = player
       },
       (e: unknown) => !gone && setProblem(messageOf(e))

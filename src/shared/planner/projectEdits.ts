@@ -35,7 +35,7 @@ function planned(meta: RecordingMeta): Array<{ id: string; s: ZoomSegment }> {
     const words = (project.captions?.segments ?? []).flatMap((c) => c.words ?? [])
     return planSections(layout, events, words, opts, (project.views ?? []).filter((v) => v.view === 'face')).flatMap((s, i) => (s ? [{ id: `part-${i}`, s }] : []))
   }
-  return planZoomSegments(collectClickActions(events, opts), opts, events).map((s, i) => ({ id: `auto-${i}`, s }))
+  return rawAutoSegments(meta, opts).map((s, i) => ({ id: `auto-${i}`, s }))
 }
 
 const plannerOpts = (meta: RecordingMeta) =>
@@ -43,6 +43,21 @@ const plannerOpts = (meta: RecordingMeta) =>
     defaultPlannerOptions({ width: meta.manifest.screen.width, height: meta.manifest.screen.height }, meta.manifest.durationSec),
     meta.project.motion
   )
+
+const rawAutoCache = new WeakMap<RecordedEvent[], { key: string; segments: ZoomSegment[] }>()
+
+/** Cached raw automatic zoom segments: depends only on immutable events, screen, duration and motion settings. */
+function rawAutoSegments(meta: RecordingMeta, opts: ReturnType<typeof plannerOpts>): ZoomSegment[] {
+  const events = meta.events.events
+  const m = meta.project.motion
+  const key = `${opts.screen.width}x${opts.screen.height}|${opts.durationSec}|${m?.speed ?? ''}:${m?.leadSec ?? ''}:${m?.staySec ?? ''}`
+  const hit = rawAutoCache.get(events)
+  if (hit && hit.key === key) return hit.segments
+  const actions = collectClickActions(events, opts)
+  const segments = planZoomSegments(actions, opts, events)
+  rawAutoCache.set(events, { key, segments })
+  return segments
+}
 
 /**
  * The automatic zoom segments of a recording, with stable ids (`auto-0`,
@@ -58,6 +73,23 @@ export function autoZoomSegments(meta: RecordingMeta): AutoZoom[] {
     scale: s.zoom,
     clicks: s.clicks
   }))
+}
+
+/** Clamped start/end of user-added, non-disabled zooms without running the automatic zoom planner. */
+export function addedZoomRanges(meta: RecordingMeta): Array<{ start: number; end: number }> {
+  const zooms = meta.project.zooms
+  if (!zooms || zooms.length === 0) return []
+  const opts = plannerOpts(meta)
+  const lastEnd = Math.max(0, opts.durationSec - opts.rampSec)
+  const out: Array<{ start: number; end: number }> = []
+  for (let i = 0; i < zooms.length; i++) {
+    const e = zooms[i]!
+    if (!e.added || e.disabled) continue
+    const start = Math.min(Math.max(0, e.startSec), Math.max(0, lastEnd - MIN_ZOOM_SEC))
+    const end = Math.min(Math.max(start + MIN_ZOOM_SEC, e.endSec), Math.max(start + 0.05, lastEnd))
+    out.push({ start, end })
+  }
+  return out
 }
 
 const clampZoom = (z: number): number => Math.min(8, Math.max(1, z))
@@ -271,9 +303,21 @@ export function finishedPointer(events: RecordedEvent[], { kept, durationNew }: 
  *
  * Preview and export both call this, so what you see is what you export.
  */
-export function effectiveCameraPath(meta: RecordingMeta, timeline: TimelineMap | null = null): CameraPath {
+/** Build the effective camera path reusing already-mapped finished zooms and pointer events. */
+export function cameraPathFromFinished(
+  meta: RecordingMeta,
+  timeline: TimelineMap | null,
+  zooms: ZoomSegment[],
+  pointer: RecordedEvent[]
+): CameraPath {
   const opts = plannerOpts(meta)
-  const zooms = finishedZooms(meta, timeline).filter((z) => !z.glass)
-  if (!timeline) return buildPathFromSegments(zooms, meta.events.events, opts)
-  return buildPathFromSegments(zooms, finishedPointer(meta.events.events, timeline), { ...opts, durationSec: timeline.durationNew })
+  const cameraZooms = zooms.filter((z) => !z.glass)
+  if (!timeline) return buildPathFromSegments(cameraZooms, pointer, opts)
+  return buildPathFromSegments(cameraZooms, pointer, { ...opts, durationSec: timeline.durationNew })
+}
+
+export function effectiveCameraPath(meta: RecordingMeta, timeline: TimelineMap | null = null): CameraPath {
+  const zooms = finishedZooms(meta, timeline)
+  const pointer = timeline ? finishedPointer(meta.events.events, timeline) : meta.events.events
+  return cameraPathFromFinished(meta, timeline, zooms, pointer)
 }

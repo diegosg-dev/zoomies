@@ -240,10 +240,11 @@ const ARROW: ReadonlyArray<readonly [number, number]> = [
 
 function arrowPath(ctx: Ctx2D, x: number, y: number, size: number): void {
   ctx.beginPath()
-  ARROW.forEach(([ax, ay], i) => {
-    if (i === 0) ctx.moveTo(x + ax * size, y + ay * size)
-    else ctx.lineTo(x + ax * size, y + ay * size)
-  })
+  ctx.moveTo(x + ARROW[0]![0] * size, y + ARROW[0]![1] * size)
+  for (let i = 1; i < ARROW.length; i++) {
+    const pt = ARROW[i]!
+    ctx.lineTo(x + pt[0] * size, y + pt[1] * size)
+  }
   ctx.closePath()
 }
 

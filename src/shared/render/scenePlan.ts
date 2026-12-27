@@ -1,7 +1,7 @@
 import type { TimelineMap } from '../audio/silence'
 import { captionsInVideo, captionStateAt } from '../captions/captions'
 import { glassAt, planGlasses, type GlassPath } from '../planner/magnifier'
-import { effectiveCameraPath, finishedPointer, finishedZooms } from '../planner/projectEdits'
+import { cameraPathFromFinished, finishedPointer, finishedZooms } from '../planner/projectEdits'
 import { followVertically, portraitRect } from '../planner/verticalPlanner'
 import { finished, plannedViews, type ViewStretch } from '../planner/viewPlanner'
 import { bubbleAt, closenessAt, defaultWebcamBubbleOptions, GONE_WIDTH, planWebcamBubble, type BubblePath } from '../planner/webcamBubble'
@@ -9,7 +9,7 @@ import { cameraAt, visibleRect, type CameraPath } from '../planner/zoomPlanner'
 import type { RecordingMeta } from '../recording/io'
 import type { CameraMove, Corner, Rect, ScreenSize, VideoAspect } from '../recording/types'
 import { overlayRect, overlaysAt, planOverlays, type PlannedOverlay, type ShownOverlay } from './overlays'
-import { cursorPosAt, cursorStateAt, defaultCursorOptions, type CursorState } from './cursor'
+import { cursorPosFromTrack, cursorStateFromTrack, cursorTrackFor, defaultCursorOptions, type CursorState, type CursorTrack } from './cursor'
 import { layoutFrom, layoutRects, VIEW_MOVE_SEC, viewShares, type Layout, type LayoutRects } from './layout'
 import { contentRect, type Picture, type SceneFrame } from './scene'
 import { defaultRenderStyle, styleFromProject, type RenderStyle } from './style'
@@ -42,6 +42,8 @@ export interface ScenePlan {
   /** how long the shutter is open for every picture; 0 = no motion blur */
   shutterSec: number
   captions: boolean
+  /** pre-resolved smoothed cursor track; null when cursor is hidden or baked into video */
+  cursorTrack: CursorTrack | null
 }
 
 export interface ScenePlanOptions {
@@ -120,6 +122,7 @@ const DEFAULT_CURSOR_OPTS = defaultCursorOptions()
 
 interface PlanMemo {
   camKey: string
+  pointerTlKey: string
   zoomsRef: unknown
   zoomsStr: string
   zooms: ReturnType<typeof finishedZooms>
@@ -190,13 +193,18 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
   let memo = planMemos.get(meta.events.events)
   if (!memo) {
     memo = {
-      camKey: '', zoomsRef: null, zoomsStr: '[]', zooms: [], pointer: meta.events.events, base: { version: 1, screen, durationSec: duration, keyframes: [] },
+      camKey: '', pointerTlKey: '__init__', zoomsRef: null, zoomsStr: '[]', zooms: [], pointer: meta.events.events, base: { version: 1, screen, durationSec: duration, keyframes: [] },
       vertKey: '', path: { version: 1, screen, durationSec: duration, keyframes: [] },
       glassKey: '', glasses: [],
       viewsKey: '', viewsRef: null, viewsStr: '[]', busyRef: null, busyStr: '[]', stretches: [],
       bubbleKey: '', movesRef: null, movesStr: '[]', movesTlKey: '', moves: [], bubble: null
     }
     planMemos.set(meta.events.events, memo)
+  }
+
+  if (memo.pointerTlKey !== tlKey) {
+    memo.pointer = timeline ? finishedPointer(meta.events.events, timeline) : meta.events.events
+    memo.pointerTlKey = tlKey
   }
 
   const motionKey = project.motion ? `${project.motion.speed ?? ''}:${project.motion.leadSec ?? ''}:${project.motion.staySec ?? ''}` : ''
@@ -209,8 +217,7 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
   const camKey = `${screen.width}x${screen.height}|${meta.manifest.durationSec}|${tlKey}|${project.autoZoom !== false}|${project.zoomStrength ?? 1}|${motionKey}|${zoomsKey}`
   if (memo.camKey !== camKey) {
     memo.zooms = finishedZooms(meta, timeline)
-    memo.pointer = timeline ? finishedPointer(meta.events.events, timeline) : meta.events.events
-    memo.base = effectiveCameraPath(meta, timeline)
+    memo.base = cameraPathFromFinished(meta, timeline, memo.zooms, memo.pointer)
     memo.camKey = camKey
     // Downstream caches depend on base/zooms/pointer
     memo.vertKey = ''
@@ -316,7 +323,10 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
   const { glasses } = memo
   const overlays = planOverlays(project.overlays ?? [], timeline, duration)
   const shutterSec = SHUTTER_SEC * (project.motion?.blur ?? 1)
-  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, views, camera, glasses, overlays, shutterSec, captions }
+  const cursorTrack = meta.manifest.cursorInVideo || project.cursor?.hidden
+    ? null
+    : cursorTrackFor(meta.events.events, DEFAULT_CURSOR_OPTS)
+  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, views, camera, glasses, overlays, shutterSec, captions, cursorTrack }
 }
 
 /** The moment of the finished video that shows moment t of the recording. */
@@ -337,8 +347,20 @@ function viewIn(plan: ScenePlan, t: number, aspect = plan.viewAspect): Rect {
 function layoutAt(plan: ScenePlan, t: number): Layout | null {
   if (!plan.views || !plan.bubble) return null
   const { stretches, moveSec, sides } = plan.views
-  const away = (s: { start: number; end: number }): number => Math.max(s.start - t, t - s.end, 0)
-  const rects = sides.length > 0 ? sides.reduce((a, b) => (away(b) < away(a) ? b : a)).rects : plan.views.rects
+  let rects = plan.views.rects
+  if (sides.length > 0) {
+    let best = sides[0]!
+    let bestDist = Math.max(best.start - t, t - best.end, 0)
+    for (let i = 1; i < sides.length; i++) {
+      const s = sides[i]!
+      const d = Math.max(s.start - t, t - s.end, 0)
+      if (d < bestDist) {
+        best = s
+        bestDist = d
+      }
+    }
+    rects = best.rects
+  }
   const { frame } = rects
   const b = bubbleAt(plan.bubble, t)
   return layoutFrom(rects, viewShares(stretches, t, moveSec), { x: frame.x + b.x * frame.w, y: frame.y + b.y * frame.h, w: b.w * frame.w, h: b.h * frame.h })
@@ -351,15 +373,22 @@ function motionAt(plan: ScenePlan, t: number, at: number, cursor: CursorState | 
   // a cut of the camera is not a movement
   let opens = at - half
   let closes = at + half
-  for (const c of plan.path.cuts ?? []) {
-    if (c <= at) opens = Math.max(opens, c)
-    else closes = Math.min(closes, c - 1e-4)
+  const cuts = plan.path.cuts
+  if (cuts) {
+    for (let i = 0; i < cuts.length; i++) {
+      const c = cuts[i]!
+      if (c <= at) {
+        if (c > opens) opens = c
+      } else {
+        const lim = c - 1e-4
+        if (lim < closes) closes = lim
+      }
+    }
   }
   const motion = { from: viewIn(plan, opens, aspect), to: viewIn(plan, closes, aspect) }
   if (!cursor?.visible) return { motion }
-  const events = plan.meta.events.events
-  const before = cursorPosAt(events, t - (at - opens), DEFAULT_CURSOR_OPTS)
-  return { motion, trail: { from: before.visible ? before : cursor, to: cursorPosAt(events, t + (closes - at), DEFAULT_CURSOR_OPTS) } }
+  const before = cursorPosFromTrack(plan.cursorTrack, t - (at - opens))
+  return { motion, trail: { from: before.visible ? before : cursor, to: cursorPosFromTrack(plan.cursorTrack, t + (closes - at)) } }
 }
 
 /** What is on top at original-timeline time t; whoever draws the scene has to have these pictures ready. */
@@ -379,9 +408,7 @@ export function sceneAt(
   const { captions } = meta.project
   if (t > (meta.manifest.webcamEndSec ?? Infinity)) webcam = null // or its last picture would stay
   const clickWindow = Math.max(0.25, plan.style.clickEffectSec)
-  const cursor = meta.manifest.cursorInVideo || meta.project.cursor?.hidden
-    ? null
-    : cursorStateAt(meta.events.events, t, DEFAULT_CURSOR_OPTS, clickWindow)
+  const cursor = plan.cursorTrack ? cursorStateFromTrack(plan.cursorTrack, t, clickWindow) : null
   const finT = finishedTime(plan, t)
   const layout = webcam ? layoutAt(plan, finT) : null
   const { camera } = plan

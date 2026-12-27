@@ -177,19 +177,30 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
   }
   let peek: OffscreenCanvas | null = null
   try {
-    const screen = await openSource(media.video, req.software)
-    opened.push(screen)
-    const webcam = showWebcam ? await openSource(media.webcam!, req.software) : null
-    if (webcam) opened.push(webcam)
-    const segments = planSegments(total, fps, await keyTimes(screen.track), aim)
-    encoders = await takeEncoders({ ...out, fps, software: req.software })
+    const { folder } = media
+    const image = meta.project.background.image
+    const screenPromise = openSource(media.video, req.software).then((s) => {
+      opened.push(s)
+      return s
+    })
+    const webcamPromise = showWebcam
+      ? openSource(media.webcam!, req.software).then((w) => {
+          opened.push(w)
+          return w
+        })
+      : Promise.resolve(null)
+    const encodersPromise = takeEncoders({ ...out, fps, software: req.software }).then((e) => {
+      encoders = e
+      return e
+    })
+    const backdropPromise = image && meta.project.background.backdrop === 'image' ? loadBackdrop(folder, image) : Promise.resolve(null)
+    const keysPromise = screenPromise.then((s) => keyTimes(s.track))
+    const [screen, webcam, keys, , backdrop] = await Promise.all([screenPromise, webcamPromise, keysPromise, encodersPromise, backdropPromise])
+    const segments = planSegments(total, fps, keys, aim)
     check()
     const lanes = Math.min(segments.length, encoders.length)
 
     const plan = planScene(meta, { out, aspect: req.aspect, webcam, timeline })
-    const { folder } = media
-    const image = meta.project.background.image
-    const backdrop = image && meta.project.background.backdrop === 'image' ? await loadBackdrop(folder, image) : null
     onTop = await openOverlays(plan, folder, req.software)
     const memGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
     const lowMem = memGb !== undefined && memGb <= 4
@@ -351,6 +362,8 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
       // with zero intermediate 1080p 2D canvas copy.
       const webcamFrames = webcam ? follow(webcam, times(cameraStart(meta.manifest, meta.project)), !useGpuCompose, 'w') : null
       let tops: OverlayReader | null = null
+      const hasOverlays = plan.overlays.length > 0
+      const noTop = () => null
       try {
         for (const s of parted()) {
           if (s.i >= writing + ahead) {
@@ -361,16 +374,21 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
             }
           }
           let last: { scene: SceneFrame; screen: number | null; webcam: number | null; tops: string; j: number } | null = null
-          await tops?.close()
-          tops = onTop!.read(Array.from({ length: s.end - s.start }, (_, i) => sourceTime(s.start + i)))
+          if (hasOverlays) {
+            await tops?.close()
+            tops = onTop!.read(Array.from({ length: s.end - s.start }, (_, i) => sourceTime(s.start + i)))
+          }
           let size = 0
           let key = -Infinity
           for (let j = s.start; j < s.end; j++) {
             check()
-            await Promise.all([screenFrames.next(), webcamFrames?.next(), tops.next(sourceTime(j))])
+            const t = sourceTime(j)
+            if (tops) await Promise.all([screenFrames.next(), webcamFrames?.next(), tops.next(t)])
+            else if (webcamFrames) await Promise.all([screenFrames.next(), webcamFrames.next()])
+            else await screenFrames.next()
             const face = webcamFrames?.ready() ? webcamFrames.picture : null
-            const scene = sceneAt(plan, sourceTime(j), screenFrames.picture, face, backdrop, tops.picture)
-            const now = { scene, screen: screenFrames.timestamp(), webcam: webcamFrames?.timestamp() ?? null, tops: tops.timestamps(), j }
+            const scene = sceneAt(plan, t, screenFrames.picture, face, backdrop, tops ? tops.picture : noTop)
+            const now = { scene, screen: screenFrames.timestamp(), webcam: webcamFrames?.timestamp() ?? null, tops: tops ? tops.timestamps() : '', j }
             // the very last picture is always there, so that the video has its full length
             const repeats = last !== null && j < total - 1 && j - last.j < longest &&
               last.screen === now.screen && last.webcam === now.webcam && last.tops === now.tops && looksSame(last.scene, scene)
@@ -389,8 +407,11 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
               surface = fb.canvas
             }
             const frame = new VideoFrame(surface, { timestamp: Math.round((j * 1e6) / fps), duration: Math.round(1e6 / fps), alpha: 'discard' })
-            encoder.encode(frame, { keyFrame: isKey })
-            frame.close()
+            try {
+              encoder.encode(frame, { keyFrame: isKey })
+            } finally {
+              frame.close()
+            }
             report(surface, s.i === writing)
             while (encoder.encodeQueueSize >= queueLimit) {
               check()

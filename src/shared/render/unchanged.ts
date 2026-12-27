@@ -3,6 +3,7 @@ import type { Point, SceneFrame } from './scene'
 
 /** Differences below this many pixels of the finished video cannot be seen. */
 const PIXEL = 0.05
+const PIXEL_SQ = PIXEL * PIXEL
 /** the pointer dips and glows for a moment after a click, whether or not it moves */
 const PRESS_SEC = 0.25
 
@@ -11,8 +12,10 @@ const moved = (a: Rect, b: Rect, w: number, h: number): boolean =>
   Math.abs(a.w - b.w) * w > PIXEL || Math.abs(a.h - b.h) * h > PIXEL
 
 function clicking(f: SceneFrame): boolean {
-  const last = f.cursor?.clicks.at(-1)
-  return last !== undefined && f.t - last.t <= Math.max(PRESS_SEC, f.style.clickEffectSec)
+  const clicks = f.cursor?.clicks
+  if (!clicks || clicks.length === 0) return false
+  const last = clicks[clicks.length - 1]!
+  return f.t - last.t <= Math.max(PRESS_SEC, f.style.clickEffectSec)
 }
 
 /**
@@ -29,7 +32,12 @@ export function looksSame(a: SceneFrame, b: SceneFrame): boolean {
   if (clicking(a) || clicking(b)) return false
   if (a.cursor?.visible !== b.cursor?.visible) return false
   const near = zoom * Math.max(1, a.glass?.zoom ?? 1, b.glass?.zoom ?? 1)
-  const apart = (p: Point, q: Point): boolean => Math.hypot(p.x - q.x, p.y - q.y) * near > PIXEL
+  const nearSq = near * near
+  const apart = (p: Point, q: Point): boolean => {
+    const dx = p.x - q.x
+    const dy = p.y - q.y
+    return (dx * dx + dy * dy) * nearSq > PIXEL_SQ
+  }
   if (a.cursor && b.cursor) {
     if (apart(a.cursor, b.cursor)) return false
     if (apart(a.trail?.from ?? a.cursor, b.trail?.from ?? b.cursor) || apart(a.trail?.to ?? a.cursor, b.trail?.to ?? b.cursor)) return false
@@ -41,11 +49,23 @@ export function looksSame(a: SceneFrame, b: SceneFrame): boolean {
   if (Math.abs((a.webcam?.near?.closer ?? 1) - (b.webcam?.near?.closer ?? 1)) * b.out.width > 0.5) return false
   if (!a.layout !== !b.layout) return false
   if (a.layout && b.layout && (moved(a.layout.screen, b.layout.screen, 1, 1) || moved(a.layout.webcam, b.layout.webcam, 1, 1))) return false
-  const [u, v] = [a.overlays ?? [], b.overlays ?? []]
-  if (u.length !== v.length || u.some((o, i) => o.id !== v[i]!.id || o.alpha !== v[i]!.alpha || o.picture !== v[i]!.picture)) return false
+  const u = a.overlays
+  const v = b.overlays
+  if (u || v) {
+    const uLen = u?.length ?? 0
+    const vLen = v?.length ?? 0
+    if (uLen !== vLen) return false
+    for (let i = 0; i < uLen; i++) {
+      const ou = u![i]!
+      const ov = v![i]!
+      if (ou.id !== ov.id || ou.alpha !== ov.alpha || ou.picture !== ov.picture) return false
+    }
+  }
   const p = a.caption
   const q = b.caption
   if (!p || !q) return !p === !q
-  return p.lines.length === q.lines.length && p.lines.every((l, i) => l.text === q.lines[i]!.text) &&
-    p.activeWord?.line === q.activeWord?.line && p.activeWord?.word === q.activeWord?.word
+  if (p.lines.length !== q.lines.length) return false
+  if (p.activeWord?.line !== q.activeWord?.line || p.activeWord?.word !== q.activeWord?.word) return false
+  for (let i = 0; i < p.lines.length; i++) if (p.lines[i]!.text !== q.lines[i]!.text) return false
+  return true
 }

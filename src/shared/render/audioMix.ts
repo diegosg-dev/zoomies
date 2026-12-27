@@ -31,55 +31,91 @@ export function audioMixGraph(tracks: number, durationSec: number, gains: number
  * recording, and cuts on the exact sample. (An FFmpeg graph with one branch
  * per kept range needs time proportional to length x number of cuts.)
  */
+const EMPTY_BUF = Buffer.alloc(0)
+
 export class PcmCutter {
   private pos = 0
   private range = 0
-  private carry: Buffer = Buffer.alloc(0)
-  private readonly kept: Array<{ from: number; to: number; fadeIn: boolean; fadeOut: boolean }>
+  private carry: Buffer = EMPTY_BUF
+  private readonly kept: Array<{ from: number; to: number; fadeIn: boolean; fadeOut: boolean; fade: number }>
 
   constructor(timeline: TimelineMap | null) {
     const kept = timeline?.kept ?? [{ start: 0, end: Infinity }]
-    this.kept = kept.map((k, i) => ({
-      from: Math.round(k.start * MIX_RATE),
-      to: Math.round(k.end * MIX_RATE),
-      fadeIn: i > 0,
-      fadeOut: i < kept.length - 1
-    }))
+    this.kept = kept.map((k, i) => {
+      const from = Math.round(k.start * MIX_RATE)
+      const to = Math.round(k.end * MIX_RATE)
+      return {
+        from,
+        to,
+        fadeIn: i > 0,
+        fadeOut: i < kept.length - 1,
+        fade: Math.min(FADE_SAMPLES, Math.floor((to - from) / 4))
+      }
+    })
   }
 
   push(chunk: Buffer): Buffer {
     const frameBytes = CHANNELS * 2
     const data = this.carry.length > 0 ? Buffer.concat([this.carry, chunk]) : chunk
     const frames = Math.floor(data.length / frameBytes)
-    this.carry = Buffer.from(data.subarray(frames * frameBytes))
-    const out: Buffer[] = []
+    const usedBytes = frames * frameBytes
+    this.carry = usedBytes < data.length ? Buffer.from(data.subarray(usedBytes)) : EMPTY_BUF
     const end = this.pos + frames
+    // Fast path: whole chunk falls inside a single kept range with no fade needed -> zero-copy
+    if (this.range < this.kept.length) {
+      const k = this.kept[this.range]!
+      if (this.pos >= k.from && end <= k.to && (!k.fadeIn || this.pos >= k.from + k.fade) && (!k.fadeOut || end <= k.to - k.fade)) {
+        this.pos = end
+        if (end === k.to) this.range++
+        return usedBytes === data.length ? data : data.subarray(0, usedBytes)
+      }
+    }
+    const out: Buffer[] = []
     while (this.range < this.kept.length) {
       const k = this.kept[this.range]!
       const from = Math.max(k.from, this.pos)
       const to = Math.min(k.to, end)
       if (from < to) {
-        const part = Buffer.from(data.subarray((from - this.pos) * frameBytes, (to - this.pos) * frameBytes))
-        this.fade(part, from, k)
-        out.push(part)
+        const slice = data.subarray((from - this.pos) * frameBytes, (to - this.pos) * frameBytes)
+        const needFade = (k.fadeIn && from < k.from + k.fade) || (k.fadeOut && to > k.to - k.fade)
+        if (needFade) {
+          const part = Buffer.from(slice)
+          this.fade(part, from, k)
+          out.push(part)
+        } else {
+          out.push(slice)
+        }
       }
       if (k.to > end) break
       this.range++
     }
     this.pos = end
-    return Buffer.concat(out)
+    if (out.length === 0) return EMPTY_BUF
+    return out.length === 1 ? out[0]! : Buffer.concat(out)
   }
 
-  private fade(part: Buffer, start: number, k: { from: number; to: number; fadeIn: boolean; fadeOut: boolean }): void {
+  private fade(part: Buffer, start: number, k: { from: number; to: number; fadeIn: boolean; fadeOut: boolean; fade: number }): void {
     const n = part.length / (CHANNELS * 2)
-    const fade = Math.min(FADE_SAMPLES, Math.floor((k.to - k.from) / 4))
-    const scale = (i: number, gain: number): void => {
-      for (let c = 0; c < CHANNELS; c++) {
-        const p = (i * CHANNELS + c) * 2
+    const fade = k.fade
+    if (fade <= 0) return
+    const invFade = 1 / fade
+    if (k.fadeIn) {
+      const stop = Math.min(n, k.from + fade - start)
+      for (let i = 0; i < stop; i++) {
+        const gain = (start + i - k.from) * invFade
+        const p = i * 4
         part.writeInt16LE(Math.round(part.readInt16LE(p) * gain), p)
+        part.writeInt16LE(Math.round(part.readInt16LE(p + 2) * gain), p + 2)
       }
     }
-    if (k.fadeIn) for (let i = 0; i < n && start + i < k.from + fade; i++) scale(i, (start + i - k.from) / fade)
-    if (k.fadeOut) for (let i = Math.max(0, k.to - fade - start); i < n; i++) scale(i, (k.to - 1 - start - i) / fade)
+    if (k.fadeOut) {
+      const begin = Math.max(0, k.to - fade - start)
+      for (let i = begin; i < n; i++) {
+        const gain = (k.to - 1 - start - i) * invFade
+        const p = i * 4
+        part.writeInt16LE(Math.round(part.readInt16LE(p) * gain), p)
+        part.writeInt16LE(Math.round(part.readInt16LE(p + 2) * gain), p + 2)
+      }
+    }
   }
 }

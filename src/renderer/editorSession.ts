@@ -10,7 +10,7 @@ import type { CaptionProgress, EditorFocus, RecordingLoad } from '../shared/ipc'
 import { editZoom, freeSpan, MIN_ZOOM_SEC, removeZoom, zoomBlocks, type ZoomBlock } from '../shared/planner/projectEdits'
 import { recordedViews, type ViewStretch } from '../shared/planner/viewPlanner'
 import type { RecordingMeta } from '../shared/recording/io'
-import { sanitizeProject } from '../shared/recording/project'
+import { sameProject, sanitizeProject } from '../shared/recording/project'
 import { applyStyle } from '../shared/recording/styles'
 import type { Chapter, Overlay, ProjectFile, SceneView, TimeRange, VideoComment } from '../shared/recording/types'
 import type { PlayerTime, PreviewPlayer, VoiceState } from './player'
@@ -121,7 +121,7 @@ export class EditorSession {
     this.canRedo = computed(() => this.history.value.future.length > 0)
     this.canTakeBack = computed(() => {
       const { key, past, present } = this.history.value
-      return !this.asking.value && this.wishSteps === 1 && key !== null && key === this.wishKey && JSON.stringify(past.at(-1)) !== JSON.stringify(present)
+      return !this.asking.value && this.wishSteps === 1 && key !== null && key === this.wishKey && !sameProject(past.at(-1), present)
     })
     this.title = computed(() => this.project.value.title ?? dateOf(this.meta.manifest.createdAt))
     this.cuts = computed(() => effectiveCuts(load.cuts, this.project.value, this.duration))
@@ -218,22 +218,14 @@ export class EditorSession {
   /** `key`: changes with the same key in quick succession are one undo step */
   edit(change: (p: ProjectFile) => ProjectFile, key: string | null = null): void {
     const prev = this.project.value
-    const next = sanitizeProject(change(prev))
-    if (next === prev) return
-    // Avoid serializing large caption arrays on every slider step when captions did not change
-    if (next.captions === prev.captions) {
-      const { captions: _a, ...a } = next
-      const { captions: _b, ...b } = prev
-      if (JSON.stringify(a) === JSON.stringify(b)) return
-    } else if (JSON.stringify(next) === JSON.stringify(prev)) {
-      return
-    }
+    const next = sanitizeProject(change(prev), prev)
+    if (sameProject(next, prev)) return
     this.history.value = record(this.history.value, next, key, Date.now())
     this.changed()
   }
   /** Another program changed project.json: one step that can be undone like any other. */
   takeOver(project: ProjectFile): boolean {
-    if (JSON.stringify(project) === JSON.stringify(this.project.value)) return false
+    if (sameProject(project, this.project.value)) return false
     if (this.asking.value) {
       if (this.history.value.key !== this.wishKey) this.wishSteps++
       const did = withStep(this.asked.value.at(-1)!.did, this.project.value, project)

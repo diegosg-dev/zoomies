@@ -200,66 +200,112 @@ const filled = <K extends string, V extends object>(key: K, v: V): { [P in K]?: 
 /** a plain file name, nothing that could lead out of the recording folder */
 const fileName = (v: unknown): string | undefined => (typeof v === 'string' && /^[\w-]+\.\w+$/.test(v) ? v : undefined)
 
+/** Extract just the sanitized title from a raw project.json without sanitizing captions or arrays. */
+export function projectTitle(input: unknown): string | null {
+  if (typeof input !== 'object' || input === null) return null
+  const t = (input as Partial<ProjectFile>).title
+  if (typeof t !== 'string') return null
+  const clean = t.trim().slice(0, 120)
+  return clean.length > 0 ? clean : null
+}
+
+/** Fast structural equality for sanitized ProjectFile objects: short-circuits on unchanged references. */
+export function sameProject(a: ProjectFile | undefined, b: ProjectFile | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  const keysA = Object.keys(a) as Array<keyof ProjectFile>
+  const keysB = Object.keys(b) as Array<keyof ProjectFile>
+  if (keysA.length !== keysB.length) return false
+  for (let i = 0; i < keysA.length; i++) {
+    const k = keysA[i]!
+    const va = a[k]
+    const vb = b[k]
+    if (va === vb) continue
+    if (typeof va !== 'object' || va === null || typeof vb !== 'object' || vb === null) return false
+    if (JSON.stringify(va) !== JSON.stringify(vb)) return false
+  }
+  return true
+}
+
 /**
  * Validate and clamp an untrusted project.json (disk or UI) into a safe
  * ProjectFile. Unknown fields are dropped, out-of-range values clamped, bad
  * colors replaced with the default. Never throws.
+ *
+ * When `prev` (an already-sanitized immutable ProjectFile) is supplied, any
+ * untouched sub-structure (`p.field === prev.field`) is reused verbatim so
+ * interactive edits preserve WeakMap/ref caches and skip re-sorting captions.
  */
-export function sanitizeProject(input: unknown): ProjectFile {
+export function sanitizeProject(input: unknown, prev?: ProjectFile): ProjectFile {
+  if (prev && input === prev) return prev
   const p = (typeof input === 'object' && input !== null ? input : {}) as Partial<ProjectFile>
   const bg = (typeof p.background === 'object' && p.background !== null ? p.background : {}) as Partial<BackgroundStyle>
-  const zooms = Array.isArray(p.zooms)
-    ? p.zooms.map(sanitizeZoomEdit).filter((z): z is ZoomEdit => z !== null)
-    : []
+  const zooms = prev && p.zooms === prev.zooms
+    ? prev.zooms
+    : Array.isArray(p.zooms)
+      ? p.zooms.map(sanitizeZoomEdit).filter((z): z is ZoomEdit => z !== null)
+      : []
   const strength = num(p.zoomStrength, 1, 0, 2)
-  const captions = sanitizeCaptions(p.captions)
-  const webcamBubble = sanitizeWebcam(p.webcamBubble)
+  const captions = prev && p.captions === prev.captions ? prev.captions : sanitizeCaptions(p.captions)
+  const webcamBubble = prev && p.webcamBubble === prev.webcamBubble ? prev.webcamBubble : sanitizeWebcam(p.webcamBubble)
   const image = fileName(bg.image)
   const backdrop = oneOf(bg.backdrop, BACKDROPS) ?? 'wallpaper'
   const aspect = oneOf(p.aspect, ASPECTS)
   const title = typeof p.title === 'string' ? p.title.trim().slice(0, 120) : ''
-  const trim = range(p.trim)
+  const trim = prev && p.trim === prev.trim ? (prev.trim ?? null) : range(p.trim)
+  const motion = prev && p.motion === prev.motion ? (prev.motion ?? {}) : sanitizeMotion(p.motion)
+  const cleanViews = prev && p.views === prev.views ? (prev.views ?? []) : views(p.views)
+  const cleanMoves = prev && p.cameraMoves === prev.cameraMoves ? (prev.cameraMoves ?? []) : cameraMoves(p.cameraMoves)
+  const cleanOverlays = prev && p.overlays === prev.overlays ? (prev.overlays ?? []) : overlays(p.overlays)
+  const cleanMistakes = prev && p.mistakes === prev.mistakes ? (prev.mistakes ?? []) : moments(p.mistakes)
+  const cleanChapters = prev && p.chapters === prev.chapters ? (prev.chapters ?? []) : chapters(p.chapters)
+  const cleanComments = prev && p.comments === prev.comments ? (prev.comments ?? []) : comments(p.comments)
+  const cleanCuts = prev && p.cuts === prev.cuts ? (prev.cuts ?? []) : ranges(p.cuts)
+  const cleanKeep = prev && p.keep === prev.keep ? (prev.keep ?? []) : ranges(p.keep)
   const cursor = p.cursor ?? {}
   const audio = p.audio ?? {}
+  const background: BackgroundStyle = prev && p.background === prev.background
+    ? prev.background
+    : {
+        color: normalizeHex(bg.color, DEFAULT_BACKGROUND_COLOR),
+        paddingPx: num(bg.paddingPx, 48, 0, 256),
+        cornerRadiusPx: num(bg.cornerRadiusPx, 20, 0, 128),
+        // without its picture an image background would be empty
+        backdrop: backdrop === 'image' && !image ? 'wallpaper' : backdrop,
+        wallpaper: typeof bg.wallpaper === 'string' && /^[a-z-]{1,30}$/.test(bg.wallpaper) ? bg.wallpaper : DEFAULT_WALLPAPER,
+        ...(image ? { image } : {})
+      }
   return {
     version: 1,
     zooms,
-    background: {
-      color: normalizeHex(bg.color, DEFAULT_BACKGROUND_COLOR),
-      paddingPx: num(bg.paddingPx, 48, 0, 256),
-      cornerRadiusPx: num(bg.cornerRadiusPx, 20, 0, 128),
-      // without its picture an image background would be empty
-      backdrop: backdrop === 'image' && !image ? 'wallpaper' : backdrop,
-      wallpaper: typeof bg.wallpaper === 'string' && /^[a-z-]{1,30}$/.test(bg.wallpaper) ? bg.wallpaper : DEFAULT_WALLPAPER,
-      ...(image ? { image } : {})
-    },
+    background,
     cutSilences: p.cutSilences === false ? false : true,
     ...(p.cutRepeats === false ? { cutRepeats: false } : {}),
     ...(aspect && aspect !== '16:9' ? { aspect } : {}),
     ...(p.autoZoom === false ? { autoZoom: false } : {}),
     ...(strength !== 1 ? { zoomStrength: strength } : {}),
-    ...filled('motion', sanitizeMotion(p.motion)),
+    ...filled('motion', motion),
     ...(captions ? { captions } : {}),
     ...option('captionSize', p.captionSize, 0.6, 1.8),
     ...(webcamBubble ? { webcamBubble } : {}),
     ...option('cameraEarlierSec', p.cameraEarlierSec, -MOST_EARLIER_SEC, MOST_EARLIER_SEC, 0),
     ...(p.autoViews === true ? { autoViews: true } : {}),
-    ...filled('views', views(p.views)),
-    ...filled('cameraMoves', cameraMoves(p.cameraMoves)),
+    ...filled('views', cleanViews),
+    ...filled('cameraMoves', cleanMoves),
     ...(title ? { title } : {}),
-    ...filled('overlays', overlays(p.overlays)),
-    ...filled('mistakes', moments(p.mistakes)),
-    ...filled('chapters', chapters(p.chapters)),
-    ...filled('comments', comments(p.comments)),
+    ...filled('overlays', cleanOverlays),
+    ...filled('mistakes', cleanMistakes),
+    ...filled('chapters', cleanChapters),
+    ...filled('comments', cleanComments),
     ...(trim ? { trim } : {}),
-    ...filled('cuts', ranges(p.cuts)),
-    ...filled('keep', ranges(p.keep)),
-    ...filled('cursor', {
+    ...filled('cuts', cleanCuts),
+    ...filled('keep', cleanKeep),
+    ...filled('cursor', prev && p.cursor === prev.cursor ? (prev.cursor ?? {}) : {
       ...option('size', cursor.size, 0.5, 2.5),
       ...(cursor.hidden === true ? { hidden: true } : {}),
       ...(cursor.clicks === false ? { clicks: false } : {})
     }),
-    ...filled('audio', {
+    ...filled('audio', prev && p.audio === prev.audio ? (prev.audio ?? {}) : {
       ...option('mic', audio.mic, 0, 2), ...option('system', audio.system, 0, 2),
       ...(audio.clean === false ? { clean: false } : {}), ...(audio.even === false ? { even: false } : {})
     })

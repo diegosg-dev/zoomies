@@ -121,11 +121,19 @@ const FOCUS_MS = 200
 function reportFocus(): void {
   let timer: number | null = null
   effect(() => {
-    editor.value?.focus() // reads everything that matters, so this runs again when it changes
+    const now = editor.value
+    if (!now) return
+    // Subscribe to the focus-relevant signals without building a throwaway EditorFocus object at 60 fps
+    void now.time.value
+    void now.playing.value
+    void now.selection.value
+    void now.selectedZoom.value
+    void now.selectedView.value
+    void now.selectedOverlay.value
     timer ??= window.setTimeout(() => {
       timer = null
-      const now = editor.peek()
-      if (now) api.editorFocus(untracked(() => now.focus()))
+      const cur = editor.peek()
+      if (cur) api.editorFocus(untracked(() => cur.focus()))
     }, FOCUS_MS)
   })
 }

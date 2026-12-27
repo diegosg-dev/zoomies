@@ -13,6 +13,7 @@ import type { Readable } from 'node:stream'
 /** Byte queue over an async-iterator stream with exact-size reads and skips. */
 export class ChunkQueue {
   private chunks: Buffer[] = []
+  private head = 0
   private offset = 0
   private buffered = 0
   private done = false
@@ -20,6 +21,16 @@ export class ChunkQueue {
 
   constructor(stream: Readable) {
     this.it = stream[Symbol.asyncIterator]() as AsyncIterator<Buffer>
+  }
+
+  private compact(): void {
+    if (this.head === this.chunks.length) {
+      this.chunks.length = 0
+      this.head = 0
+    } else if (this.head > 32) {
+      this.chunks.splice(0, this.head)
+      this.head = 0
+    }
   }
 
   private async fill(n: number): Promise<boolean> {
@@ -37,26 +48,33 @@ export class ChunkQueue {
     return this.buffered >= n
   }
 
-  /** Read exactly n bytes, or null at end of stream. */
-  async readExactly(n: number): Promise<Buffer | null> {
-    if (n <= 0) return Buffer.alloc(0)
-    if (!(await this.fill(n))) return null
-    const out = Buffer.allocUnsafe(n)
+  /** Read exactly n bytes directly into `out` starting at 0, or false at end of stream. */
+  async readInto(out: Buffer, n: number): Promise<boolean> {
+    if (n <= 0) return true
+    if (!(await this.fill(n))) return false
     let copied = 0
     while (copied < n) {
-      const head = this.chunks[0]!
-      const avail = head.length - this.offset
+      const cur = this.chunks[this.head]!
+      const avail = cur.length - this.offset
       const take = Math.min(avail, n - copied)
-      head.copy(out, copied, this.offset, this.offset + take)
+      cur.copy(out, copied, this.offset, this.offset + take)
       copied += take
       this.offset += take
       this.buffered -= take
-      if (this.offset >= head.length) {
-        this.chunks.shift()
+      if (this.offset >= cur.length) {
+        this.head++
         this.offset = 0
       }
     }
-    return out
+    this.compact()
+    return true
+  }
+
+  /** Read exactly n bytes, or null at end of stream. */
+  async readExactly(n: number): Promise<Buffer | null> {
+    if (n <= 0) return Buffer.alloc(0)
+    const out = Buffer.allocUnsafe(n)
+    return (await this.readInto(out, n)) ? out : null
   }
 
   /** Discard exactly n bytes; false at end of stream. */
@@ -65,17 +83,18 @@ export class ChunkQueue {
     if (!(await this.fill(n))) return false
     let remaining = n
     while (remaining > 0) {
-      const head = this.chunks[0]!
-      const avail = head.length - this.offset
+      const cur = this.chunks[this.head]!
+      const avail = cur.length - this.offset
       const take = Math.min(avail, remaining)
       remaining -= take
       this.offset += take
       this.buffered -= take
-      if (this.offset >= head.length) {
-        this.chunks.shift()
+      if (this.offset >= cur.length) {
+        this.head++
         this.offset = 0
       }
     }
+    this.compact()
     return true
   }
 }
@@ -115,6 +134,7 @@ export function openPipedFrameSource(ffmpeg: string, inputPath: string, frameSiz
   let nextIndex = 0 // stream position: next frame the pipe will yield
   let lastIndex = -1 // index of the last frame actually read
   let lastFrame: Buffer | null = null
+  let hasLast = false
   let err = ''
   proc.stderr?.on('data', (d: Buffer) => {
     err += d.toString()
@@ -131,20 +151,20 @@ export function openPipedFrameSource(ffmpeg: string, inputPath: string, frameSiz
     async readFrame(wantIndex: number, out: Buffer): Promise<boolean> {
       // the export clock is monotonic, so wantIndex never goes backwards;
       // equal indices (outFps > inFps) reuse the last frame
-      if (lastFrame && wantIndex <= lastIndex) {
-        lastFrame.copy(out, 0, 0, frameSize)
+      if (hasLast && wantIndex <= lastIndex) {
+        lastFrame!.copy(out, 0, 0, frameSize)
         return true
       }
       while (nextIndex < wantIndex) {
         if (!(await queue.skip(frameSize))) return false
         nextIndex++
       }
-      const frame = await queue.readExactly(frameSize)
-      if (!frame) return false
-      lastFrame = frame
+      lastFrame ??= Buffer.allocUnsafe(frameSize)
+      if (!(await queue.readInto(lastFrame, frameSize))) return false
+      hasLast = true
       lastIndex = nextIndex
       nextIndex++
-      frame.copy(out, 0, 0, frameSize)
+      lastFrame.copy(out, 0, 0, frameSize)
       return true
     },
     close(): Promise<void> {

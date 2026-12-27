@@ -46,9 +46,11 @@ export interface GlassOptions {
 
 /** Plan every glass among the zooms; `events` and zooms are on the same clock. */
 export function planGlasses(zooms: ZoomSegment[], events: RecordedEvent[], opts: GlassOptions): GlassPath[] {
+  const glassZooms = zooms.filter((z) => z.glass)
+  if (glassZooms.length === 0) return []
   const { screen } = opts
   const pointer = events.filter((e): e is Extract<RecordedEvent, { x: number; y: number }> => 'x' in e && 'y' in e)
-  return zooms.filter((z) => z.glass).map((z) => {
+  return glassZooms.map((z) => {
     // it stays open while it closes
     const end = Math.min(opts.durationSec, z.end + OPEN_SEC)
     const n = Math.max(2, Math.ceil((end - z.start) * HZ) + 1)
@@ -83,8 +85,16 @@ export function planGlasses(zooms: ZoomSegment[], events: RecordedEvent[], opts:
 
 /** The glass at time t, or null when there is none. */
 export function glassAt(paths: GlassPath[], t: number): GlassState | null {
+  if (paths.length === 0) return null
   // when one is still closing, the next one counts
-  const g = paths.filter((p) => t >= p.start && t < p.end).at(-1)
+  let g: GlassPath | null = null
+  for (let i = paths.length - 1; i >= 0; i--) {
+    const p = paths[i]!
+    if (t >= p.start && t < p.end) {
+      g = p
+      break
+    }
+  }
   if (!g) return null
   const closes = g.end - OPEN_SEC
   if (g.instant && t >= closes) return null

@@ -100,24 +100,28 @@ const ease = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * x * (x * 
 
 /** How far each view has got at moment t; a change is halfway where one stretch meets the next. */
 export function viewShares(views: ViewStretch[], t: number, moveSec: number): ViewShares {
-  const passed = (at: number): number => (moveSec > 0 ? ease((t - at) / moveSec + 0.5) : t >= at ? 1 : 0)
-  const sideways = (n: number): number => (views[n]?.view === 'side' ? 1 : 0)
-  let [face, side, under] = [0, 0, 0]
-  views.forEach((v, n) => {
-    if (v.view === 'screen') return
-    const reach = moveSec
-    if (t < v.start - reach || t > v.end + reach) return
-    const there = (n === 0 ? 1 : passed(v.start)) - (n === views.length - 1 ? 0 : passed(v.end))
+  let face = 0
+  let side = 0
+  let under = 0
+  const len = views.length
+  const invMove = moveSec > 0 ? 1 / moveSec : 0
+  for (let n = 0; n < len; n++) {
+    const v = views[n]!
+    if (v.start - moveSec > t) break
+    if (v.view === 'screen' || t > v.end + moveSec) continue
+    const pStart = n === 0 ? 1 : (moveSec > 0 ? ease((t - v.start) * invMove + 0.5) : (t >= v.start ? 1 : 0))
+    const pEnd = n === len - 1 ? 0 : (moveSec > 0 ? ease((t - v.end) * invMove + 0.5) : (t >= v.end ? 1 : 0))
+    const there = pStart - pEnd
     if (v.view === 'side') {
       side += there
       under += there
-      return
+      continue
     }
     face += there
-    const before = n > 0 ? sideways(n - 1) : sideways(n + 1)
-    const after = n < views.length - 1 ? sideways(n + 1) : before
-    under += there * (t < (v.start + v.end) / 2 ? before : after)
-  })
+    const before = n > 0 ? (views[n - 1]!.view === 'side' ? 1 : 0) : (n + 1 < len && views[n + 1]!.view === 'side' ? 1 : 0)
+    const after = n < len - 1 ? (views[n + 1]!.view === 'side' ? 1 : 0) : before
+    under += there * (t < (v.start + v.end) * 0.5 ? before : after)
+  }
   return { face, side, under }
 }
 
@@ -133,20 +137,35 @@ export interface Layout {
   still: boolean
 }
 
-const mix = (parts: Array<[share: number, r: Rect]>): Rect => {
-  const sum = (key: keyof Rect): number => parts.reduce((s, [share, r]) => s + share * r[key], 0)
-  return { x: sum('x'), y: sum('y'), w: sum('w'), h: sum('h') }
-}
-
 /** null while it is the normal view: the screen, and the camera small on it (`bubble`). */
 export function layoutFrom({ frame, sideScreen, sideFace }: LayoutRects, { face, side, under }: ViewShares, bubble: Rect): Layout | null {
   if (face === 0 && side === 0) return null
   const covered = face === 1
   const small = covered ? 0 : Math.max(0, 1 - face - side)
+  const screen: Rect = under === 0
+    ? frame
+    : under === 1
+      ? sideScreen
+      : {
+          x: (1 - under) * frame.x + under * sideScreen.x,
+          y: (1 - under) * frame.y + under * sideScreen.y,
+          w: (1 - under) * frame.w + under * sideScreen.w,
+          h: (1 - under) * frame.h + under * sideScreen.h
+        }
+  const webcam: Rect = covered
+    ? frame
+    : side === 1
+      ? sideFace
+      : {
+          x: small * bubble.x + side * sideFace.x + face * frame.x,
+          y: small * bubble.y + side * sideFace.y + face * frame.y,
+          w: small * bubble.w + side * sideFace.w + face * frame.w,
+          h: small * bubble.h + side * sideFace.h + face * frame.h
+        }
   return {
     frame,
-    screen: under === 0 ? frame : under === 1 ? sideScreen : mix([[1 - under, frame], [under, sideScreen]]),
-    webcam: covered ? frame : side === 1 ? sideFace : mix([[small, bubble], [side, sideFace], [face, frame]]),
+    screen,
+    webcam,
     small,
     covered,
     still: covered || side === 1

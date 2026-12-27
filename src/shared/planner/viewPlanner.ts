@@ -1,7 +1,7 @@
 import type { TimelineMap } from '../audio/silence'
 import type { RecordingMeta } from '../recording/io'
 import type { RecordedEvent, SceneView, ScreenSize, TimeRange, ViewRange } from '../recording/types'
-import { zoomBlocks } from './projectEdits'
+import { addedZoomRanges } from './projectEdits'
 
 /**
  * Who fills the picture when: the screen, the camera, or both next to each
@@ -62,8 +62,8 @@ export function busyMoments(meta: RecordingMeta): TimeRange[] {
     if (e.type === 'window' && e.t < TOGETHER_SEC) continue // the one that was there from the start
     found.push({ start: e.t, end: e.t })
   }
-  // a zoom made by hand is there to be seen
-  for (const z of zoomBlocks(meta)) if (z.added && !z.disabled) found.push({ start: z.startSec, end: z.endSec })
+  // a zoom made by hand is there to be seen (skip auto-zoom planner since only added zooms count)
+  for (const z of addedZoomRanges(meta)) found.push(z)
   return joined(found, TOGETHER_SEC)
 }
 

@@ -136,7 +136,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   const pixelCap = previewPixelCap(kit.optics !== null)
   const lowSpec = (navigator.hardwareConcurrency || 4) <= 4 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4
 
-  await loadCaptionFont()
+  const fontReady = loadCaptionFont()
   let destroyed = false
   const makeTracker = (): FrameTracker => ({
     id: 1,
@@ -176,12 +176,16 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     // the preview still works without it
     return url ? openSound(url).then((file) => ({ name, file }), () => (opts.onError('Could not read the sound of this recording.'), null)) : null
   })
-  const screen = await cutVideo(media.video, 'the recorded video', screenTracker)
-  const webcam = media.webcam ? await cutVideo(media.webcam, 'the webcam video', webcamTracker).catch(() => null) : null
+  const [screen, webcam, foundRaw] = await Promise.all([
+    cutVideo(media.video, 'the recorded video', screenTracker),
+    media.webcam ? cutVideo(media.webcam, 'the webcam video', webcamTracker).catch(() => null) : Promise.resolve(null),
+    Promise.all(sounds),
+    fontReady
+  ])
   const screenPicture = pictureOf(screen, 'ps', screenTracker)
   const webcamPicture = webcam ? pictureOf(webcam, 'pw', webcamTracker) : null
 
-  const found = (await Promise.all(sounds)).filter((t) => t !== null)
+  const found = foundRaw.filter((t) => t !== null)
   // at the files' own rate, so that neighbouring pieces join without a click
   const audio = new AudioContext(found[0] ? { sampleRate: found[0].file.sampleRate } : {})
   const tracks: Array<{ name: 'mic' | 'system'; file: SoundFile; gain: GainNode }> = found.map(({ name, file }) => {
@@ -554,8 +558,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   }
 
   applyProject()
-  draw()
-  player.seek(0) // with the start trimmed off, this is not the first recorded frame
+  player.seek(0) // with the start trimmed off, this is not the first recorded frame (also draws the initial frame)
   void showWaveforms().catch((err: unknown) => console.error('waveform:', err)) // reads all of the sound, so the picture comes first
   return player
 }

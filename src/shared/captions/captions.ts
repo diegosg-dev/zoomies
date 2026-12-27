@@ -265,16 +265,20 @@ export function captionStateAt(captions: CaptionsSettings | undefined, t: number
     }
     // karaoke: the last word that has started by now stays highlighted
     // until the next word starts (gaps keep the previous word lit)
-    let active: { line: number; word: number } | null = null
+    let activeLine = -1
+    let activeWordIdx = -1
     let flat = 0
     for (let li = 0; li < lines.length; li++) {
       const lw = lines[li]!.words.length
       for (let wi = 0; wi < lw; wi++) {
-        if (found.words[flat]!.startSec <= t) active = { line: li, word: wi }
+        if (found.words[flat]!.startSec <= t) {
+          activeLine = li
+          activeWordIdx = wi
+        }
         flat++
       }
     }
-    return { lines, activeWord: active }
+    return { lines, activeWord: activeLine >= 0 ? { line: activeLine, word: activeWordIdx } : null }
   }
   const cached = wrappedTextCache.get(found)
   if (cached && cached.text === found.text) return { lines: cached.lines, activeWord: null }

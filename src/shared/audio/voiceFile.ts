@@ -62,12 +62,17 @@ async function listen(ffmpeg: string, file: string, take: (s: Int16Array) => voi
   })
   closed.catch(() => undefined)
   try {
-    let odd: Buffer = Buffer.alloc(0)
+    const empty = Buffer.alloc(0)
+    let odd: Buffer = empty
     for await (const d of proc.stdout as AsyncIterable<Buffer>) {
       const bytes = odd.length > 0 ? Buffer.concat([odd, d]) : d
       const whole = bytes.length & ~1
-      odd = Buffer.from(bytes.subarray(whole))
-      await take(new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + whole) as ArrayBuffer))
+      odd = whole < bytes.length ? Buffer.from(bytes.subarray(whole)) : empty
+      if (whole === 0) continue
+      const samples = (bytes.byteOffset & 1) === 0
+        ? new Int16Array(bytes.buffer, bytes.byteOffset, whole >> 1)
+        : new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + whole) as ArrayBuffer)
+      await take(samples)
     }
     const code = await closed
     signal?.throwIfAborted()

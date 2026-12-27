@@ -1,7 +1,6 @@
 import { CORNERS, FACE_AT, type CameraMove, type Corner, type Rect, type ScreenSize } from '../recording/types'
 import { smooth } from './smooth'
-import { cameraAt, visibleRect, type CameraPath } from './zoomPlanner'
-import { portraitRect } from './verticalPlanner'
+import type { CameraPath } from './zoomPlanner'
 
 /**
  * Webcam bubble planner (milestone 8): the optional webcam plays as a small
@@ -163,12 +162,16 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
   const fxs = new Float64Array(count)
   const fys = new Float64Array(count)
   const isZoomed = new Uint8Array(count)
-  const sampleMoves = new Array<CameraMove | null>(count)
   const moves = opts.moves ?? []
   const hasMoves = moves.length > 0
+  const sampleMoves = hasMoves ? new Array<CameraMove | null>(count) : null
   const hasViewAspect = opts.viewAspect !== undefined
+  const viewAspect = opts.viewAspect ?? 0
+  const sw = opts.screen.width
+  const sh = opts.screen.height
   const kfs = path.keyframes
   const kfsLen = kfs.length
+  const sampled = path.sampled === true
   let kIdx = 0
   let mi = 0
   let ai = 0
@@ -179,8 +182,8 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
     let camCy: number
     let camZoom: number
     if (kfsLen === 0) {
-      camCx = opts.screen.width / 2
-      camCy = opts.screen.height / 2
+      camCx = sw * 0.5
+      camCy = sh * 0.5
       camZoom = 1
     } else if (t <= kfs[0]!.t) {
       camCx = kfs[0]!.cx; camCy = kfs[0]!.cy; camZoom = kfs[0]!.zoom
@@ -192,30 +195,47 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
       const a = kfs[kIdx]!
       const b = kfs[kIdx + 1]!
       const u = (t - a.t) / (b.t - a.t)
-      const s = path.sampled ? u : u * u * u * (u * (u * 6 - 15) + 10)
+      const s = sampled ? u : u * u * u * (u * (u * 6 - 15) + 10)
       camCx = a.cx + (b.cx - a.cx) * s
       camCy = a.cy + (b.cy - a.cy) * s
       camZoom = a.zoom + (b.zoom - a.zoom) * s
     }
-    const vis = hasViewAspect
-      ? portraitRect(camCx, camCy, camZoom, opts.screen, opts.viewAspect!)
-      : visibleRect({ cx: camCx, cy: camCy, zoom: camZoom }, opts.screen)
     while (ai < sortedActions.length && sortedActions[ai]!.end < t) ai++
     const action = ai < sortedActions.length && sortedActions[ai]!.start <= t ? sortedActions[ai]! : null
     const zoomed = camZoom > opts.zoomThreshold || action?.glass === true
     isZoomed[i] = zoomed ? 1 : 0
-    // the action point if there is one, else the camera center
-    const px = action ? action.x : camCx
-    const py = action ? action.y : camCy
-    const fx = (px - vis.x) / vis.w
-    const fy = (py - vis.y) / vis.h
-    fxs[i] = fx < 0 ? 0 : fx > 1 ? 1 : fx
-    fys[i] = fy < 0 ? 0 : fy > 1 ? 1 : fy
-    if (hasMoves) {
+    if (zoomed) {
+      let visX: number
+      let visY: number
+      let visW: number
+      let visH: number
+      if (hasViewAspect) {
+        const z = camZoom > 1 ? camZoom : 1
+        visH = sh / z
+        visW = visH * viewAspect
+        const hw = visW * 0.5
+        const hh = visH * 0.5
+        const ccx = camCx < hw ? hw : camCx > sw - hw ? sw - hw : camCx
+        const ccy = camCy < hh ? hh : camCy > sh - hh ? sh - hh : camCy
+        visX = ccx - hw
+        visY = ccy - hh
+      } else {
+        visW = sw / camZoom
+        visH = sh / camZoom
+        visX = camCx - visW * 0.5
+        visY = camCy - visH * 0.5
+      }
+      // the action point if there is one, else the camera center
+      const px = action ? action.x : camCx
+      const py = action ? action.y : camCy
+      const fx = (px - visX) / visW
+      const fy = (py - visY) / visH
+      fxs[i] = fx < 0 ? 0 : fx > 1 ? 1 : fx
+      fys[i] = fy < 0 ? 0 : fy > 1 ? 1 : fy
+    }
+    if (sampleMoves) {
       while (mi < moves.length && moves[mi]!.end <= t) mi++
       sampleMoves[i] = mi < moves.length && moves[mi]!.start <= t ? moves[mi]! : null
-    } else {
-      sampleMoves[i] = null
     }
   }
 
@@ -237,7 +257,7 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
   let i = 0
   while (i <= n) {
     if (isZoomed[i] === 0) {
-      const m = sampleMoves[i] ?? null
+      const m = sampleMoves ? sampleMoves[i] ?? null : null
       const r = m ? chosen(m, opts.homeCorner, false) : homeRect
       tx[i] = r.x; ty[i] = r.y; tw[i] = r.w; th[i] = r.h
       i++
@@ -256,7 +276,7 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
     const best = cornerFor({ x: mx, y: my }, shrunk, i * dt, (j - 1) * dt, opts)
     const rect = cornerRect(best, shrunk.w, shrunk.h, margin)
     for (let k = i; k < j; k++) {
-      const m = sampleMoves[k] ?? null
+      const m = sampleMoves ? sampleMoves[k] ?? null : null
       const r = m ? chosen(m, best, true) : rect
       tx[k] = r.x; ty[k] = r.y; tw[k] = r.w; th[k] = r.h
     }
@@ -269,7 +289,7 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
   const ws = smooth(tw, sigma)
   const hs = smooth(th, sigma)
   const maxDim = 1 - 2 * margin
-  const keyframes: BubbleKeyframe[] = new Array(count)
+  const keyframes: BubbleKeyframe[] = []
   for (let k = 0; k < count; k++) {
     // keep the bubble fully inside the content area
     const wk = ws[k]!
@@ -281,13 +301,19 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
     const maxX = 1 - margin - w
     const maxY = 1 - margin - h
     const t = k * dt
-    keyframes[k] = {
-      t: t < opts.durationSec ? t : opts.durationSec,
-      x: xk < margin ? margin : xk > maxX ? maxX : xk,
-      y: yk < margin ? margin : yk > maxY ? maxY : yk,
-      w,
-      h
+    const tk = t < opts.durationSec ? t : opts.durationSec
+    const x = xk < margin ? margin : xk > maxX ? maxX : xk
+    const y = yk < margin ? margin : yk > maxY ? maxY : yk
+    const len = keyframes.length
+    if (len >= 2) {
+      const a = keyframes[len - 2]!
+      const b = keyframes[len - 1]!
+      if (a.x === b.x && b.x === x && a.y === b.y && b.y === y && a.w === b.w && b.w === w && a.h === b.h && b.h === h) {
+        b.t = tk
+        continue
+      }
     }
+    keyframes.push({ t: tk, x, y, w, h })
   }
   return { version: 1, durationSec: opts.durationSec, keyframes }
 }
@@ -335,14 +361,25 @@ const AT_CUT_SEC = 0.06
  * How close the camera's picture is at moment t of the finished video. It gets there within `moveSec`, halfway at the
  * beginning of the stretch. At a cut (`cuts`: when they are) it is there at once: that hides that the picture jumps.
  */
+function nearCut(cuts: number[], at: number): boolean {
+  for (let i = 0; i < cuts.length; i++) {
+    if (Math.abs(cuts[i]! - at) < AT_CUT_SEC) return true
+  }
+  return false
+}
+
 export function closenessAt(moves: CameraMove[], cuts: number[], t: number, moveSec: number): Closeness {
-  const passed = (at: number): number =>
-    (moveSec <= 0 || cuts.some((c) => Math.abs(c - at) < AT_CUT_SEC) ? (t >= at ? 1 : 0) : soft((t - at) / moveSec + 0.5))
   let extra = 0
-  let [x, y] = [0, 0]
-  for (const m of moves) {
-    if ((m.closer ?? 1) <= 1 || t < m.start - moveSec || t > m.end + moveSec) continue
-    const share = Math.max(0, passed(m.start) - passed(m.end)) * (m.closer! - 1)
+  let x = 0
+  let y = 0
+  for (let i = 0; i < moves.length; i++) {
+    const m = moves[i]!
+    const closer = m.closer
+    if (closer === undefined || closer <= 1 || t < m.start - moveSec || t > m.end + moveSec) continue
+    const pStart = moveSec <= 0 || (cuts.length > 0 && nearCut(cuts, m.start)) ? (t >= m.start ? 1 : 0) : soft((t - m.start) / moveSec + 0.5)
+    const pEnd = moveSec <= 0 || (cuts.length > 0 && nearCut(cuts, m.end)) ? (t >= m.end ? 1 : 0) : soft((t - m.end) / moveSec + 0.5)
+    const share = (pStart > pEnd ? pStart - pEnd : 0) * (closer - 1)
+    if (share <= 0) continue
     const aim = m.aim ?? FACE_AT
     extra += share
     x += share * aim.x

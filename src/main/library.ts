@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import type { LibraryItem } from '../shared/ipc'
 import { listRecordings } from '../shared/recorder/session'
 import { RECORDING_FILES } from '../shared/recording/io'
-import { sanitizeProject } from '../shared/recording/project'
+import { projectTitle } from '../shared/recording/project'
 import type { ProjectFile, RecordingManifest } from '../shared/recording/types'
 import { mediaUrlFor } from './media'
 
@@ -43,7 +43,7 @@ export async function library(root: string): Promise<LibraryItem[]> {
       ])
       return {
         ...r,
-        title: sanitizeProject(project).title ?? null,
+        title: projectTitle(project),
         poster: poster ? `${mediaUrlFor(join(r.dir, POSTER))}?${Math.round(poster.mtimeMs)}` : null,
         videoSec: typeof card?.videoSec === 'number' ? card.videoSec : null
       }

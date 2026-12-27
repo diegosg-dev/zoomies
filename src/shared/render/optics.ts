@@ -59,35 +59,46 @@ out vec4 color;
 
 vec3 plain(vec2 p) { return textureLod(picture, p / size, lod).rgb; }
 
-// weights of four neighbours: x for a sharp curve through them, y for a soft average
-vec2 weigh(float d) {
-  float a = abs(d);
-  float curve = a < 1.0 ? (1.5 * a - 2.5) * a * a + 1.0 : a < 2.0 ? ((-0.5 * a + 2.5) * a - 4.0) * a + 2.0 : 0.0;
-  float broad = a < 1.0 ? (3.0 * a * a * a - 6.0 * a * a + 4.0) / 6.0 : a < 2.0 ? (2.0 - a) * (2.0 - a) * (2.0 - a) / 6.0 : 0.0;
-  return vec2(curve, broad);
+// weights of four neighbours: x for a sharp curve through them, y for a soft average (branchless by interval)
+vec2 wInner(float a) {
+  float a2 = a * a;
+  return vec2((1.5 * a - 2.5) * a2 + 1.0, (3.0 * a * a2 - 6.0 * a2 + 4.0) * (1.0 / 6.0));
+}
+vec2 wOuter(float a) {
+  float t = 2.0 - a;
+  return vec2(((-0.5 * a + 2.5) * a - 4.0) * a + 2.0, t * t * t * (1.0 / 6.0));
 }
 
 vec3 crisp(vec2 p) {
   vec2 base = floor(p - 0.5);
   vec2 f = p - 0.5 - base;
-  vec2 wx0 = weigh(-1.0 - f.x);
-  vec2 wx1 = weigh( 0.0 - f.x);
-  vec2 wx2 = weigh( 1.0 - f.x);
-  vec2 wx3 = weigh( 2.0 - f.x);
+  vec2 wx0 = wOuter(1.0 + f.x);
+  vec2 wx1 = wInner(f.x);
+  vec2 wx2 = wInner(1.0 - f.x);
+  vec2 wx3 = wOuter(2.0 - f.x);
+  vec2 wys[4];
+  wys[0] = wOuter(1.0 + f.y);
+  wys[1] = wInner(f.y);
+  wys[2] = wInner(1.0 - f.y);
+  wys[3] = wOuter(2.0 - f.y);
   vec3 curve = vec3(0.0), broad = vec3(0.0), low = vec3(1.0), high = vec3(0.0);
   ivec2 last = ivec2(size) - 1;
   ivec2 b = ivec2(base);
-  for (int y = -1; y <= 2; y++) {
-    vec2 wy = weigh(float(y) - f.y);
-    int cy = clamp(b.y + y, 0, last.y);
-    vec3 c0 = texelFetch(picture, ivec2(clamp(b.x - 1, 0, last.x), cy), 0).rgb;
-    vec3 c1 = texelFetch(picture, ivec2(clamp(b.x,     0, last.x), cy), 0).rgb;
-    vec3 c2 = texelFetch(picture, ivec2(clamp(b.x + 1, 0, last.x), cy), 0).rgb;
-    vec3 c3 = texelFetch(picture, ivec2(clamp(b.x + 2, 0, last.x), cy), 0).rgb;
+  int x0 = clamp(b.x - 1, 0, last.x);
+  int x1 = clamp(b.x,     0, last.x);
+  int x2 = clamp(b.x + 1, 0, last.x);
+  int x3 = clamp(b.x + 2, 0, last.x);
+  for (int row = 0; row < 4; row++) {
+    vec2 wy = wys[row];
+    int cy = clamp(b.y + row - 1, 0, last.y);
+    vec3 c0 = texelFetch(picture, ivec2(x0, cy), 0).rgb;
+    vec3 c1 = texelFetch(picture, ivec2(x1, cy), 0).rgb;
+    vec3 c2 = texelFetch(picture, ivec2(x2, cy), 0).rgb;
+    vec3 c3 = texelFetch(picture, ivec2(x3, cy), 0).rgb;
     vec2 w0 = wx0 * wy, w1 = wx1 * wy, w2 = wx2 * wy, w3 = wx3 * wy;
     curve += c0 * w0.x + c1 * w1.x + c2 * w2.x + c3 * w3.x;
     broad += c0 * w0.y + c1 * w1.y + c2 * w2.y + c3 * w3.y;
-    if (y >= 0 && y <= 1) {
+    if (row == 1 || row == 2) {
       low = min(low, min(c1, c2));
       high = max(high, max(c1, c2));
     }
@@ -104,13 +115,23 @@ void main() {
   float moving = samples > 1 ? smoothstep(0.4, 2.5, way) : 0.0;
   vec3 still = vec3(0.0);
   if (moving < 1.0) {
-    still = plain(p);
-    if (crispness > 0.0) still = mix(still, crisp(p), crispness);
+    if (crispness >= 1.0) still = crisp(p);
+    else {
+      still = plain(p);
+      if (crispness > 0.0) still = mix(still, crisp(p), crispness);
+    }
   }
   vec3 swept = vec3(0.0);
   if (moving > 0.0) {
-    for (int i = 0; i < samples; i++) swept += plain(mix(a, b, (float(i) + 0.5) / float(samples)));
-    swept /= float(samples);
+    float invN = 1.0 / float(samples);
+    vec2 invSize = 1.0 / size;
+    vec2 uvStep = (b - a) * (invN * invSize);
+    vec2 uv = a * invSize + uvStep * 0.5;
+    for (int i = 0; i < samples; i++) {
+      swept += textureLod(picture, uv, lod).rgb;
+      uv += uvStep;
+    }
+    swept *= invN;
   }
   color = vec4(mix(still, swept, moving), 1.0);
 }`
@@ -205,34 +226,45 @@ out vec4 outColor;
 
 vec3 plain(vec2 p) { return textureLod(u_screen, p / u_screenSize, u_lod).rgb; }
 
-vec2 weigh(float d) {
-  float a = abs(d);
-  float curve = a < 1.0 ? (1.5 * a - 2.5) * a * a + 1.0 : a < 2.0 ? ((-0.5 * a + 2.5) * a - 4.0) * a + 2.0 : 0.0;
-  float broad = a < 1.0 ? (3.0 * a * a * a - 6.0 * a * a + 4.0) / 6.0 : a < 2.0 ? (2.0 - a) * (2.0 - a) * (2.0 - a) / 6.0 : 0.0;
-  return vec2(curve, broad);
+vec2 wInner(float a) {
+  float a2 = a * a;
+  return vec2((1.5 * a - 2.5) * a2 + 1.0, (3.0 * a * a2 - 6.0 * a2 + 4.0) * (1.0 / 6.0));
+}
+vec2 wOuter(float a) {
+  float t = 2.0 - a;
+  return vec2(((-0.5 * a + 2.5) * a - 4.0) * a + 2.0, t * t * t * (1.0 / 6.0));
 }
 
 vec3 crisp(vec2 p) {
   vec2 base = floor(p - 0.5);
   vec2 f = p - 0.5 - base;
-  vec2 wx0 = weigh(-1.0 - f.x);
-  vec2 wx1 = weigh( 0.0 - f.x);
-  vec2 wx2 = weigh( 1.0 - f.x);
-  vec2 wx3 = weigh( 2.0 - f.x);
+  vec2 wx0 = wOuter(1.0 + f.x);
+  vec2 wx1 = wInner(f.x);
+  vec2 wx2 = wInner(1.0 - f.x);
+  vec2 wx3 = wOuter(2.0 - f.x);
+  vec2 wys[4];
+  wys[0] = wOuter(1.0 + f.y);
+  wys[1] = wInner(f.y);
+  wys[2] = wInner(1.0 - f.y);
+  wys[3] = wOuter(2.0 - f.y);
   vec3 curve = vec3(0.0), broad = vec3(0.0), low = vec3(1.0), high = vec3(0.0);
   ivec2 last = ivec2(u_screenSize) - 1;
   ivec2 b = ivec2(base);
-  for (int y = -1; y <= 2; y++) {
-    vec2 wy = weigh(float(y) - f.y);
-    int cy = clamp(b.y + y, 0, last.y);
-    vec3 c0 = texelFetch(u_screen, ivec2(clamp(b.x - 1, 0, last.x), cy), 0).rgb;
-    vec3 c1 = texelFetch(u_screen, ivec2(clamp(b.x,     0, last.x), cy), 0).rgb;
-    vec3 c2 = texelFetch(u_screen, ivec2(clamp(b.x + 1, 0, last.x), cy), 0).rgb;
-    vec3 c3 = texelFetch(u_screen, ivec2(clamp(b.x + 2, 0, last.x), cy), 0).rgb;
+  int x0 = clamp(b.x - 1, 0, last.x);
+  int x1 = clamp(b.x,     0, last.x);
+  int x2 = clamp(b.x + 1, 0, last.x);
+  int x3 = clamp(b.x + 2, 0, last.x);
+  for (int row = 0; row < 4; row++) {
+    vec2 wy = wys[row];
+    int cy = clamp(b.y + row - 1, 0, last.y);
+    vec3 c0 = texelFetch(u_screen, ivec2(x0, cy), 0).rgb;
+    vec3 c1 = texelFetch(u_screen, ivec2(x1, cy), 0).rgb;
+    vec3 c2 = texelFetch(u_screen, ivec2(x2, cy), 0).rgb;
+    vec3 c3 = texelFetch(u_screen, ivec2(x3, cy), 0).rgb;
     vec2 w0 = wx0 * wy, w1 = wx1 * wy, w2 = wx2 * wy, w3 = wx3 * wy;
     curve += c0 * w0.x + c1 * w1.x + c2 * w2.x + c3 * w3.x;
     broad += c0 * w0.y + c1 * w1.y + c2 * w2.y + c3 * w3.y;
-    if (y >= 0 && y <= 1) {
+    if (row == 1 || row == 2) {
       low = min(low, min(c1, c2));
       high = max(high, max(c1, c2));
     }
@@ -268,14 +300,21 @@ vec3 sampleWebcam(vec2 px, vec4 rect) {
 void main() {
   vec2 px = vec2(gl_FragCoord.x, u_out.y - gl_FragCoord.y);
   vec2 outUv = px / u_out;
-  vec4 bg = u_hasBack != 0 ? texture(u_back, outUv) : vec4(0.0);
 
   vec3 col = vec3(0.0);
   bool inContent = px.x >= u_content.x - 1.0 && px.x <= u_content.x + u_content.z + 1.0 &&
                    px.y >= u_content.y - 1.0 && px.y <= u_content.y + u_content.w + 1.0;
+  // Inside the opaque content interior (well away from rounded corners), u_back is transparent
+  // (destination-out hole in normal mode) or fully occluded by mainCol (blur mode) — skip the texture fetch (~80% of pixels).
+  bool strictlyInside = px.x > u_content.x + 1.5 && px.x < u_content.x + u_content.z - 1.5 &&
+                        px.y > u_content.y + 1.5 && px.y < u_content.y + u_content.w - 1.5 &&
+                        (u_radius <= 0.0 ||
+                         (px.x > u_content.x + u_radius + 1.5 && px.x < u_content.x + u_content.z - u_radius - 1.5) ||
+                         (px.y > u_content.y + u_radius + 1.5 && px.y < u_content.y + u_content.w - u_radius - 1.5));
+  vec4 bg = (u_hasBack != 0 && !strictlyInside) ? texture(u_back, outUv) : vec4(0.0);
 
   if (inContent && (u_blurred != 0 || bg.a < 0.999)) {
-    float mask = u_blurred != 0
+    float mask = (u_blurred != 0 && !strictlyInside)
       ? (u_radius > 0.0 ? clamp(0.5 - sdRoundBox(px, u_content, u_radius), 0.0, 1.0) : clamp(0.5 - max(max(u_content.x - px.x, px.x - (u_content.x + u_content.z)), max(u_content.y - px.y, px.y - (u_content.y + u_content.w))), 0.0, 1.0))
       : 1.0;
     vec3 mainCol = vec3(0.0);
@@ -291,13 +330,23 @@ void main() {
         float moving = u_samples > 1 ? smoothstep(0.4, 2.5, way) : 0.0;
         vec3 still = vec3(0.0);
         if (moving < 1.0) {
-          still = plain(p);
-          if (u_crispness > 0.0) still = mix(still, crisp(p), u_crispness);
+          if (u_crispness >= 1.0) still = crisp(p);
+          else {
+            still = plain(p);
+            if (u_crispness > 0.0) still = mix(still, crisp(p), u_crispness);
+          }
         }
         vec3 swept = vec3(0.0);
         if (moving > 0.0) {
-          for (int i = 0; i < u_samples; i++) swept += plain(mix(a, b, (float(i) + 0.5) / float(u_samples)));
-          swept /= float(u_samples);
+          float invN = 1.0 / float(u_samples);
+          vec2 invSize = 1.0 / u_screenSize;
+          vec2 uvStep = (b - a) * (invN * invSize);
+          vec2 uv = a * invSize + uvStep * 0.5;
+          for (int i = 0; i < u_samples; i++) {
+            swept += textureLod(u_screen, uv, u_lod).rgb;
+            uv += uvStep;
+          }
+          swept *= invN;
         }
         mainCol = mix(still, swept, moving);
 

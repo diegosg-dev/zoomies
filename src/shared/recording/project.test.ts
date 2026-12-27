@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sanitizeProject, sanitizeZoomEdit } from './project'
+import { projectTitle, sameProject, sanitizeProject, sanitizeZoomEdit } from './project'
 import { DEFAULT_BACKGROUND_COLOR, defaultProjectFile } from './types'
 
 describe('sanitizeProject', () => {
@@ -154,5 +154,24 @@ describe('sanitizeProject webcamBubble', () => {
     ] })
     expect(comments).toEqual([{ id: 'a', start: 2, end: 4, text: 'First', answer: 'Done' }, { id: 'b', start: 9, text: 'Later' }])
     expect('comments' in sanitizeProject({ comments: [] })).toBe(false)
+  })
+
+  it('preserves untouched sub-structure references when given prev, and compares projects structurally', () => {
+    const prev = sanitizeProject({
+      title: '  Demo video  ',
+      captions: {
+        enabled: true,
+        segments: [{ id: 'cap-0', startSec: 1, endSec: 2, text: 'hello', words: [{ text: 'hello', startSec: 1, endSec: 1.5 }] }]
+      },
+      zooms: [{ id: 'z1', startSec: 1, endSec: 3, center: { x: 100, y: 200 }, scale: 2, added: true }]
+    })
+    const edited = sanitizeProject({ ...prev, background: { ...prev.background, paddingPx: 80 } }, prev)
+    expect(edited.captions).toBe(prev.captions)
+    expect(edited.zooms).toBe(prev.zooms)
+    expect(sameProject(prev, edited)).toBe(false)
+    expect(sameProject(prev, sanitizeProject({ ...prev }, prev))).toBe(true)
+    expect(projectTitle({ title: '  Demo video  ' })).toBe('Demo video')
+    expect(projectTitle({ title: '   ' })).toBeNull()
+    expect(projectTitle(null)).toBeNull()
   })
 })
