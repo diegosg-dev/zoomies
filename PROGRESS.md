@@ -1328,3 +1328,11 @@ Made on the server (Linux, no graphics card, no Windows). The open steps before 
 - The constant frame rate export of 0.21.0 was only on one computer until now; it is merged with the speed work of 0.21.x in `src/engine/render.ts`.
 - **Checked:** all tests, typecheck, build. In the real app on Linux: `check:export` and `check:ask`. In a browser with made-up data: no scrolling on Record from 980 × 640 to 1920 × 1080, also with
   long names; every way through menu, plans, settings and back. **Not checked:** Windows, a recording of a real screen, installing over 0.21.2.
+
+## Release v0.22.0 — 2026-12-28 (Diego: "do the release")
+
+- On the releases page of the private repository: installer, zip and `latest.yml`. Built on Linux with `CI=1`, so no local path is inside. Not signed.
+- There is no wine here, which electron-builder needs to write the uninstaller. Its own `UninstallerReader` (its way on newer Macs) did that step instead, through a stand-in for `wine`.
+- **Checked:** 771/771 tests and typecheck on a clean `npm ci`; the checksums inside installer and uninstaller, all packed files, the packed app is the same as the build, `latest.yml` fits.
+  **Not checked:** installing, updating, uninstalling and starting it on Windows (`npm run check:install` there).
+- An installed Zoomies does not find this release by itself: the repository is private (roadmap 5.2b, 5.2c).
