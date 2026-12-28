@@ -124,6 +124,7 @@ async function main(): Promise<void> {
         say(pictures ? 'sources with their pictures' : 'names of the sources', took.sort((a, b) => a - b)[1]!, `(${took.map((t) => t.toFixed(0)).join(', ')})`)
       }
     }
+    await ui(`document.querySelector('.menu-recorded').click()`)
     let t = performance.now()
     await until(`(() => { const b = document.querySelector('.card .poster'); b?.click(); return !!b })()`)
     await until(`!!document.querySelector('.preview-picture[data-ready=true]')`)

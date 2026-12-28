@@ -27,7 +27,7 @@ import { windowsApi } from './capture/windowsApi'
 import { Effort } from './effort'
 import { EngineClient, type RenderProgress } from './engineClient'
 import { cutsOf, exportFormat, exportVideo, soundsOf } from './exporter'
-import { adoptBackground, IMAGE_TYPES, library, makePoster, replaceFile, savePoster } from './library'
+import { adoptBackground, IMAGE_TYPES, library, makePoster, noteExport, replaceFile, savePoster } from './library'
 import { adoptMedia, OVERLAY_TYPES } from './adoptMedia'
 import { Styles } from './styles'
 import { nextPlan, type PlanChange } from '../shared/plans'
@@ -573,6 +573,7 @@ app.whenReady().then(() => {
         }
       })
       exported.add(resolve(result.outPath))
+      await noteExport(r.dir).catch((e) => console.error('library:', e))
       if (win && !win.isFocused()) win.flashFrame(true)
       return result
     } finally {

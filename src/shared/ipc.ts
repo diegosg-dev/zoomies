@@ -28,6 +28,8 @@ export interface LibraryItem extends RecordingInfo {
   poster: string | null
   /** length of the finished video as last seen in the editor */
   videoSec: number | null
+  /** when a finished video was last made from it; not known for those from before this was noted */
+  exportedAt: string | null
 }
 
 export interface ExportOptions {

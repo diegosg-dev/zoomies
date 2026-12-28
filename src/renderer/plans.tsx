@@ -2,7 +2,7 @@ import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { isDone, MOST_PLAN_IDEA, MOST_PLAN_TITLE, nextPlan, planTitle, type PlanChange, type PlanState, type VideoPlan } from '../shared/plans'
 import { parseNote, parseTopics, type Topic } from '../shared/recorder/topics'
-import { api, dateOf, failed, library, openEditor, plans } from './store'
+import { api, dateOf, failed, library, openEditor, page, plans, settingsAt } from './store'
 import { summaryOf, TopicKeysHint, TopicsEditor } from './topicsDialog'
 import { Icon, IconButton, Segmented } from './ui'
 
@@ -46,7 +46,7 @@ function PlanCard({ plan }: { plan: VideoPlan }) {
   )
 }
 
-/** On the start screen, above the recordings. */
+/** The videos the user wants to make: a page of the menu. */
 export function Plans() {
   const [done, setDone] = useState(false)
   const { plans: all, next } = plans.value
@@ -57,8 +57,8 @@ export function Plans() {
   const shown = showDone ? [...finished].reverse() : waiting
   return (
     <section class="plans">
-      <div class="plans-head">
-        <h2>Planned videos</h2>
+      <header class="page-head">
+        <h1>Planned</h1>
         {finished.length > 0 && (
           <Segmented
             label="Which videos" value={showDone ? 'done' : 'waiting'}
@@ -66,10 +66,11 @@ export function Plans() {
             onChange={(v) => setDone(v === 'done')}
           />
         )}
+        <button type="button" class="button quiet connect-ai" title="An AI program you already use can write plans into this list" onClick={() => (settingsAt.value = 'ai')}><Icon name="layers" />Connect your AI</button>
         <button type="button" class="button" onClick={() => void addPlan()}><Icon name="plus" />New video</button>
-      </div>
+      </header>
       {shown.length > 0 ? <div class="plan-list">{shown.map((p) => <PlanCard key={p.id} plan={p} />)}</div> : (
-        <p class="plans-none">Write down what you want to film, or ask your AI program: “Suggest five videos and plan them in Zoomies.” You connect it in Settings, under AI programs.</p>
+        <p class="plans-none">Write down what you want to film and what to say. You see the topics while you record, and they are never in the video.</p>
       )}
     </section>
   )
@@ -170,9 +171,12 @@ function Viewer({ topics, at, onAt }: { topics: Topic[]; at: number; onAt(index:
 }
 
 const closePlan = (): void => { openPlan.value = null } // what is not saved yet is saved on the way out
-/** To the start screen, where screen, microphone and camera are chosen, with this plan as the next recording. */
+/** To Record, where screen, microphone and camera are chosen, with this plan as the next recording. */
 const filmPlan = async (id: string): Promise<void> => {
-  if (plans.value.next === id || (await change({ film_next: id }))) closePlan()
+  if (plans.value.next === id || (await change({ film_next: id }))) {
+    page.value = 'record'
+    closePlan()
+  }
 }
 
 /** The plan that is open, if it is still there. */
@@ -183,7 +187,7 @@ export function PlanBar({ plan }: { plan: VideoPlan }) {
   const next = plans.value.next === plan.id
   return (
     <>
-      <button type="button" class="back" onClick={closePlan}><Icon name="back" size={18} />Videos</button>
+      <button type="button" class="back" onClick={closePlan}><Icon name="back" size={18} />{page.value === 'planned' ? 'Planned' : 'Back'}</button>
       <span class="settings-title">Plan your video</span>
       <span class="grow" />
       {next && <button type="button" class="button quiet" onClick={() => void change({ film_next: '' })}>Do not film next</button>}
@@ -296,7 +300,7 @@ export function PlanPage({ plan }: { plan: VideoPlan }) {
   )
 }
 
-/** On the start screen, under the recorder: which video the next recording is. */
+/** On the page Record, under the recorder: which video the next recording is. */
 export function FilmingNext() {
   const plan = nextPlan(plans.value)
   if (!plan) return null

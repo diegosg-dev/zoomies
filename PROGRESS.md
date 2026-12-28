@@ -1318,3 +1318,13 @@ Made on the server (Linux, no graphics card, no Windows). The open steps before 
 
 **Checked:** 709/709 tests, typecheck, build. Both kinds show the same pictures: identical at 30 fps, at 60 fps never below 48 dB.
 **Not checked:** DaVinci Resolve and Premiere; the graphics card's encoder, whose time and file size will differ; anything on Windows.
+
+## A menu instead of scrolling — 2026-12-28 (Diego: "having to scroll down to see the planned videos and the recorded ones, maybe a menu") — version 0.22.0
+
+- **Record, Planned and Recorded** are in a menu on the left, with Settings below. Record fits its window without scrolling; the bar has what is chosen before each recording, and a
+  smaller row below it has auto zoom, live view, countdown and Go live. The editor, the settings and the page of a plan still have the whole window.
+- **Planned** says how to write a plan by hand; the button "Connect your AI" leads to the AI programs in the settings (Diego: "less agentic", with a reminder that AI can be connected).
+- **Recorded** can show all, those to finish, or the exported ones. An export is noted in `card.json` from now on; what was exported before counts as not exported.
+- The constant frame rate export of 0.21.0 was only on one computer until now; it is merged with the speed work of 0.21.x in `src/engine/render.ts`.
+- **Checked:** all tests, typecheck, build. In the real app on Linux: `check:export` and `check:ask`. In a browser with made-up data: no scrolling on Record from 980 × 640 to 1920 × 1080, also with
+  long names; every way through menu, plans, settings and back. **Not checked:** Windows, a recording of a real screen, installing over 0.21.2.

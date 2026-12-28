@@ -2,10 +2,11 @@ import { useEffect, useState } from 'preact/hooks'
 import { Editor } from './editor'
 import { ExportDialog } from './exportDialog'
 import { Library } from './library'
+import { Menu } from './menu'
 import { PlanBar, planOpen, PlanPage, Plans } from './plans'
 import { TopicsDialog } from './topicsDialog'
 import { SettingsPage } from './settingsPage'
-import { closeEditor, editor, exporting, exportOpen, installReadyUpdate, recorder, stream, updateStatus } from './store'
+import { closeEditor, editor, exporting, exportOpen, installReadyUpdate, page, recorder, settingsAt, stream, updateStatus } from './store'
 import { RecordingNow, StreamingNow, Studio } from './studio'
 import { Icon, IconButton, Mark, Toasts } from './ui'
 
@@ -58,10 +59,9 @@ function UpdateChip() {
 }
 
 export function App() {
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const session = editor.value
   // a recording that opens by itself goes first, and leads back to the start
-  useEffect(() => { if (session) setSettingsOpen(false) }, [session])
+  useEffect(() => { if (session) settingsAt.value = null }, [session])
   const { phase } = recorder.value
   const busy = phase === 'recording' || phase === 'stopping' || phase === 'countdown'
   const plan = busy ? null : planOpen()
@@ -70,9 +70,9 @@ export function App() {
       <header class="titlebar">
         {session ? (
           <>
-            <button type="button" class="back" onClick={() => void closeEditor()}>
+            <button type="button" class="back" onClick={() => { if (!plan) page.value = 'recorded'; void closeEditor() }}>
               <Icon name="back" size={18} />
-              {plan ? 'Plan' : 'Recordings'}
+              {plan ? 'Plan' : 'Recorded'}
             </button>
             <Title />
             <span class="grow" />
@@ -89,9 +89,9 @@ export function App() {
               Export
             </button>
           </>
-        ) : settingsOpen ? (
+        ) : settingsAt.value ? (
           <>
-            <button type="button" class="back" onClick={() => setSettingsOpen(false)}>
+            <button type="button" class="back" onClick={() => (settingsAt.value = null)}>
               <Icon name="back" size={18} />
               Back
             </button>
@@ -108,22 +108,24 @@ export function App() {
             <span class="grow" />
             <ExportChip />
             <UpdateChip />
-            <IconButton icon="gear" label="Settings" onClick={() => setSettingsOpen(true)} />
           </>
         )}
       </header>
       {session ? (
         <Editor key={session.dir} session={session} />
-      ) : settingsOpen ? (
-        <SettingsPage onClose={() => setSettingsOpen(false)} />
+      ) : settingsAt.value ? (
+        <SettingsPage first={settingsAt.value} onClose={() => (settingsAt.value = null)} />
       ) : plan ? (
         <PlanPage key={plan.id} plan={plan} />
       ) : (
-        <main class="home">
-          {busy ? <RecordingNow /> : stream.value.phase !== 'off' ? <StreamingNow /> : <Studio />}
-          <Plans />
-          <Library />
-        </main>
+        <div class="shell">
+          <Menu onSettings={() => (settingsAt.value = 'recording')} />
+          <main key={page.value} class={`home at-${page.value}`}>
+            {page.value === 'planned' ? <Plans />
+              : page.value === 'recorded' ? <Library />
+              : busy ? <RecordingNow /> : stream.value.phase !== 'off' ? <StreamingNow /> : <Studio />}
+          </main>
+        </div>
       )}
       {exportOpen.value && <ExportDialog />}
       <TopicsDialog />

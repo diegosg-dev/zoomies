@@ -301,7 +301,12 @@ export function Studio() {
           </button>
         )}
         <Input field="webcam" on="camera" off="cameraOff" label="Camera" devices={webcams.value} chosen={webcamId.value} />
-        <span class="dock-line" />
+        <TopicsButton />
+        <button type="button" class="record" disabled={!now} onPointerEnter={api.recordSoon} onFocus={api.recordSoon} onClick={() => void startRecording()}>
+          <i /> Record
+        </button>
+      </div>
+      <div class="dock-more">
         <Choice
           field="autoZoom" icon="zoom" label={auto ? 'Auto zoom' : 'Zoom by hand'}
           on="Zoomies zooms in where you click. Click to zoom only by hand." off={`Only you zoom, with ${ZOOM_SHORTCUT} while recording or later in the editor. Click for automatic zooms.`}
@@ -312,7 +317,6 @@ export function Studio() {
             on="While recording, your other screen shows what is filmed, with the zooms" off="Your other screen stays free while recording"
           />
         )}
-        <TopicsButton />
         <CountdownPicker />
         {api.platform === 'win32' && (
           <button type="button" class="dock-item stream-button" disabled={!now} title="Opens a clean window with the zooms and your camera, for OBS to stream" onClick={() => void startStream()}>
@@ -320,12 +324,9 @@ export function Studio() {
             <span class="dock-text">Go live</span>
           </button>
         )}
-        <button type="button" class="record" disabled={!now} onPointerEnter={api.recordSoon} onFocus={api.recordSoon} onClick={() => void startRecording()}>
-          <i /> Record
-        </button>
       </div>
       <p class="hint">
-        {auto ? 'Just use your computer. Zoomies zooms and cuts the pauses.' : 'Zoomies cuts the pauses, you do the zooms.'} Zoom yourself with <Keys keys={ZOOM_SHORTCUT} /> Stop with <Keys keys="Ctrl+Shift+X" />
+        <span class="hint-more">{auto ? 'Just use your computer. Zoomies zooms and cuts the pauses.' : 'Zoomies cuts the pauses, you do the zooms.'}</span> Zoom yourself with <Keys keys={ZOOM_SHORTCUT} /> Stop with <Keys keys="Ctrl+Shift+X" />
       </p>
       <FilmingNext />
     </section>

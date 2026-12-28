@@ -4,8 +4,8 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-0.21.2 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
-Install it with `dist\Zoomies-Setup-0.21.2.exe`, or unpack `Zoomies-0.21.2-win.zip` and
+0.22.0 was made on another computer: run `npm install` and `npm run dist:win` once in the project folder first.
+Install it with `dist\Zoomies-Setup-0.22.0.exe`, or unpack `Zoomies-0.22.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 

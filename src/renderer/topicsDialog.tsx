@@ -32,7 +32,7 @@ Wrap up
 
 type Mode = 'cards' | 'text'
 
-/** In the bar of the start screen: the plan that is filmed next, or the list without one. */
+/** In the bar of the recorder: the plan that is filmed next, or the list without one. */
 export function TopicsButton() {
   const plan = nextPlan(plans.value)
   const count = parseTopics(plan ? plan.topics : text.value).length

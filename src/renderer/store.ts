@@ -22,6 +22,12 @@ export const settings = signal<AppSettings | null>(null)
 export const topics = signal('')
 /** the videos the user may make */
 export const plans = signal<PlanList>(noPlans())
+/** where the menu on the left leads */
+export type Page = 'record' | 'planned' | 'recorded'
+export const page = signal<Page>('record')
+export type SettingsSection = 'recording' | 'devices' | 'videos' | 'ai' | 'shortcuts' | 'about'
+/** the settings lie over the page, open at this part; null = closed */
+export const settingsAt = signal<SettingsSection | null>(null)
 export const sources = signal<CaptureSource[] | null>(null)
 export const mics = signal<MediaDeviceInfo[]>([])
 export const webcams = signal<MediaDeviceInfo[]>([])
@@ -65,6 +71,8 @@ export const failed = (what: string) => (err: unknown): void => toast('error', `
 /** "Wed 23 Dec, 16:11" says more than a folder name */
 export const dateOf = (createdAt: string): string =>
   new Date(createdAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+export const dayOf = (at: string): string => new Date(at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
 
 // ---------- library ----------
 
@@ -249,7 +257,10 @@ async function firstCut(dir: string): Promise<void> {
 
 function onRecorder(action: UiAction): void {
   dispatch(action)
-  if (action.type === 'started') recordingSince.value = Date.now()
+  if (action.type === 'started') {
+    recordingSince.value = Date.now()
+    page.value = 'record'
+  }
   if (action.type === 'stopped') void openEditor(action.dir).then(() => firstCut(action.dir)) // straight to the result: that is the point of the app
   if (action.type === 'fail') {
     toast('error', action.message)

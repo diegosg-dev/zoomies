@@ -38,14 +38,15 @@ export async function library(root: string): Promise<LibraryItem[]> {
     all.map(async (r): Promise<LibraryItem> => {
       const [project, card, poster] = await Promise.all([
         readJson(join(r.dir, RECORDING_FILES.project)),
-        readJson(join(r.dir, CARD)) as Promise<{ videoSec?: unknown } | null>,
+        readJson(join(r.dir, CARD)) as Promise<{ videoSec?: unknown; exportedAt?: unknown } | null>,
         stat(join(r.dir, POSTER)).catch(() => null)
       ])
       return {
         ...r,
         title: projectTitle(project),
         poster: poster ? `${mediaUrlFor(join(r.dir, POSTER))}?${Math.round(poster.mtimeMs)}` : null,
-        videoSec: typeof card?.videoSec === 'number' ? card.videoSec : null
+        videoSec: typeof card?.videoSec === 'number' ? card.videoSec : null,
+        exportedAt: typeof card?.exportedAt === 'string' ? card.exportedAt : null
       }
     })
   )
@@ -75,7 +76,21 @@ export async function savePoster(dir: string, jpeg: Uint8Array, videoSec: number
   const isJpeg = jpeg instanceof Uint8Array && jpeg.length < 4e6 && jpeg[0] === 0xff && jpeg[1] === 0xd8
   if (!isJpeg) throw new Error('not a picture')
   await replaceFile(join(dir, POSTER), jpeg)
-  await replaceFile(join(dir, CARD), JSON.stringify({ videoSec }) + '\n')
+  await noteOnCard(dir, { videoSec })
+}
+
+/** A finished video was made from it. */
+export const noteExport = (dir: string, at = new Date()): Promise<void> => noteOnCard(dir, { exportedAt: at.toISOString() })
+
+let lastNote: Promise<unknown> = Promise.resolve()
+/** One after the other: an export can end while the editor saves its picture. */
+function noteOnCard(dir: string, facts: { videoSec?: number; exportedAt?: string }): Promise<void> {
+  const next = lastNote.then(async () => {
+    const card = await readJson(join(dir, CARD))
+    await replaceFile(join(dir, CARD), JSON.stringify({ ...(typeof card === 'object' ? card : null), ...facts }) + '\n')
+  })
+  lastNote = next.catch(() => undefined)
+  return next
 }
 
 export const IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'webp']

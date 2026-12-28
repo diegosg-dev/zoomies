@@ -119,7 +119,7 @@ M._load = function (id, ...rest) { const e = load.call(this, id, ...rest); if (i
       for (const end = Date.now() + sec * 1000; !(await ui(code)); await wait(100)) if (Date.now() > end) throw new Error(`waited too long for ${code}`)
     }
     // through the window, as a person does it
-    await until(`!!document.querySelector('.card .poster')`)
+    await until(`(() => { document.querySelector('.menu-recorded')?.click(); return !!document.querySelector('.card .poster') })()`)
     await ui(`document.querySelector('.card .poster').click()`)
     await until(`!!document.querySelector('.preview-picture[data-ready=true]')`)
     const make = async (steady: boolean): Promise<{ file: string; sec: number }> => {

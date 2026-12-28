@@ -1,8 +1,9 @@
+import { signal } from '@preact/signals'
 import { useState } from 'preact/hooks'
 import { clock } from '../shared/edit/timeAxis'
 import type { LibraryItem, RecordingInfo } from '../shared/ipc'
-import { api, dateOf, failed, library, openEditor, opening, recoverable, refreshLibrary } from './store'
-import { Dialog, Icon, IconButton, Popover } from './ui'
+import { api, dateOf, dayOf, failed, library, openEditor, opening, page, recoverable, refreshLibrary } from './store'
+import { Dialog, Icon, IconButton, Popover, Segmented } from './ui'
 
 function Card({ r, onDelete }: { r: LibraryItem; onDelete(): void }) {
   const [draft, setDraft] = useState<string | null>(null)
@@ -33,7 +34,7 @@ function Card({ r, onDelete }: { r: LibraryItem; onDelete(): void }) {
           ) : (
             <h3 title={name}>{name}</h3>
           )}
-          <p>{r.title ? date : `${r.manifest.screen.width} × ${r.manifest.screen.height}`}</p>
+          <p>{r.exportedAt ? `Exported ${dayOf(r.exportedAt)}` : r.title ? date : `${r.manifest.screen.width} × ${r.manifest.screen.height}`}</p>
         </div>
         <Popover
           align="right" class="menu"
@@ -75,12 +76,18 @@ function Broken({ r }: { r: RecordingInfo }) {
   )
 }
 
+type Show = 'all' | 'open' | 'exported'
+/** stays while a recording is looked at in between */
+const show = signal<Show>('all')
+
 const bin = api.platform === 'win32' ? 'Recycle Bin' : 'trash'
 
 export function Library() {
   const [deleting, setDeleting] = useState<LibraryItem | null>(null)
   const items = library.value
-  if (!items || (items.length === 0 && recoverable.value.length === 0)) return null
+  if (!items) return null
+  const empty = items.length === 0 && recoverable.value.length === 0
+  const shown = items.filter((r) => show.value === 'all' || (r.exportedAt !== null) === (show.value === 'exported'))
   const remove = (): void => {
     const { dir } = deleting!
     setDeleting(null)
@@ -88,9 +95,24 @@ export function Library() {
   }
   return (
     <section class="library">
-      <h2>Recordings</h2>
+      <header class="page-head">
+        <h1>Recorded</h1>
+        {items.length > 0 && (
+          <Segmented
+            label="Which recordings" value={show.value} onChange={(v) => (show.value = v)}
+            options={[{ value: 'all', label: 'All' }, { value: 'open', label: 'To finish' }, { value: 'exported', label: 'Exported' }]}
+          />
+        )}
+      </header>
+      {empty && (
+        <div class="page-empty">
+          <p>What you record is here afterwards, with the pauses cut and the zooms in place.</p>
+          <button type="button" class="button" onClick={() => (page.value = 'record')}>Go to Record</button>
+        </div>
+      )}
       {recoverable.value.map((r) => <Broken key={r.dir} r={r} />)}
-      <div class="cards">{items.map((r) => <Card key={r.dir} r={r} onDelete={() => setDeleting(r)} />)}</div>
+      <div class="cards">{shown.map((r) => <Card key={r.dir} r={r} onDelete={() => setDeleting(r)} />)}</div>
+      {!empty && shown.length === 0 && <p class="page-none">{show.value === 'exported' ? 'Nothing has been exported yet.' : 'Everything is exported.'}</p>}
       {deleting && (
         <Dialog label="Delete recording" class="small" onClose={() => setDeleting(null)}>
           <h2>Delete “{deleting.title ?? dateOf(deleting.manifest.createdAt)}”?</h2>

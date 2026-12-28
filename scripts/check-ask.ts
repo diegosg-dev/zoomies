@@ -172,7 +172,7 @@ M._load = function (id, ...rest) { const e = load.call(this, id, ...rest); if (i
 
     // the size the window has when it is first opened
     if (headless) await cdp('Emulation.setDeviceMetricsOverride', { width: 1360, height: 880, deviceScaleFactor: 1, mobile: false })
-    await until(`!!document.querySelector('.card .poster')`)
+    await until(`(() => { document.querySelector('.menu-recorded')?.click(); return !!document.querySelector('.card .poster') })()`)
     await ui(`zoomies.listRecordings().then((all) => { const i = all.findIndex((r) => r.dir.endsWith('rec-a')); document.querySelectorAll('.card .poster')[i].click() })`)
     await until(`!!document.querySelector('.preview-picture[data-ready=true]')`)
     await ui(`[...document.querySelectorAll('.titlebar .button')].find((b) => b.textContent.includes('Edit with AI')).click()`)

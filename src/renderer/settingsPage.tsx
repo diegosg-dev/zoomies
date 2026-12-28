@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { AIM_KEYS, COUNTDOWNS, MISTAKE_KEYS, TOPIC_KEYS, VIEW_KEYS, ZOOM_KEYS, ZOOM_SHORTCUT, type AppSettings } from '../shared/ipc'
 import type { UpdateStatus } from '../shared/update'
 import {
-  api, chooseDevice, failed, installReadyUpdate, micId, mics, recorder, refreshDevices, remember, settings, toast, toggleInput, updateStatus, webcamId, webcams
+  api, chooseDevice, failed, installReadyUpdate, micId, mics, recorder, refreshDevices, remember, settings, toast, toggleInput, updateStatus, webcamId, webcams,
+  type SettingsSection
 } from './store'
 import { Icon, Keys, Mark, Popover, Segmented, Switch, type IconName } from './ui'
 
@@ -112,7 +113,7 @@ function AiSection() {
         <Row label="Edit with AI" hint="Uses the Claude Code on this computer and needs no connection here" />
       </Card>
       <Card title="Edit from another program">
-        <Row label="Claude Code" hint="Ask it to cut, zoom or caption a recording">
+        <Row label="Claude Code" hint="Ask it to plan a video, or to cut, zoom or caption a recording">
           <button type="button" class="button primary" disabled={connecting} onClick={connect}>{connecting ? 'Connecting…' : 'Connect'}</button>
         </Row>
         <Row label="Other AI programs" hint="Paste the setup into their MCP settings">
@@ -213,14 +214,15 @@ const SECTIONS = [
   { id: 'recording', icon: 'monitor', label: 'Recording', about: 'How a new recording starts and what Zoomies does by itself.' },
   { id: 'devices', icon: 'mic', label: 'Camera and sound', about: 'What is recorded along with your screen.' },
   { id: 'videos', icon: 'export', label: 'Videos', about: 'Where your finished videos go.' },
-  { id: 'ai', icon: 'layers', label: 'AI programs', about: 'Let an AI program edit your recordings with you.' },
+  { id: 'ai', icon: 'layers', label: 'AI programs', about: 'Let an AI program plan and edit your videos with you.' },
   { id: 'shortcuts', icon: 'cursor', label: 'Shortcuts', about: 'Everything you can do from the keyboard.' },
   { id: 'about', icon: 'refresh', label: 'Updates and about', about: 'Your version of Zoomies.' }
-] as const satisfies ReadonlyArray<{ id: string; icon: IconName; label: string; about: string }>
+] as const satisfies ReadonlyArray<{ id: SettingsSection; icon: IconName; label: string; about: string }>
 
 /** Fills the window below the title bar; every change is saved at once. */
-export function SettingsPage({ onClose }: { onClose(): void }) {
-  const [id, setId] = useState<(typeof SECTIONS)[number]['id']>('recording')
+/** `first`: the part to begin with */
+export function SettingsPage({ first, onClose }: { first: SettingsSection; onClose(): void }) {
+  const [id, setId] = useState(first)
   const page = useRef<HTMLElement>(null)
   const content = useRef<HTMLDivElement>(null)
   useEffect(() => {
