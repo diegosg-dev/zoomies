@@ -1386,3 +1386,11 @@ Made on the branch `app-screenshots`; merged and released the same day.
 - On the public releases page: installer, zip and `latest.yml`. Made the same way as 0.23.0: on Linux with `CI=1` and the stand-in for `wine`. Not signed. The first release an installed 0.23.1 can find by itself (roadmap 5.2c).
 - **Checked:** 806/806 tests and typecheck; the checksums inside installer and uninstaller, installer and zip hold the packed app, which is the same as the build and has no local path in it, and the uploaded files are the ones made here.
   **Not checked:** installing, updating, uninstalling and starting it on Windows.
+
+## Camera in the dual-screen live view — 2026-12-29 (Diego: "when we are filming the video with dual screen, why isn't the camera showing up in the preview?") — version 0.23.3
+
+- **Cause:** the dual-screen live view (`src/liveView/main.tsx`) only rendered the screen capture feed, never received the active webcam in `LiveState`, and ignored `hud.view`.
+- **Now** (`src/liveView/webcam.ts`, `src/liveView/main.tsx`, `src/main/recording.ts`): once the recorder has opened the camera, the live view opens a shared stream using the recorder's exact resolution and frame-rate constraints (matching the chosen camera by label across its own session partition) and releases it immediately on cancel, restart, stop, or close.
+- **Views in the live view:** shows the corner bubble in screen view, equal-height side-by-side in `side` view, full frame in `face` view, keeps the screen visible on the "Whole screen" tab, and adds the three view buttons to the live view header.
+- **Checked:** 815/815 tests (104 files), typecheck, build, and headless Chromium verification of the built `liveView` page across no-camera, waiting-for-recorder, label-matched camera open, `screen`/`side`/`face` layouts, header fit at 760 px with Presenter open, and track release on finishing.
+- **Not checked:** camera sharing with a real webcam driver on Windows (TRY-ON-WINDOWS.md 1c).
