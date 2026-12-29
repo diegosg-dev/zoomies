@@ -1429,3 +1429,10 @@ Made on the branch `clearer-ui`; merged and released the same day.
 - **`npm run check:ui`** (new, about 20 s without the build): the real interface in a browser at four window sizes, with a stand-in for Electron (`scripts/ui-stand.ts`), because the app cannot start here at the moment: `libgtk-3.so.0` is missing.
 - **Checked:** all tests, typecheck, build, `check:ui`. **Not checked:** the app itself, so also not `check:hide` (its way to "Speed up waiting" is changed to the new panel), `check:ask` and `check:export`; anything on Windows.
   The recorder bar and the live view are as they were.
+
+## Release v0.24.0 — 2026-12-29 (Diego: "merge and release")
+
+- On the public releases page: installer, zip and `latest.yml`. Built on Linux with `CI=1` and the stand-in for `wine`, not signed.
+- **Checked:** 817/817 tests and typecheck; `check:ui` on the released build; `app.asar` matches all 44 built files with no local path in it; the installer's `app-64.7z` and the zip hold the packed app (zip without `elevate.exe`, as always);
+  NSIS CRC32 of the installer; `latest.yml` sha512 and size; uploaded sizes and SHA-256 digests match the local files; the public update address answers with 0.24.0.
+  **Not checked:** the app itself, and installing, updating and uninstalling on Windows (TRY-ON-WINDOWS.md 1e).
