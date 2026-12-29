@@ -1370,9 +1370,9 @@ Made on the branch `blur-speed-shorts`; merged and released the same day.
 - **Checked:** 798/798 tests and typecheck on a clean `npm ci`; the checksums inside installer and uninstaller, all packed files, the packed app is the same as the build and has no local path in it.
   Built on Linux with `CI=1` and the stand-in for `wine`, not signed. **Not checked:** anything on Windows, so also not a real update with the button there.
 
-## Screenshots of Zoomies itself — 2026-12-29 (Diego: "support to take screenshots of the app", "It doesnt allow it. Before recording") — not released yet
+## Screenshots of Zoomies itself — 2026-12-29 (Diego: "support to take screenshots of the app", "It doesnt allow it. Before recording") — version 0.23.2
 
-Made on the branch `app-screenshots`.
+Made on the branch `app-screenshots`; merged and released the same day.
 
 - **Cause:** the main window was kept out of every capture all the time, so Windows left it out of screenshots too.
 - **Now** (`src/main/shield.ts`) it hides only from the moment a recording or stream begins until it is over. The countdown, recorder bar and other small windows stay hidden as before.

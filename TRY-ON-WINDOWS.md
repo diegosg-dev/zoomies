@@ -4,8 +4,8 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Download 0.23.1 from the releases page of the repository on GitHub (public since 2026-12-29).
-Install it with `Zoomies-Setup-0.23.1.exe`, or unpack `Zoomies-0.23.1-win.zip` and
+Download 0.23.2 from the releases page of the repository on GitHub (public since 2026-12-29).
+Install it with `Zoomies-Setup-0.23.2.exe`, or unpack `Zoomies-0.23.2-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -106,7 +106,7 @@ app is not signed: "More info", "Run anyway".
 
 If recording does not start, the message says why; please copy it.
 
-## 1b. Screenshots of Zoomies (after 0.23.1, 2 minutes)
+## 1b. Screenshots of Zoomies (new in 0.23.2, 2 minutes)
 
 1. Take a screenshot with **Win+Shift+S** on Record, Planned, Recorded and in the editor. *Expected:* Zoomies is in each of them.
 2. On Record, choose the entire screen. *Expected:* the preview is a still picture without Zoomies in it, and is taken again when you come back from another program.
