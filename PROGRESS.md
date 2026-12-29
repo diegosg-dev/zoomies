@@ -1394,3 +1394,9 @@ Made on the branch `app-screenshots`; merged and released the same day.
 - **Views in the live view:** shows the corner bubble in screen view, equal-height side-by-side in `side` view, full frame in `face` view, keeps the screen visible on the "Whole screen" tab, and adds the three view buttons to the live view header.
 - **Checked:** 815/815 tests (104 files), typecheck, build, and headless Chromium verification of the built `liveView` page across no-camera, waiting-for-recorder, label-matched camera open, `screen`/`side`/`face` layouts, header fit at 760 px with Presenter open, and track release on finishing.
 - **Not checked:** camera sharing with a real webcam driver on Windows (TRY-ON-WINDOWS.md 1c).
+
+## Release v0.23.3 — 2026-12-29 (Diego: "push to main do some checks and release")
+
+- On the public releases page: installer, zip and `latest.yml`. Built on Linux with `CI=1` and the stand-in for `wine`, not signed.
+- **Checked:** 815/815 tests and typecheck on a clean `npm ci`; headless Chromium verification of the built live view; `latest.yml` sha512 and size; `app.asar` matches all 44 built files with no local path in it; zip CRC and required binaries; installer and embedded uninstaller NSIS CRC32 and embedded `app-64.7z`; and uploaded release asset sizes and digests match the local files.
+  **Not checked:** installing, updating, uninstalling, and real webcam sharing on Windows.
