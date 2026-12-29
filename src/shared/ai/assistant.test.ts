@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { assistantArgs, assistantProblem, assistantPrompt, ASSISTANT_TOOLS, READY_WISHES, readNews } from './assistant'
+import {
+  activeAssistant, agyAssistantArgs, agyInput, assistantArgs, assistantProblem, assistantPrompt, ASSISTANT_TOOLS, READY_WISHES, readNews
+} from './assistant'
 import { keptTo, TOOL_NAMES } from './tools'
 
 const line = (o: object): string => JSON.stringify(o)
@@ -44,5 +46,53 @@ describe('the editor and Claude Code', () => {
     for (const other of ['rec-1-short-', 'rec-1-short-2/../x', 'rec-10', 'rec-10-short-1']) expect(() => keptTo('rec-1', 'edit', { recording: other })).toThrow('Only the recording')
     expect(() => keptTo('rec-1', 'edit', { recording: 'rec-2' })).toThrow('Only the recording rec-1')
     expect(keptTo('rec-1', 'check_job', {})).toEqual({})
+  })
+})
+
+describe('the editor and Antigravity', () => {
+  it('picks whichever AI program is available or chosen', () => {
+    expect(activeAssistant([], null)).toBeNull()
+    expect(activeAssistant(['agy'], null)).toBe('agy')
+    expect(activeAssistant(['claude', 'agy'], null)).toBe('claude')
+    expect(activeAssistant(['claude', 'agy'], 'agy')).toBe('agy')
+    expect(activeAssistant(['agy'], 'claude')).toBe('agy')
+  })
+
+  it('builds stream-json args and stdin prompts for agy', () => {
+    const args = agyAssistantArgs('/a b/agy-settings.json', null)
+    expect(args).toEqual(['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--settings', '/a b/agy-settings.json'])
+    expect(agyAssistantArgs('s.json', 'conv-1').slice(-2)).toEqual(['--conversation', 'conv-1'])
+    expect(JSON.parse(agyInput('cut this'))).toEqual({ event: 'user', message: { content: 'cut this' } })
+  })
+
+  it('understands agy stream-json events', () => {
+    expect(readNews(line({ event: 'init', conversation_id: 'c1', init: { tools: ['run_command', 'mcp_zoomies_editor_edit'] } }), 'agy'))
+      .toEqual([{ kind: 'session', id: 'c1', reached: true }])
+    expect(readNews(line({ event: 'init', conversation_id: 'c1', init: { tools: ['run_command', 'call_mcp_tool'] } }), 'agy'))
+      .toEqual([{ kind: 'session', id: 'c1', reached: true }])
+    expect(readNews(line({ event: 'init', conversation_id: 'c1', init: { tools: ['run_command'] } }), 'agy'))
+      .toEqual([{ kind: 'session', id: 'c1', reached: false }])
+    expect(readNews(line({ event: 'step_update', step_update: { step_type: 'tool', state: 'ACTIVE', tool_name: 'mcp_zoomies_editor_look' } }), 'agy'))
+      .toEqual([{ kind: 'doing', what: 'Looking at the video' }])
+    expect(readNews(line({ event: 'step_update', step_update: { step_type: 'tool', state: 'ACTIVE', tool_name: 'call_mcp_tool', tool_info: { name: 'call_mcp_tool', parameters: { ServerName: 'zoomies_editor', ToolName: 'edit' } } } }), 'agy'))
+      .toEqual([{ kind: 'doing', what: 'Changing the video' }])
+    expect(readNews(line({ event: 'step_update', step_update: { step_type: 'tool', state: 'ACTIVE', tool_name: 'call_mcp_tool', tool_info: { name: 'call_mcp_tool', parameters: { ServerName: 'other', ToolName: 'edit' } } } }), 'agy'))
+      .toEqual([])
+    expect(readNews(line({ event: 'step_update', step_update: { step_type: 'tool', state: 'DONE', tool_name: 'mcp_zoomies_editor_check_job' } }), 'agy'))
+      .toEqual([])
+    expect(readNews(line({ event: 'result', result: { conversation_id: 'c1', status: 'SUCCESS', response: ' Done. \n' } }), 'agy'))
+      .toEqual([{ kind: 'end', answer: 'Done.', failed: false }])
+    expect(readNews(line({ event: 'result', result: { conversation_id: 'c1', status: 'ERROR', response: '', error: 'authentication required' } }), 'agy'))
+      .toEqual([{ kind: 'end', answer: 'authentication required', failed: true }])
+    for (const l of ['no json', 'null', line({ event: 'step_update', step_update: { step_type: 'agent_response', text_delta: 'Hi' } })]) {
+      expect(readNews(l, 'agy')).toEqual([])
+    }
+  })
+
+  it('gives Antigravity-specific hints when it fails', () => {
+    expect(assistantProblem('authentication required', 'agy')).toContain('agy login')
+    expect(assistantProblem('unknown flag: --disable-slash-commands', 'agy')).toContain('agy update')
+    expect(assistantProblem('quota exceeded', 'agy')).toBe('Antigravity says: quota exceeded')
+    expect(assistantProblem('', 'agy')).toBe('Antigravity stopped without saying why.')
   })
 })

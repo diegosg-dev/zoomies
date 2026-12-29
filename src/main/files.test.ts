@@ -3,7 +3,7 @@ import type { AppSettings } from '../shared/ipc'
 import { exportPath, safeFileName } from './exporter'
 import { mergeSettings } from './settings'
 
-const base: AppSettings = { countdown: 3, autoZoom: true, autoViews: true, motion: {}, styles: [], usualStyle: null, preferences: [], language: null, editNew: false, liveView: true, exportsFolder: process.cwd(), mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null, updateSource: null, autoUpdate: true }
+const base: AppSettings = { countdown: 3, autoZoom: true, autoViews: true, motion: {}, styles: [], usualStyle: null, preferences: [], language: null, editNew: false, assistant: null, liveView: true, exportsFolder: process.cwd(), mic: true, systemAudio: true, webcam: false, micId: null, webcamId: null, sourceId: null, updateSource: null, autoUpdate: true }
 
 describe('names of finished videos', () => {
   it('removes what Windows does not allow', () => {
@@ -48,5 +48,8 @@ describe('mergeSettings', () => {
     expect(mergeSettings({ ...base, updateSource: 'diegosg-dev/zoomies-releases' }, { updateSource: '   ' }).updateSource).toBeNull()
     expect(mergeSettings({ ...base, updateSource: 'diegosg-dev/zoomies-releases' }, { updateSource: 'invalid' }).updateSource)
       .toBe('diegosg-dev/zoomies-releases')
+    expect(mergeSettings(base, { assistant: 'agy' }).assistant).toBe('agy')
+    expect(mergeSettings({ ...base, assistant: 'agy' }, { assistant: 'unknown' }).assistant).toBe('agy')
+    expect(mergeSettings({ ...base, assistant: 'agy' }, { assistant: null }).assistant).toBeNull()
   })
 })

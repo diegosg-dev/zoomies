@@ -6,7 +6,7 @@ import { Menu } from './menu'
 import { PlanBar, planOpen, PlanPage, Plans } from './plans'
 import { TopicsDialog } from './topicsDialog'
 import { SettingsPage } from './settingsPage'
-import { closeEditor, editor, exporting, exportOpen, installReadyUpdate, page, recorder, settingsAt, stream, updateStatus } from './store'
+import { closeEditor, currentAssistantName, editor, exporting, exportOpen, installReadyUpdate, page, recorder, settingsAt, stream, updateStatus } from './store'
 import { RecordingNow, StreamingNow, Studio } from './studio'
 import { Icon, IconButton, Mark, Toasts } from './ui'
 
@@ -80,9 +80,9 @@ export function App() {
             <UpdateChip />
             <IconButton icon="undo" label="Undo (Ctrl+Z)" disabled={!session.canUndo.value} onClick={() => session.undo()} />
             <IconButton icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!session.canRedo.value} onClick={() => session.redo()} />
-            <button type="button" class="button" title="Say what should change, and Claude does it while you watch" aria-pressed={session.panel.value === 'ask'} onClick={() => (session.panel.value = 'ask')}>
+            <button type="button" class="button" title={`Say what should change, and ${currentAssistantName.value} does it while you watch`} aria-pressed={session.panel.value === 'ask'} onClick={() => (session.panel.value = 'ask')}>
               <Icon name="ask" />
-              {session.asking.value ? 'Claude is editing…' : 'Edit with AI'}
+              {session.asking.value ? `${currentAssistantName.value} is editing…` : 'Edit with AI'}
             </button>
             <button type="button" class="button primary" onClick={() => (exportOpen.value = true)}>
               <Icon name="export" />

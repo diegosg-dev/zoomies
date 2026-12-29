@@ -1,3 +1,4 @@
+import type { AssistantId } from './ai/assistant'
 import type { Preference } from './ai/preferences'
 import type { CaptureSettings, CaptureSource } from './capture/capture'
 import type { AdoptedOverlay } from './ai/apply'
@@ -109,8 +110,10 @@ export interface AppSettings {
   preferences: Preference[]
   /** what is spoken in recordings, such as 'en'; null = find out from the sound */
   language: string | null
-  /** Claude makes a first cut of every new recording */
+  /** AI makes a first cut of every new recording */
   editNew: boolean
+  /** which installed AI program edits videos inside the editor; null = automatic */
+  assistant?: AssistantId | null
   /** the style new recordings begin with; null = Zoomies' own look */
   usualStyle: string | null
   /** show what is filmed on another screen while recording */
@@ -325,15 +328,19 @@ export interface ZoomiesApi {
   askAi(dir: string): Promise<void>
   /** an AI program changed what the user likes */
   onSettings(cb: (s: AppSettings) => void): void
-  /** Claude Code is on this computer, so wishes can be typed into the editor */
+  /** a supported AI program (Claude Code or Antigravity) is on this computer, so wishes can be typed into the editor */
   hasAssistant(): Promise<boolean>
-  /** carry out a wish with the user's own Claude Code; resolves with its answer */
+  /** which supported AI programs are installed on this computer */
+  assistants(): Promise<AssistantId[]>
+  /** carry out a wish with the user's chosen AI program; resolves with its answer */
   askAssistant(dir: string, wish: string): Promise<string>
   stopAssistant(): Promise<void>
   /** what it is doing now, in a few words */
   onAssistant(cb: (n: { dir: string; doing: string }) => void): void
   /** make Zoomies' tools known to Claude Code */
   connectClaude(): Promise<void>
+  /** make Zoomies' tools known to Antigravity */
+  connectAgy(): Promise<void>
   /** the same for other programs: their setup, into the clipboard */
   copyAgentSetup(): Promise<void>
   saveProject(dir: string, project: ProjectFile): Promise<ProjectFile>

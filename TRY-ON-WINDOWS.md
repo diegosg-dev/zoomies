@@ -4,8 +4,8 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Download 0.23.3 from the releases page of the repository on GitHub (public since 2026-12-29).
-Install it with `Zoomies-Setup-0.23.3.exe`, or unpack `Zoomies-0.23.3-win.zip` and
+Download 0.23.4 from the releases page of the repository on GitHub (public since 2026-12-29).
+Install it with `Zoomies-Setup-0.23.4.exe`, or unpack `Zoomies-0.23.4-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -117,6 +117,13 @@ If recording does not start, the message says why; please copy it.
 1. With two monitors and the webcam on, press **Record**. *Expected:* your camera shows up in the live view on the second screen once capture starts, without disrupting the recording.
 2. Switch between **Only your face**, **Face beside the screen**, and **The screen** using the buttons in the live view header (or **Ctrl+Alt+Left / Right**). *Expected:* the live view switches layouts immediately and the finished video reflects the views you chose.
 3. Click **Start over** or **Stop**. *Expected:* the camera preview releases cleanly and comes back on the next take (or turns off on stop).
+
+## 1d. Edit videos with Antigravity (new in 0.23.4, 2 minutes)
+
+1. Install Antigravity CLI (`agy`) from antigravity.google and sign in with `agy login`.
+2. Open a recording in Zoomies and press **Edit with AI**. If both Claude Code and Antigravity are installed, pick **Antigravity** (in the panel or under Settings → AI programs).
+3. Ask for a change (or press **Make a first cut**). *Expected:* it shows what it is doing, updates the video live, continues the same conversation on follow-ups, and **Undo all of it** takes back the wish.
+4. Under Settings → AI programs, press **Connect** next to **Antigravity** to register Zoomies' MCP tools for Antigravity CLI, App, and IDE.
 
 ## 2. Directing the zoom while you record (0.8.0)
 

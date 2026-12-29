@@ -17,7 +17,7 @@ import { sameProject, sanitizeProject } from '../shared/recording/project'
 import { applyStyle } from '../shared/recording/styles'
 import type { Chapter, HiddenArea, Overlay, ProjectFile, Rect, SceneView, TimeRange, VideoComment } from '../shared/recording/types'
 import type { PlayerTime, PreviewPlayer, VoiceState } from './player'
-import { api, dateOf, failed, messageOf, showRecording, toast } from './store'
+import { api, currentAssistantName, dateOf, failed, messageOf, showRecording, toast } from './store'
 
 export type Selection =
   | { kind: 'zoom'; id: string }
@@ -265,12 +265,12 @@ export class EditorSession {
     this.player.value?.setProject(project)
     return true
   }
-  /** Let the user's own Claude Code carry out a wish. Its changes arrive like those of any other program. */
+  /** Let the user's own AI program carry out a wish. Its changes arrive like those of any other program. */
   async ask(wish: string, name?: string): Promise<void> {
     if (this.asking.value) return
     this.wishKey = `wish-${Date.now()}`
     this.wishSteps = 0
-    this.asked.value = [...this.asked.value, { wish, ...(name ? { name } : {}), state: 'working', doing: 'Starting Claude Code', answer: '', did: [] }]
+    this.asked.value = [...this.asked.value, { wish, ...(name ? { name } : {}), state: 'working', doing: `Starting ${currentAssistantName.value}`, answer: '', did: [] }]
     await this.flush() // it reads what is on the disk
     api.editorFocus(this.focus())
     try {
@@ -299,7 +299,7 @@ export class EditorSession {
     await this.flush()
     try {
       await api.askAi(this.dir)
-      toast('info', 'Copied. Paste it into Claude Code and say what you want changed.')
+      toast('info', 'Copied. Paste it into your AI program and say what you want changed.')
     } catch (e) {
       failed('Could not prepare the recording.')(e)
     }

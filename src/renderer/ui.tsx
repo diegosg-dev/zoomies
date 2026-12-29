@@ -138,12 +138,12 @@ interface Choice<T> {
   label: ComponentChildren
   title?: string
 }
-export function Segmented<T extends string | number>(p: { label: string; value: T; options: ReadonlyArray<Choice<T>>; onChange(v: T): void }) {
+export function Segmented<T extends string | number>(p: { label: string; value: T; options: ReadonlyArray<Choice<T>>; disabled?: boolean; onChange(v: T): void }) {
   return (
     <div class="segmented" role="radiogroup" aria-label={p.label}>
       {p.options.map((o) => (
         <button
-          type="button" key={o.value} role="radio" aria-checked={o.value === p.value} title={o.title}
+          type="button" key={o.value} role="radio" aria-checked={o.value === p.value} title={o.title} disabled={p.disabled}
           onClick={() => p.onChange(o.value)}
         >
           {o.label}

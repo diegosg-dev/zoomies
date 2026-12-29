@@ -1,17 +1,13 @@
-import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { MOST_WISH, READY_WISHES } from '../shared/ai/assistant'
+import { ASSISTANT_NAME, MOST_WISH, READY_WISHES } from '../shared/ai/assistant'
 import { MOST_PREFERENCE, MOST_PREFERENCES, nextId, type Preference } from '../shared/ai/preferences'
 import { NEXT_ROUND } from '../shared/ai/standard'
 import type { WishSummary } from '../shared/ai/summary'
 import { clock } from '../shared/edit/timeAxis'
 import { MOST_COMMENT, type VideoComment } from '../shared/recording/types'
 import type { Asked, EditorSession } from './editorSession'
-import { api, failed, remember, settings } from './store'
-import { Group, Icon, IconButton, Switch } from './ui'
-
-/** null = not known yet */
-const there = signal<boolean | null>(null)
+import { api, availableAssistants, currentAssistant, currentAssistantName, failed, refreshAssistants, remember, settings } from './store'
+import { Group, Icon, IconButton, Segmented, Switch } from './ui'
 
 /** This many changes are seen at once; a first cut can have dozens. */
 const FIRST_CHANGES = 6
@@ -113,9 +109,10 @@ function Comments({ session, canAsk }: { session: EditorSession; canAsk: boolean
   }, [writing])
   const [from, to] = writing ? [place(session, writing.start), place(session, writing.end ?? writing.start)] : ['', '']
   const ready = canAsk && (session.aiWasHere.value || session.openComments.value.length > 0)
+  const name = currentAssistantName.value
   return (
     <Group title="Comments">
-      {all.length === 0 && !writing && <p class="fine">Watch the video, stop where something is wrong and press M. Claude works through all of them in the next round, and respects what you changed by hand.</p>}
+      {all.length === 0 && !writing && <p class="fine">Watch the video, stop where something is wrong and press M. {name} works through all of them in the next round, and respects what you changed by hand.</p>}
       {all.length > 0 && <ul class="notes">{all.map((c) => <CommentRow key={c.id} session={session} comment={c} />)}</ul>}
       {writing ? (
         <form class="comment-new" onSubmit={(e) => { e.preventDefault(); session.addComment(draft.current?.value ?? '') }}>
@@ -178,20 +175,23 @@ function Preferences() {
           onInput={(e) => setDraft(e.currentTarget.value)} onBlur={add} onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) add() }}
         />
       )}
-      <p class="fine">Claude keeps to these. When you tell it “I prefer …” or “never …”, it adds it here by itself.</p>
-      <Switch on={s.editNew} label="First cut by itself" hint="Claude begins as soon as a new recording is finished" onChange={(editNew) => remember({ editNew })} />
+      <p class="fine">{currentAssistantName.value} keeps to these. When you tell it “I prefer …” or “never …”, it adds it here by itself.</p>
+      <Switch on={s.editNew} label="First cut by itself" hint={`${currentAssistantName.value} begins as soon as a new recording is finished`} onChange={(editNew) => remember({ editNew })} />
     </Group>
   )
 }
 
-/** Say what should change; the user's own Claude Code does it, and the video changes while they watch. */
+/** Say what should change; the user's own AI program does it, and the video changes while they watch. */
 export function Ask({ session }: { session: EditorSession }) {
   const field = useRef<HTMLTextAreaElement>(null)
   const asked = session.asked.value
   const working = session.asking.value
   const now = asked.at(-1)
+  const installed = availableAssistants.value
+  const active = currentAssistant.value
+  const name = currentAssistantName.value
   useEffect(() => {
-    void api.hasAssistant().then((yes) => (there.value = yes), failed('Could not look for Claude Code.'))
+    void refreshAssistants().catch(failed('Could not look for AI programs.'))
     if (!session.commenting.value) field.current?.focus()
   }, [])
   // the answer first, and right under it the comments it is about
@@ -205,14 +205,14 @@ export function Ask({ session }: { session: EditorSession }) {
     session.wish.value = ''
     void session.ask(wish)
   }
-  const copy = <button type="button" class="button wide" title="Copies a request for Claude Code or another AI program. Its changes appear here, and you can undo them." onClick={() => void session.copyRequest()}><Icon name="copy" />Copy for another AI program</button>
-  if (there.value === false) {
+  const copy = <button type="button" class="button wide" title="Copies a request for Claude Code, Antigravity, or another AI program. Its changes appear here, and you can undo them." onClick={() => void session.copyRequest()}><Icon name="copy" />Copy for another AI program</button>
+  if (installed !== null && installed.length === 0) {
     return (
       <>
       <Group>
-        <p>Say what should change, and Claude edits the video while you watch. For that, Claude Code has to be on this computer, and it was not found.</p>
-        <p class="fine">Install it from claude.com/claude-code, open a terminal, type claude and sign in. Then come back here.</p>
-        <button type="button" class="button wide" onClick={() => void api.hasAssistant().then((yes) => (there.value = yes))}><Icon name="refresh" />Look again</button>
+        <p>Say what should change, and an AI program edits the video while you watch. For that, Claude Code or Antigravity has to be on this computer, and neither was found.</p>
+        <p class="fine">Install Claude Code from claude.com/claude-code (then run claude) or Antigravity from antigravity.google (then run agy login), sign in, and come back here.</p>
+        <button type="button" class="button wide" onClick={() => void refreshAssistants().catch(failed('Could not look for AI programs.'))}><Icon name="refresh" />Look again</button>
         {copy}
       </Group>
       <Comments session={session} canAsk={false} />
@@ -225,6 +225,13 @@ export function Ask({ session }: { session: EditorSession }) {
       {asked.length > 0 && <ol class="talk" ref={talk}>{asked.map((a, i) => <Answer key={i} session={session} asked={a} last={i === asked.length - 1} />)}</ol>}
       {reviewing && <Comments session={session} canAsk />}
       <Group>
+        {installed && installed.length > 1 && active && (
+          <Segmented
+            label="AI program" value={active} disabled={working}
+            options={installed.map((id) => ({ value: id, label: ASSISTANT_NAME[id] }))}
+            onChange={(assistant) => remember({ assistant })}
+          />
+        )}
         <form class="ask" onSubmit={(e) => { e.preventDefault(); send() }}>
           <textarea
             ref={field} rows={3} maxLength={MOST_WISH} value={session.wish.value} aria-label="What should change?"
@@ -245,7 +252,7 @@ export function Ask({ session }: { session: EditorSession }) {
             ))}
           </div>
         )}
-        <p class="fine">This uses your own Claude Code and its limits. What you said, where you clicked and pictures of this video go to Claude. You can go on editing meanwhile.</p>
+        <p class="fine">This uses your own {name} and its limits. What you said, where you clicked and pictures of this video go to {name}. You can go on editing meanwhile.</p>
       </Group>
       {!reviewing && <Comments session={session} canAsk />}
       <Preferences />

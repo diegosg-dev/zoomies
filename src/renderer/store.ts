@@ -1,4 +1,5 @@
 import { computed, effect, signal, untracked } from '@preact/signals'
+import { activeAssistant, ASSISTANT_NAME, type AssistantId } from '../shared/ai/assistant'
 import { FIRST_CUT } from '../shared/ai/standard'
 import type { CaptureSource } from '../shared/capture/capture'
 import type { AppSettings, ExportOptions, ExportResult, LibraryItem, RecordingInfo, StreamStatus, ZoomiesApi } from '../shared/ipc'
@@ -18,6 +19,16 @@ export const api = window.zoomies
 
 export const recorder = signal(initialUiState())
 export const settings = signal<AppSettings | null>(null)
+/** installed AI programs on this computer; null = not checked yet */
+export const availableAssistants = signal<AssistantId[] | null>(null)
+export const currentAssistant = computed<AssistantId | null>(() => activeAssistant(availableAssistants.value ?? [], settings.value?.assistant))
+export const currentAssistantName = computed<string>(() => (currentAssistant.value ? ASSISTANT_NAME[currentAssistant.value] : 'AI'))
+
+export async function refreshAssistants(): Promise<AssistantId[]> {
+  const list = await api.assistants()
+  availableAssistants.value = list
+  return list
+}
 /** the user's list of topics, as it is in its file */
 export const topics = signal('')
 /** the videos the user may make */
@@ -247,10 +258,10 @@ function onStream(s: StreamStatus): void {
   if (s.error) toast('error', `The window for OBS was closed. ${s.error}`)
 }
 
-/** Asking comes first in a new recording. For users who want that, Claude begins without being asked. */
+/** Asking comes first in a new recording. For users who want that, the AI begins without being asked. */
 async function firstCut(dir: string): Promise<void> {
   const session = editor.value
-  if (session?.dir !== dir || stream.value.phase !== 'off' || !(await api.hasAssistant())) return
+  if (session?.dir !== dir || stream.value.phase !== 'off' || (await refreshAssistants()).length === 0) return
   session.panel.value = 'ask'
   if (!settings.value?.editNew) return
   await session.ask(FIRST_CUT.wish, FIRST_CUT.name)
@@ -371,6 +382,7 @@ export async function boot(): Promise<void> {
   void api.plans().then((list) => (plans.value = list), failed('Could not read your planned videos.'))
   api.onTopics((t) => (topics.value = t))
   void api.topics().then((t) => (topics.value = t), failed('Could not read your topics.'))
+  void refreshAssistants().catch(() => undefined)
   try {
     const s = await api.getSettings()
     settings.value = s

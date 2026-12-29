@@ -13,7 +13,10 @@ type Id = string | number
 interface Message { jsonrpc?: string; id?: Id | null; method?: string; params?: Record<string, unknown> }
 export type Call = (tool: ToolName, args: Record<string, unknown>, by: string) => Promise<AgentContent[]>
 
-const NAMES: Record<string, string> = { 'claude-code': 'Claude Code', 'claude-ai': 'Claude', 'codex-mcp-client': 'Codex', 'cursor-vscode': 'Cursor' }
+const NAMES: Record<string, string> = {
+  'claude-code': 'Claude Code', 'claude-ai': 'Claude', 'codex-mcp-client': 'Codex', 'cursor-vscode': 'Cursor',
+  antigravity: 'Antigravity', 'antigravity-cli': 'Antigravity', 'antigravity-client': 'Antigravity', agy: 'Antigravity'
+}
 
 export class McpServer {
   private by = 'An AI program'

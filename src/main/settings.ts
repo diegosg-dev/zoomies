@@ -4,6 +4,7 @@ import { sanitizeMotion } from '../shared/recording/project'
 import { LANGUAGES } from '../shared/captions/languages'
 import { sanitizeStyles } from '../shared/recording/styles'
 import { normalizeUpdateSource } from '../shared/update'
+import { ASSISTANTS } from '../shared/ai/assistant'
 import { preferencesFrom, sanitizePreferences } from '../shared/ai/preferences'
 import { COUNTDOWNS, DEFAULT_PRESENTER, type AppSettings } from '../shared/ipc'
 
@@ -36,6 +37,7 @@ export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
         : base.preferences,
     language: r.language === null ? null : (LANGUAGES.find((l) => l.id === r.language)?.id ?? base.language),
     editNew: flag('editNew'),
+    assistant: r.assistant === null ? null : (ASSISTANTS.find((a) => a === r.assistant) ?? base.assistant ?? null),
     countdown: COUNTDOWNS.find((c) => c === r.countdown) ?? base.countdown,
     exportsFolder: typeof r.exportsFolder === 'string' && isAbsolute(r.exportsFolder) ? r.exportsFolder : base.exportsFolder,
     autoZoom: flag('autoZoom'),

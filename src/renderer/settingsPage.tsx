@@ -1,9 +1,10 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { ASSISTANT_NAME, type AssistantId } from '../shared/ai/assistant'
 import { AIM_KEYS, COUNTDOWNS, MISTAKE_KEYS, TOPIC_KEYS, VIEW_KEYS, ZOOM_KEYS, ZOOM_SHORTCUT, type AppSettings } from '../shared/ipc'
 import type { UpdateStatus } from '../shared/update'
 import {
-  api, chooseDevice, failed, installReadyUpdate, micId, mics, recorder, refreshDevices, remember, settings, toast, toggleInput, updateStatus, webcamId, webcams,
+  api, availableAssistants, chooseDevice, currentAssistant, failed, installReadyUpdate, micId, mics, recorder, refreshAssistants, refreshDevices, remember, settings, toast, toggleInput, updateStatus, webcamId, webcams,
   type SettingsSection
 } from './store'
 import { Icon, Keys, Mark, Popover, Segmented, Switch, type IconName } from './ui'
@@ -100,21 +101,41 @@ const VideosSection = ({ s }: { s: AppSettings }) => (
 )
 
 function AiSection() {
-  const [connecting, setConnecting] = useState(false)
-  const connect = (): void => {
-    setConnecting(true)
-    void api.connectClaude()
-      .then(() => toast('info', 'Connected. Start Claude Code again, then ask it for something like “cut the part where I start over”.'), failed('Could not connect.'))
-      .finally(() => setConnecting(false))
+  const [connecting, setConnecting] = useState<AssistantId | null>(null)
+  useEffect(() => { void refreshAssistants().catch(() => undefined) }, [])
+  const installed = availableAssistants.value ?? []
+  const active = currentAssistant.value
+  const connect = (program: AssistantId): void => {
+    setConnecting(program)
+    const call = program === 'agy' ? api.connectAgy() : api.connectClaude()
+    void call
+      .then(() => toast('info', `Connected. Start ${ASSISTANT_NAME[program]} again, then ask it for something like “cut the part where I start over”.`), failed('Could not connect.'))
+      .finally(() => setConnecting(null))
   }
+  const editorHint = installed.length > 1
+    ? 'Uses the AI program on this computer and needs no connection here'
+    : installed.length === 1
+      ? `Uses ${ASSISTANT_NAME[installed[0]!]} on this computer and needs no connection here`
+      : 'Install Claude Code or Antigravity to edit videos from inside the editor'
   return (
     <>
       <Card title="In the editor">
-        <Row label="Edit with AI" hint="Uses the Claude Code on this computer and needs no connection here" />
+        <Row label="Edit with AI" hint={editorHint}>
+          {installed.length > 1 && active && (
+            <Segmented
+              label="Edit with AI" value={active}
+              options={installed.map((id) => ({ value: id, label: ASSISTANT_NAME[id] }))}
+              onChange={(assistant) => remember({ assistant })}
+            />
+          )}
+        </Row>
       </Card>
       <Card title="Edit from another program">
         <Row label="Claude Code" hint="Ask it to plan a video, or to cut, zoom or caption a recording">
-          <button type="button" class="button primary" disabled={connecting} onClick={connect}>{connecting ? 'Connecting…' : 'Connect'}</button>
+          <button type="button" class="button primary" disabled={connecting !== null} onClick={() => connect('claude')}>{connecting === 'claude' ? 'Connecting…' : 'Connect'}</button>
+        </Row>
+        <Row label="Antigravity" hint="Connects Antigravity CLI, App, and IDE to your recordings">
+          <button type="button" class="button primary" disabled={connecting !== null} onClick={() => connect('agy')}>{connecting === 'agy' ? 'Connecting…' : 'Connect'}</button>
         </Row>
         <Row label="Other AI programs" hint="Paste the setup into their MCP settings">
           <button type="button" class="button" onClick={() => void api.copyAgentSetup().then(() => toast('info', 'Copied. Paste it into the MCP settings of the other program.'), failed('Could not copy.'))}>

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { AGY_MCP_SERVER, ASSISTANT_TOOLS, type AssistantId } from '../../shared/ai/assistant'
 import { AGENT_FILE, type AgentFile } from '../../shared/ai/wire'
 import { replaceFile } from '../library'
 
@@ -41,8 +42,42 @@ export async function writeCommand(launch: Launch, file: AgentFile): Promise<voi
 export const mcpConfig = ({ exe, script, home }: Launch, only?: string): string =>
   JSON.stringify({ mcpServers: { zoomies: { command: exe, args: [script, '--home', home, 'mcp', ...(only ? ['--only', only] : [])], env: { ELECTRON_RUN_AS_NODE: '1' } } } }, null, 2)
 
+/** Workspace MCP config for Antigravity CLI, with Zoomies' editor tools loaded eagerly. */
+export const agyMcpConfig = ({ exe, script, home }: Launch, only?: string): string =>
+  JSON.stringify({
+    mcpServers: {
+      [only ? AGY_MCP_SERVER : 'zoomies']: {
+        command: exe,
+        args: [script, '--home', home, 'mcp', ...(only ? ['--only', only] : [])],
+        env: { ELECTRON_RUN_AS_NODE: '1' },
+        ...(only ? {
+          enabledTools: [...ASSISTANT_TOOLS],
+          tools: Object.fromEntries(ASSISTANT_TOOLS.map((t) => [t, { eager: true }]))
+        } : {})
+      }
+    }
+  }, null, 2)
+
+/** Session-only settings for Antigravity CLI: trust the editor folder, allow its Zoomies tools, block shell/file-write/web tools. */
+export const agySettings = (folder: string): string =>
+  JSON.stringify({
+    agentMode: '',
+    toolPermission: 'request-review',
+    allowNonWorkspaceAccess: false,
+    disableSlashCommands: true,
+    sharedServer: 'off',
+    trustedWorkspaces: [folder],
+    permissions: {
+      allow: [`mcp(${AGY_MCP_SERVER}/*)`],
+      deny: ['mcp(zoomies/*)', 'command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)']
+    }
+  }, null, 2)
+
 export const claudeArgs = ({ exe, script, home }: Launch): string[] =>
   ['mcp', 'add', 'zoomies', '--scope', 'user', '--env', 'ELECTRON_RUN_AS_NODE=1', '--', exe, script, '--home', home, 'mcp']
+
+export const agyArgs = ({ exe, script, home }: Launch): string[] =>
+  ['mcp', 'add', '-e', 'ELECTRON_RUN_AS_NODE=1', 'zoomies', '--', exe, script, '--home', home, 'mcp']
 
 /** Claude Code on this computer. Programs started from the start menu may know fewer folders than a terminal. */
 export function findClaude(env = process.env, exists = existsSync): string | null {
@@ -52,6 +87,22 @@ export function findClaude(env = process.env, exists = existsSync): string | nul
   return null
 }
 
+/** Antigravity CLI (`agy`) on this computer. */
+export function findAgy(env = process.env, exists = existsSync): string | null {
+  const names = process.platform === 'win32' ? ['agy.exe', 'agy.cmd'] : ['agy']
+  const folders = [
+    ...(env.PATH ?? env.Path ?? '').split(delimiter),
+    ...(env.LOCALAPPDATA ? [join(env.LOCALAPPDATA, 'agy', 'bin')] : []),
+    join(homedir(), '.local', 'bin'),
+    ...(env.APPDATA ? [join(env.APPDATA, 'npm')] : [])
+  ]
+  for (const f of folders) for (const n of names) if (f && exists(join(f, n))) return join(f, n)
+  return null
+}
+
+export const findAssistant = (program: AssistantId, env = process.env, exists = existsSync): string | null =>
+  program === 'agy' ? findAgy(env, exists) : findClaude(env, exists)
+
 /** A .cmd only runs in a shell, which wants its quotes itself. Nothing the user typed may go in here. */
 export function forShell(claude: string, args: string[]): { file: string; args: string[]; shell: boolean } {
   const shell = claude.endsWith('.cmd')
@@ -59,9 +110,9 @@ export function forShell(claude: string, args: string[]): { file: string; args: 
   return { file: quoted(claude), args: args.map(quoted), shell }
 }
 
-const run = (claude: string, given: string[]): Promise<void> =>
+const run = (program: string, given: string[]): Promise<void> =>
   new Promise((ok, fail) => {
-    const { file, args, shell } = forShell(claude, given)
+    const { file, args, shell } = forShell(program, given)
     execFile(file, args, { windowsHide: true, shell, timeout: 60_000 }, (e, _out, err) => (e ? fail(new Error(err.trim() || e.message)) : ok()))
   })
 
@@ -71,4 +122,11 @@ export async function connectClaude(launch: Launch, claude = findClaude()): Prom
   // it refuses a name it has already, and the old one may point to an older place
   await run(claude, ['mcp', 'remove', 'zoomies', '--scope', 'user']).catch(() => undefined)
   await run(claude, claudeArgs(launch))
+}
+
+/** Make the tools known to Antigravity (CLI, App, and IDE share `~/.gemini/config/mcp_config.json`). */
+export async function connectAgy(launch: Launch, agy = findAgy()): Promise<void> {
+  if (!agy) throw new Error('Antigravity CLI (agy) was not found on this computer. Install it from antigravity.google, or copy the setup into another program.')
+  await run(agy, ['mcp', 'remove', 'zoomies']).catch(() => undefined)
+  await run(agy, agyArgs(launch))
 }

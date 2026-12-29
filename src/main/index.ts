@@ -17,10 +17,11 @@ import { shortOf } from '../shared/edit/short'
 import { makeShort } from './shorts'
 import { AI_FILES, requestFor } from '../shared/ai/guide'
 import { overviewOf } from '../shared/ai/overview'
+import { activeAssistant } from '../shared/ai/assistant'
 import { Assistant } from './agent/assistant'
 import { AgentPipe } from './agent/pipe'
 import { AgentService } from './agent/service'
-import { commandPath, connectClaude, mcpConfig, writeCommand, type Launch } from './agent/setup'
+import { commandPath, connectAgy, connectClaude, mcpConfig, writeCommand, type Launch } from './agent/setup'
 import { captionsDownloadBytes, makeCaptions } from './captions'
 import { capturable, createCaptureBackend, displayOf, placeOf, resolveTarget, sourcePicture } from './capture/backend'
 import { LivePictures } from './capture/livePictures'
@@ -78,6 +79,7 @@ const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'
   preferences: [],
   language: null,
   editNew: false,
+  assistant: null,
   liveView: true,
   exportsFolder: resolve(process.env.ZOOMIES_EXPORTS_DIR ?? join(app.getPath('videos'), 'Zoomies')),
   mic: true,
@@ -789,14 +791,17 @@ app.whenReady().then(() => {
     }))
     .catch((e) => console.error('AI programs cannot reach Zoomies:', e))
   ipcMain.handle('assistant:there', () => assistant.available)
+  ipcMain.handle('assistant:list', () => assistant.installed())
   ipcMain.handle('assistant:ask', async (_e, dir: string, wish: unknown) => {
     const why = notWhileFilming()
     if (why) throw new Error('Finish recording or streaming first.')
     const r = await recordingAt(dir)
-    return assistant.ask(r.dir, basename(r.dir), String(wish), (doing) => send('assistant:doing', { dir, doing }))
+    const chosen = activeAssistant(assistant.installed(), settings.get().assistant)
+    return assistant.ask(r.dir, basename(r.dir), String(wish), (doing) => send('assistant:doing', { dir, doing }), chosen)
   })
   ipcMain.handle('assistant:stop', () => assistant.stop())
   ipcMain.handle('agent:connect-claude', () => connectClaude(launch))
+  ipcMain.handle('agent:connect-agy', () => connectAgy(launch))
   ipcMain.handle('agent:copy-setup', () => clipboard.writeText(mcpConfig(launch)))
 
   globalShortcut.register(STOP_SHORTCUT, () => void recording.stop())

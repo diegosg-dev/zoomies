@@ -17,7 +17,7 @@ import { sanitizeProject } from '../../shared/recording/project'
 import { defaultProjectFile, type ProjectFile, type TimeRange } from '../../shared/recording/types'
 import { AgentPipe } from './pipe'
 import { AgentService, type AgentHost, type UndoStep } from './service'
-import { claudeArgs, commandFile, findClaude, mcpConfig } from './setup'
+import { agyArgs, agyMcpConfig, agySettings, claudeArgs, commandFile, findAgy, findClaude, mcpConfig } from './setup'
 
 const DIR = join('recordings', 'rec-1')
 let project: ProjectFile
@@ -461,13 +461,25 @@ describe('the setup', () => {
   it('writes a batch file that only has plain letters', () => {
     expect(commandFile(launch, env, true).split('\r\n')[3]).toBe('"%LOCALAPPDATA%\\Programs\\zoomies\\Zoomies.exe" "D:\\100%%\\cli.js" --home "%USERPROFILE%\\AppData\\Roaming\\zoomies" %*')
   })
-  it('starts the same thing for Claude Code and for other programs', () => {
+  it('starts the same thing for Claude Code, Antigravity and other programs', () => {
     const { command, args, env: vars } = (JSON.parse(mcpConfig(launch)) as { mcpServers: { zoomies: { command: string; args: string[]; env: object } } }).mcpServers.zoomies
     expect(claudeArgs(launch).slice(claudeArgs(launch).indexOf('--') + 1)).toEqual([command, ...args])
+    expect(agyArgs(launch).slice(agyArgs(launch).indexOf('--') + 1)).toEqual([command, ...args])
+    expect(agyArgs(launch).slice(0, agyArgs(launch).indexOf('--'))).toEqual(['mcp', 'add', '-e', 'ELECTRON_RUN_AS_NODE=1', 'zoomies'])
     expect(vars).toEqual({ ELECTRON_RUN_AS_NODE: '1' })
+    const agyEditor = (JSON.parse(agyMcpConfig(launch, 'rec-1')) as { mcpServers: { zoomies_editor: { args: string[]; tools: Record<string, { eager: boolean }> } } }).mcpServers.zoomies_editor
+    expect(agyEditor.args.slice(-2)).toEqual(['--only', 'rec-1'])
+    expect(agyEditor.tools.edit).toEqual({ eager: true })
+    const agyCfg = JSON.parse(agySettings('/tmp/assistant')) as { trustedWorkspaces: string[]; permissions: { allow: string[]; deny: string[] } }
+    expect(agyCfg.trustedWorkspaces).toEqual(['/tmp/assistant'])
+    expect(agyCfg.permissions.allow).toEqual(['mcp(zoomies_editor/*)'])
+    expect(agyCfg.permissions.deny).toContain('mcp(zoomies/*)')
   })
-  it('looks for Claude Code beyond the PATH', () => {
+  it('looks for Claude Code and Antigravity beyond the PATH', () => {
     expect(findClaude({ PATH: '' }, (p) => /\.local[\\/]bin[\\/]claude(\.exe)?$/.test(String(p)))).toMatch(/claude/)
     expect(findClaude({ PATH: 'x' }, () => false)).toBeNull()
+    expect(findAgy({ PATH: '' }, (p) => /\.local[\\/]bin[\\/]agy(\.exe)?$/.test(String(p)))).toMatch(/agy/)
+    expect(findAgy({ PATH: '', LOCALAPPDATA: 'C:\\Users\\Me\\AppData\\Local' }, (p) => /agy[\\/]bin[\\/]agy(\.exe)?$/.test(String(p)))).toMatch(/agy/)
+    expect(findAgy({ PATH: 'x' }, () => false)).toBeNull()
   })
 })

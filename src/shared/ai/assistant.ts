@@ -2,10 +2,19 @@ import { FIRST_CUT } from './standard'
 import type { ToolName } from './tools'
 
 /**
- * The editor's own way to an AI program: the user types a wish, and Claude Code, which they
- * installed and pay for themselves, carries it out with the tools of Zoomies. This is the part
- * that knows the words on both sides; main/agent/assistant.ts starts and stops the program.
+ * The editor's own way to an AI program: the user types a wish, and Claude Code or Antigravity,
+ * which they installed and pay for themselves, carries it out with the tools of Zoomies. This is
+ * the part that knows the words on both sides; main/agent/assistant.ts starts and stops the program.
  */
+
+export const ASSISTANTS = ['claude', 'agy'] as const
+export type AssistantId = (typeof ASSISTANTS)[number]
+export const ASSISTANT_NAME: Record<AssistantId, string> = { claude: 'Claude Code', agy: 'Antigravity' }
+/** distinct from the user's global "zoomies" MCP entry, so Antigravity never mixes the two up */
+export const AGY_MCP_SERVER = 'zoomies_editor'
+
+export const activeAssistant = (available: readonly AssistantId[], chosen: AssistantId | null | undefined): AssistantId | null =>
+  chosen && available.includes(chosen) ? chosen : (available[0] ?? null)
 
 /** Everything it needs for the recording that is open, and nothing that leads to another one. */
 export const ASSISTANT_TOOLS: readonly ToolName[] = ['get_recording', 'look', 'check_video', 'edit', 'undo', 'make_captions', 'make_short', 'export', 'check_job', 'cancel_job', 'preferences']
@@ -19,6 +28,15 @@ export const assistantArgs = (config: string, session: string | null): string[] 
   '-p', '--output-format', 'stream-json', '--verbose', '--mcp-config', config, '--strict-mcp-config', '--disable-slash-commands',
   '--tools', '', '--allowedTools', ASSISTANT_TOOLS.map((t) => `mcp__zoomies__${t}`).join(','), ...(session ? ['--resume', session] : [])
 ]
+
+/** Antigravity CLI in headless streaming mode: prompt goes on stdin, permissions and MCP trust come from `--settings`. */
+export const agyAssistantArgs = (settings: string, session: string | null): string[] => [
+  '--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands',
+  '--settings', settings, ...(session ? ['--conversation', session] : [])
+]
+
+/** One user prompt line for `agy --input-format stream-json`. */
+export const agyInput = (prompt: string): string => JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n'
 
 /** Goes in through the standard input, because a wish is no part of a command line. */
 export const assistantPrompt = (wish: string, follows: boolean): string => follows ? wish : `You are the editor inside Zoomies, a screen recorder. The user has a recording open in front of them, types a wish into its window and watches what you do. The zoomies tools are all you have, and they only reach this recording and shorts you make of it.
@@ -67,14 +85,15 @@ export type AssistantNews =
 
 const object = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {})
 
-/** One line of what Claude Code reports while it works. Whatever is not known here does not matter. */
-export function readNews(line: string): AssistantNews[] {
+/** One line of what Claude Code or Antigravity reports while it works. Whatever is not known here does not matter. */
+export function readNews(line: string, program: AssistantId = 'claude'): AssistantNews[] {
   let m: Record<string, unknown>
   try {
     m = object(JSON.parse(line))
   } catch {
     return []
   }
+  if (program === 'agy') return readAgyNews(m)
   if (m.type === 'system' && m.subtype === 'init' && typeof m.session_id === 'string') {
     const ours = (Array.isArray(m.mcp_servers) ? m.mcp_servers : []).map(object).find((s) => s.name === 'zoomies')
     return [{ kind: 'session', id: m.session_id, reached: ours !== undefined && ours.status !== 'failed' }]
@@ -94,8 +113,53 @@ export function readNews(line: string): AssistantNews[] {
   return []
 }
 
+function readAgyNews(m: Record<string, unknown>): AssistantNews[] {
+  if (m.event === 'init') {
+    const id = typeof m.conversation_id === 'string' ? m.conversation_id : ''
+    const init = object(m.init)
+    const tools = Array.isArray(init.tools) ? init.tools : null
+    const reached = tools === null || tools.some((t) => typeof t === 'string' && (/^mcp_zoomies(_editor)?_/.test(t) || t === 'call_mcp_tool'))
+    if (id || !reached) return [{ kind: 'session', id, reached }]
+    return []
+  }
+  if (m.event === 'step_update') {
+    const step = object(m.step_update)
+    if (step.step_type !== 'tool') return []
+    const info = object(step.tool_info)
+    const raw = typeof step.tool_name === 'string' ? step.tool_name : typeof info.name === 'string' ? info.name : ''
+    let name = ''
+    if (raw === 'call_mcp_tool') {
+      const params = object(info.parameters)
+      const server = typeof params.ServerName === 'string' ? params.ServerName : ''
+      if ((!server || server === AGY_MCP_SERVER || server === 'zoomies') && typeof params.ToolName === 'string') name = params.ToolName
+    } else {
+      name = raw.replace(/^mcp_(?:zoomies_editor|zoomies)_/, '').replace(/^mcp__zoomies__/, '')
+    }
+    const what = DOING[name]
+    return what ? [{ kind: 'doing', what }] : []
+  }
+  if (m.event === 'result') {
+    const res = object(m.result)
+    const failed = res.status !== 'SUCCESS'
+    const error = typeof res.error === 'string' ? res.error.trim() : ''
+    const response = typeof res.response === 'string' ? res.response.trim() : ''
+    return [{ kind: 'end', answer: failed ? (error || response) : response, failed }]
+  }
+  return []
+}
+
 /** Why it did not work, in words that say what to do about it. */
-export function assistantProblem(said: string): string {
+export function assistantProblem(said: string, program: AssistantId = 'claude'): string {
+  if (program === 'agy') {
+    if (/not logged in|not authenticated|authentication required|not signed in|agy login|\/login|invalid api key|authentication|oauth/i.test(said)) {
+      return 'Antigravity is not signed in. Open a terminal, type agy login, sign in, and try again.'
+    }
+    if (/unknown option|unknown argument|unknown flag|flag provided but not defined/i.test(said)) {
+      return 'This Antigravity CLI is too old for Zoomies. Open a terminal, type agy update, and try again.'
+    }
+    if (/limit|quota/i.test(said)) return `Antigravity says: ${said.slice(0, 300)}`
+    return said ? `Antigravity stopped: ${said.slice(0, 300)}` : 'Antigravity stopped without saying why.'
+  }
   if (/not logged in|\/login|invalid api key|authentication|oauth/i.test(said)) return 'Claude Code is not signed in. Open a terminal, type claude, sign in, and try again.'
   if (/unknown option|unknown argument/i.test(said)) return 'This Claude Code is too old for Zoomies. Open a terminal, type claude update, and try again.'
   if (/limit/i.test(said)) return `Claude Code says: ${said.slice(0, 300)}`

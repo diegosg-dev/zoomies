@@ -1400,3 +1400,11 @@ Made on the branch `app-screenshots`; merged and released the same day.
 - On the public releases page: installer, zip and `latest.yml`. Built on Linux with `CI=1` and the stand-in for `wine`, not signed.
 - **Checked:** 815/815 tests and typecheck on a clean `npm ci`; headless Chromium verification of the built live view; `latest.yml` sha512 and size; `app.asar` matches all 44 built files with no local path in it; zip CRC and required binaries; installer and embedded uninstaller NSIS CRC32 and embedded `app-64.7z`; and uploaded release asset sizes and digests match the local files.
   **Not checked:** installing, updating, uninstalling, and real webcam sharing on Windows.
+
+## Antigravity CLI (`agy`) support for editing videos — 2026-12-29 (Diego: "Add support for AGY to edit the video") — version 0.23.4
+
+- **In the editor ("Edit with AI"):** finds both Claude Code (`claude`) and Antigravity CLI (`agy`, including `%LOCALAPPDATA%\agy\bin` on Windows and `~/.local/bin` on macOS/Linux), uses whichever is installed automatically, and offers a switcher in the Edit with AI panel and Settings → AI programs when both are installed.
+- **How `agy` runs** (`src/shared/ai/assistant.ts`, `src/main/agent/assistant.ts`, `src/main/agent/setup.ts`): starts `agy --input-format stream-json --output-format stream-json --disable-slash-commands --settings ...` with the wish on stdin, writes a recording-scoped `.agents/mcp_config.json` (`zoomies_editor`, `--only <recording>`, eager tools), trusts that folder via session-only `--settings` while allowing `mcp(zoomies_editor/*)` and denying shell/file-write/web/global-`zoomies` tools, streams tool progress, resumes per-recording conversations via `--conversation`, and resets sessions when switching AI programs.
+- **Connect from Settings → AI programs:** adds a one-click **Connect** button for Antigravity (`agy mcp add -e ELECTRON_RUN_AS_NODE=1 zoomies -- ...`, shared across Antigravity CLI, App, and IDE) and maps Antigravity MCP client names to `Antigravity` in `src/shared/ai/mcp.ts`.
+- **Checked:** 821/821 tests (104 files), typecheck, and build on a clean `npm ci` (including unit and fake-CLI process tests for `agy` stream-json events, session resume/isolation, MCP config, settings, and error handling).
+- **Not checked:** running against a real `agy` installation on Windows (TRY-ON-WINDOWS.md 1d).

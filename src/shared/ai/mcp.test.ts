@@ -28,6 +28,11 @@ describe('McpServer', () => {
     expect(out).toHaveLength(3)
     expect(out[1]!.result.tools.map((t: { name: string }) => t.name)).toEqual([...TOOL_NAMES])
     expect(out[2]).toEqual({ jsonrpc: '2.0', id: 2, result: { content: [{ type: 'text', text: '["look",{"at":[1]},"Claude Code"]' }] } })
+    const agyOut = await talk(
+      { jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'antigravity-cli', version: '1' } } },
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'look', arguments: { at: [1] } } }
+    )
+    expect(agyOut[1]).toEqual({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: '["look",{"at":[1]},"Antigravity"]' }] } })
   })
 
   it('offers the two usual requests as prompts', async () => {
