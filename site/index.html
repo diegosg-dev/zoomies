@@ -35,7 +35,7 @@
     <a class="wide" href="#app">The app</a>
     <a class="wide" href="#try">Try it</a>
     <a class="wide" href="#live">Go live</a>
-    <a class="button small" href="./download" data-buy>Download</a>
+    <a class="button small" href="#price" data-buy>Launching soon</a>
   </nav>
 </header>
 
@@ -47,8 +47,8 @@
       <h1>Press stop. That’s the video.</h1>
       <div>
         <p>The Windows screen recorder that zooms, cuts and captions for you. Want something changed? Tell an AI, or do it yourself.</p>
-        <p class="actions"><a class="button" href="./download" data-buy>Download for Windows</a> <a class="button plain" href="#edit">See it work</a></p>
-        <p class="fine" data-out>For Windows 10 and 11<span data-size></span>. No account.</p>
+        <p class="actions"><a class="button" href="#price" data-buy>Launching soon</a> <a class="button plain" href="#edit">See it work</a></p>
+        <p class="fine">For Windows 10 and 11<span data-size></span>. No account.</p>
       </div>
     </div>
     <div class="words" data-stop="1">
@@ -175,9 +175,9 @@
 
 <section id="price" class="band price">
   <div>
-    <h2 id="price-title">Off the leash.</h2>
-    <p id="price-text">This is an early version, still being tested on real Windows PCs. We’re planning a simple annual license, and the price will go on this tag.</p>
-    <ol id="steps" data-out>
+    <h2 id="price-title">Launching soon.</h2>
+    <p id="price-text">Zoomies is still being tested on real Windows PCs. We’re planning a simple annual license. The price goes on this tag the day it’s ready.</p>
+    <ol id="steps" data-out hidden>
       <li><b>Download the installer</b><span id="price-version">For Windows 11 and recent Windows 10.</span></li>
       <li><b>Windows will warn you</b>It doesn’t know us yet. Choose “More info”, then “Run anyway”.</li>
       <li><b>Press Record</b>No account, no cloud, no watermark.</li>
@@ -191,7 +191,7 @@
       <p class="waitlist-note">No tracking; email used only to let you know when Zoomies is ready.</p>
       <p id="waitlist-status" class="waitlist-status" role="status" aria-live="polite"></p>
     </form>
-    <p class="actions"><a class="button" href="./download" data-buy>Download for Windows</a> <button id="send" class="button plain" type="button" hidden>Send it to my PC</button></p>
+    <p class="actions"><a class="button" href="#try" data-buy>Try the zoom meanwhile</a> <button id="send" class="button plain" type="button" hidden>Send it to my PC</button></p>
     <p id="send-status" role="status"></p>
   </div>
   <div class="tag">
@@ -202,7 +202,7 @@
       <use href="#bone" style="fill:#fff" x="-8" y="-14"/>
       <path d="M136 166c-38-34-104-10-104 44 0 26 14 44 34 54-20 10-34 28-34 54 0 54 66 78 104 44 8-8 16-10 26-10h196c10 0 18 2 26 10 38 34 104 10 104-44 0-26-14-44-34-54 20-10 34-28 34-54 0-54-66-78-104-44-8 8-16 10-26 10H162c-10 0-18-2-26-10z" fill="#fff"/>
     </svg>
-    <p><strong id="tag-price">Fetch!</strong><span id="tag-note">price comes later</span></p>
+    <p><strong id="tag-price">Soon</strong><span id="tag-note">good dog, wait</span></p>
   </div>
 </section>
 
@@ -210,7 +210,7 @@
   <h2>Questions people ask</h2>
   <div>
     <details open><summary>Do I really not have to edit?</summary><p>That’s the idea: the video that opens after you press stop should be good enough to upload. If something bothers you, <a href="#edit">change it</a>. Your original recording is never altered.</p></details>
-    <details><summary>Windows warns me about the installer. Is that normal?</summary><p>For now, yes. The installer isn’t signed yet, so Windows says it doesn’t know the publisher. Choose “More info”, then “Run anyway”, but only for the one you got from this page.</p></details>
+    <details data-out hidden><summary>Windows warns me about the installer. Is that normal?</summary><p>For now, yes. The installer isn’t signed yet, so Windows says it doesn’t know the publisher. Choose “More info”, then “Run anyway”, but only for the one you got from this page.</p></details>
     <details><summary>I said something wrong. Do I start over?</summary><p>No. Press Ctrl+Alt+M and say it again: the bad try is cut out, back to the pause before it. If you forget the keys, just repeat the sentence. Once you’ve asked for captions, Zoomies finds what you said twice and keeps the last try. You can bring all of it back.</p></details>
     <details><summary>Can I stream with Zoomies alone?</summary><p>No, you need OBS, which is free. Press Go live in Zoomies, add the window that opens to OBS, and delay your sound there by one second. The picture runs a second late, so that it can zoom before you click.</p></details>
     <details><summary>Do I need an AI program?</summary><p>No. Zoomies zooms, cuts and captions without one, and everything can be changed by hand. If you have Claude Code, press “Edit with AI” in Zoomies and type what you want. It counts towards your own Claude limits. Other programs can be connected in Settings if they support MCP, the usual way to connect AI programs to tools.</p></details>
@@ -223,7 +223,7 @@
 
 <footer class="band">
   <h2>Sit. Stay. Record.</h2>
-  <p class="actions"><a class="button" href="./download" data-buy>Download for Windows</a></p>
+  <p class="actions"><a class="button" href="#try" data-buy>Try the zoom meanwhile</a></p>
   <canvas id="longest" aria-hidden="true"></canvas>
   <p class="small-print"><span>Zoomies, a screen recorder for Windows.</span> <a href="#questions">Questions</a> <a id="support" hidden>Get help</a> <a href="#top">Back to the top</a></p>
 </footer>

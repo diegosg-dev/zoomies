@@ -12,7 +12,7 @@ import { startWaitlist } from './waitlistClient'
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 document.documentElement.classList.add('js')
 
-/* ---------- the shop: the page is written for "download it", this changes it when that is not so ---------- */
+/* ---------- the shop: the page is written for "launching soon", this changes it once there is something to get ---------- */
 const buttons = [...document.querySelectorAll<HTMLAnchorElement>('[data-buy]')]
 const say = (id: string, text: string): void => { document.querySelector(id)!.textContent = text }
 const sale = saleOf(shop)
@@ -25,18 +25,30 @@ if (sale.open) {
   say('#tag-note', 'per year')
   say('#price-title', 'One price, all of it.')
   say('#price-text', shop.terms)
+  for (const el of document.querySelectorAll<HTMLElement>('[data-out]')) el.hidden = false
 } else {
-  if (!isWindows(navigator.userAgent)) elsewhere()
+  if (shop.waitlist) document.querySelector<HTMLElement>('#waitlist')!.hidden = false
   void findInstaller().then((found) => {
-    if (found) describe(found)
-    else if (found === null) notOut()
+    if (!found) return
+    out(found)
+    if (!isWindows(navigator.userAgent)) elsewhere()
   })
 }
 
-function describe({ version, href, size }: Installer): void {
-  for (const a of buttons) if (a.getAttribute('href') === './download') a.href = href
+/** There is an installer: every button downloads it. */
+function out({ version, href, size }: Installer): void {
+  for (const a of buttons) {
+    a.href = href
+    a.textContent = a.classList.contains('small') ? 'Download' : 'Download for Windows'
+  }
+  for (const el of document.querySelectorAll<HTMLElement>('[data-out]')) el.hidden = false
+  document.querySelector<HTMLElement>('#waitlist')!.hidden = true
+  say('#price-title', 'Off the leash.')
+  say('#price-text', 'This is an early version, still being tested on real Windows PCs. We’re planning a simple annual license, and the price will go on this tag.')
   say('#price-version', `Version ${version}${size ? `, ${size}` : ''}, for Windows 11 and recent Windows 10.`)
   if (size) say('[data-size]', `, ${size}`)
+  say('#tag-price', 'Fetch!')
+  say('#tag-note', 'price comes later')
 }
 
 /** On a phone or a Mac the installer is of no use: the buttons lead to the tag, and there the page can be sent on. */
@@ -65,20 +77,6 @@ function elsewhere(): void {
   })
 }
 
-/** No installer anywhere. */
-function notOut(): void {
-  for (const a of buttons) {
-    a.href = a.closest('#price, footer') ? '#try' : '#price'
-    a.textContent = a.closest('#price, footer') ? 'Try the zoom meanwhile' : a.classList.contains('small') ? 'Get it' : 'When can I get it?'
-    a.classList.remove('plain')
-  }
-  for (const el of document.querySelectorAll<HTMLElement>('[data-out], #send')) el.hidden = true
-  say('#price-title', 'Not out just yet.')
-  say('#price-text', 'Zoomies is still being tested on real Windows PCs. We’re planning a simple annual license. The price goes on this tag the day it’s ready.')
-  say('#tag-price', 'Soon')
-  say('#tag-note', 'good dog, wait')
-  if (shop.waitlist) document.querySelector<HTMLElement>('#waitlist')!.hidden = false
-}
 if (shop.supportEmail) {
   const a = document.querySelector<HTMLAnchorElement>('#support')!
   a.href = `mailto:${shop.supportEmail}`

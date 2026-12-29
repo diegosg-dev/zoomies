@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import page from '../index.html?raw'
 import { WORD_TALL, WORD_WIDE, track } from './art'
 import {
   REPEATS, REQUESTS, SENTENCES, SILENCES, TAKE, UNTOUCHED, ZOOMS, bringBack, cutsOf, lengthOf, pathOf, shownFrom, toggleZoom, type Edits
@@ -27,6 +28,11 @@ describe('selling', () => {
 })
 
 describe('the download', () => {
+  it('is not in the page itself, which says launching soon until there is one', () => {
+    expect(page).toContain('Launching soon')
+    expect(page).not.toMatch(/href="[^"]*download/)
+    for (const [tag] of page.matchAll(/<[^>]*data-out[^>]*>/g)) expect(tag).toContain(' hidden')
+  })
   const yml = 'version: 0.21.0\nfiles:\n  - url: Zoomies-Setup-0.21.0.exe\n    sha512: abc==\n    size: 155944334\npath: Zoomies-Setup-0.21.0.exe\n'
   it('is described by latest.yml', () => {
     expect(installerFrom(yml)).toEqual({ version: '0.21.0', href: './download/Zoomies-Setup-0.21.0.exe', size: '149 MB' })

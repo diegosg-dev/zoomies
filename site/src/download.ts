@@ -1,4 +1,4 @@
-/** The installer on the server, as its latest.yml describes it. Nothing there: the page says "not out yet". */
+/** The installer on the server, as its latest.yml describes it. Nothing there: the page stays "launching soon". */
 export interface Installer {
   version: string
   /** relative, so it works in any folder */

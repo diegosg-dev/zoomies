@@ -15,12 +15,14 @@ this folder is needed, so it can be brought to any branch.
 The page has three states and picks the first that fits:
 
 1. **On sale:** `price` and `checkoutUrl` in [src/config.ts](src/config.ts) are both filled in. Every button buys.
-2. **Download:** there is an installer. Every button downloads it, with version and size read from its `latest.yml`. The page is written for this state.
-3. **Not out yet:** there is none. The buttons lead to the price tag, which says so.
+2. **Download:** there is an installer. Every button downloads it, with version and size read from its `latest.yml`.
+3. **Launching soon:** there is none. The page is written for this state, and it is the one online now (Diego, 2026-12-29).
+
+**On launch day** take `ENV RELEASES=off` out of the [Dockerfile](Dockerfile) and rebuild. Nothing else has to change.
 
 **Where the installer comes from** (`releases.mjs`): the newest public release of `diegosg-dev/zoomies` on GitHub, asked for by the server at most every 10 minutes and never by the
 visitor's browser. After a release nothing has to be done here. If GitHub does not answer, the last known one stays for a day; if the releases go private, the page
-says "not out yet" by itself. `RELEASES=off` switches this off, `RELEASES=<owner>/<name>` looks elsewhere.
+says "launching soon" by itself. `RELEASES=off` switches this off, `RELEASES=<owner>/<name>` looks elsewhere.
 Files in `/data/download` on the server come first: `Zoomies-Setup-<version>.exe` and `latest.yml` from the app's `dist/`, the installer first. They have to be renewed by hand then.
 The server hands out only files with those names. `/download` always leads to the newest installer; the same address works as the app's update source. Neither file belongs in git.
 

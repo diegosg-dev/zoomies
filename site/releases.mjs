@@ -1,6 +1,6 @@
 /**
  * The newest public release on GitHub, for when no installer lies on the server itself. Nobody has to copy anything after a
- * release, and if the releases go private, the page says "not out yet" by itself. RELEASES=off switches it off.
+ * release, and if the releases go private, the page says "launching soon" by itself. RELEASES=off switches it off.
  */
 const REPO = process.env.RELEASES ?? 'diegosg-dev/zoomies'
 const FRESH_MS = 10 * 60_000
