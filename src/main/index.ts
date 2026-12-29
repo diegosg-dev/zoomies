@@ -168,6 +168,7 @@ const liveView = new LiveView(page, {
   onFollow: (on) => recording.setFollow(on),
   onAutoZoom: (on) => recording.setAutoZoom(on),
   onSpeed: (speed) => recording.setSpeed(speed),
+  onView: (view) => recording.act(view),
   onTopicStep: (key) => recording.act(key),
   onTopicJump: (index) => recording.jumpTopic(index),
   onTopicLink: (url) => void shell.openExternal(url).catch((e) => console.error('opening a link:', e)),

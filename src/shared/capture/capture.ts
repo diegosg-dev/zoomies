@@ -25,6 +25,8 @@ export interface CaptureSettings {
   /** chosen devices; absent = system default */
   micId?: string
   webcamId?: string
+  /** webcam label from the main window, so the live view picks the same camera in its own session */
+  webcamLabel?: string
   /** false: only zooms the user makes (default true) */
   autoZoom?: boolean
   /** the view changes by itself between face and screen (default true) */

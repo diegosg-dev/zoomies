@@ -184,6 +184,15 @@ export interface PicturesApi {
   stop(): void
 }
 
+export interface LiveWebcam {
+  /** device id from the main window; null = system default */
+  id: string | null
+  /** device label, for matching the same physical camera in live-view's own session */
+  label?: string
+  /** true once the recorder has opened the camera, so the live view shares it without racing */
+  ready: boolean
+}
+
 export interface LiveState {
   presenter?: PresenterSettings
   /** null until the recording has begun */
@@ -193,6 +202,8 @@ export interface LiveState {
   /** how often the user went back to the whole picture by hand, also from an automatic zoom */
   outs: number
   speed: ZoomSpeed
+  /** present when the recording includes a webcam */
+  webcam?: LiveWebcam
 }
 
 /** Keys that work in every program while recording or live. */
@@ -395,6 +406,8 @@ export interface LiveViewApi {
   follow(on: boolean): void
   setAutoZoom(on: boolean): void
   setSpeed(speed: ZoomSpeed): void
+  /** who fills the picture from now on; the chosen one again = Zoomies decides */
+  setView(view: SceneView): void
   hover(inside: boolean): void
   close(): void
   togglePoint(topic: number, index: number): void

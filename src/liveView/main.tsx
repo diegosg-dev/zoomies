@@ -1,17 +1,18 @@
 import '@fontsource-variable/mona-sans/wdth.css'
 import './liveView.css'
 import { signal } from '@preact/signals'
-import { render } from 'preact'
+import { render, type ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { clock } from '../shared/edit/timeAxis'
-import { DEFAULT_PRESENTER, type PresenterSettings, TOPIC_KEYS, type HudState, type LiveState, type LiveViewApi } from '../shared/ipc'
+import { DEFAULT_PRESENTER, type PresenterSettings, TOPIC_KEYS, VIEW_KEYS, type HudState, type LiveState, type LiveViewApi } from '../shared/ipc'
 import { LiveCamera, NORMAL_ZOOM, zoomOnArea, type HeldZoom } from '../shared/planner/liveCamera'
-import { ZOOM_SPEEDS, type ZoomSpeed } from '../shared/recording/types'
+import { VIEWS, ZOOM_SPEEDS, type SceneView, type ZoomSpeed } from '../shared/recording/types'
 import type { CameraState } from '../shared/planner/zoomPlanner'
 import { LivePictureView } from '../shared/render/livePicture'
 import { recordedSec } from '../shared/recorder/hudTime'
 import { parseNote, topicLinks, type NoteSpan } from '../shared/recorder/topics'
 import { cameraOf, placeFrame, press, wheelSteps, type Point } from './gestures'
+import { openLiveWebcam } from './webcam'
 
 const { liveView } = window as unknown as { liveView: LiveViewApi }
 const seconds = (): number => performance.now() / 1000
@@ -39,6 +40,7 @@ const ready = (): boolean => !!state.value?.hud && !state.value.hud.finishing
 function Picture({ view }: { view: View }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const video = useRef<HTMLVideoElement>(null)
+  const camVideo = useRef<HTMLVideoElement>(null)
   /** Electron's own, slower pictures, where the fast ones do not exist */
   const [slow, setSlow] = useState(false)
   const frame = useRef<HTMLDivElement>(null)
@@ -47,7 +49,17 @@ function Picture({ view }: { view: View }) {
   /** the area being drawn; undefined = none */
   const drawn = useRef<HeldZoom | null | undefined>(undefined)
   const [shape, setShape] = useState(16 / 9)
+  const [camShape, setCamShape] = useState(16 / 9)
+  const [camStream, setCamStream] = useState<MediaStream | null>(null)
+  const [camBlocked, setCamBlocked] = useState(false)
   const [gone, setGone] = useState(false)
+  const s = state.value
+  const webcam = s?.webcam
+  const finishing = s?.hud?.finishing === true
+  const sceneView: SceneView = view === 'result' && webcam ? (s?.hud?.view ?? 'screen') : 'screen'
+  const webcamId = webcam?.id ?? null
+  const webcamLabel = webcam?.label ?? ''
+  const webcamReady = webcam?.ready === true
 
   useEffect(() => {
     const c = canvas.current!
@@ -62,6 +74,47 @@ function Picture({ view }: { view: View }) {
       view.close()
     }
   }, [])
+
+  useEffect(() => {
+    if (!webcamReady || finishing) {
+      setCamStream(null)
+      setCamBlocked(false)
+      return
+    }
+    let stopped = false
+    let mine: MediaStream | null = null
+    const release = (): void => {
+      mine?.getTracks().forEach((t) => t.stop())
+      mine = null
+    }
+    window.addEventListener('pagehide', release)
+    openLiveWebcam(navigator.mediaDevices, { id: webcamId, ...(webcamLabel ? { label: webcamLabel } : {}) }).then(
+      (stream) => {
+        if (stopped) {
+          stream.getTracks().forEach((t) => t.stop())
+          return
+        }
+        mine = stream
+        setCamBlocked(false)
+        setCamStream(stream)
+      },
+      (e: unknown) => {
+        if (stopped) return
+        console.error('live view camera:', e)
+        setCamBlocked(true)
+      }
+    )
+    return () => {
+      stopped = true
+      window.removeEventListener('pagehide', release)
+      release()
+      setCamStream(null)
+    }
+  }, [webcamId, webcamLabel, webcamReady, finishing])
+
+  useEffect(() => {
+    if (camVideo.current) camVideo.current.srcObject = camStream
+  }, [camStream])
 
   useEffect(() => {
     if (!slow) return
@@ -142,15 +195,33 @@ function Picture({ view }: { view: View }) {
   }
   return (
     <div class="room">
-      <div class="picture" ref={picture} style={{ '--shape': shape }} data-held={!!state.value?.hud?.zoomed} data-view={view} onPointerDown={down}>
-        {slow ? (
-          <video
-            ref={video} autoplay muted playsInline
-            onResize={(e) => e.currentTarget.videoHeight > 0 && setShape(e.currentTarget.videoWidth / e.currentTarget.videoHeight)}
-          />
-        ) : <canvas ref={canvas} />}
-        <div class="frame" ref={frame} />
-        {gone && <p class="gone">There is no live picture right now. The recording goes on.</p>}
+      <div class="picture" style={{ '--shape': shape, '--cam-shape': camShape }} data-scene={sceneView}>
+        <div class="screen-stage" ref={picture} data-held={!!s?.hud?.zoomed} data-view={view} onPointerDown={down}>
+          {slow ? (
+            <video
+              ref={video} autoplay muted playsInline
+              onResize={(e) => e.currentTarget.videoHeight > 0 && setShape(e.currentTarget.videoWidth / e.currentTarget.videoHeight)}
+            />
+          ) : <canvas ref={canvas} />}
+          <div class="frame" ref={frame} />
+          {gone && <p class="gone">There is no live picture right now. The recording goes on.</p>}
+        </div>
+        {webcam && (
+          <div class="webcam-stage" data-ready={camStream !== null} data-blocked={camBlocked}>
+            {camBlocked ? (
+              <p class="webcam-note">Camera preview unavailable</p>
+            ) : (
+              <video
+                ref={camVideo}
+                autoplay
+                muted
+                playsInline
+                onLoadedMetadata={(e) => e.currentTarget.videoHeight > 0 && setCamShape(e.currentTarget.videoWidth / e.currentTarget.videoHeight)}
+                onResize={(e) => e.currentTarget.videoHeight > 0 && setCamShape(e.currentTarget.videoWidth / e.currentTarget.videoHeight)}
+              />
+            )}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -176,6 +247,12 @@ const help = (held: boolean, view: View): string =>
 
 const LEVELS = [1, 1.5, 2, 3]
 const SPEEDS: Record<ZoomSpeed, string> = { calm: 'Calm', normal: 'Normal', quick: 'Quick', instant: 'Instant' }
+const VIEW_SHAPES: Record<SceneView, ComponentChildren> = {
+  face: <><rect width="20" height="16" x="2" y="4" rx="2.5" /><circle cx="12" cy="10.5" r="2.5" /><path d="M7 20c.4-3.4 2.3-5 5-5s4.6 1.6 5 5" /></>,
+  side: <><rect width="11" height="12" x="1.5" y="6" rx="2" /><rect width="7" height="12" x="15.5" y="6" rx="2" /><circle cx="19" cy="11" r="1" /></>,
+  screen: <><rect width="20" height="16" x="2" y="4" rx="2.5" /><rect width="6" height="4.5" x="13" y="12.5" rx="1" fill="currentColor" /></>
+}
+const VIEW_NAMES: Record<SceneView, string> = { face: 'Only your face', side: 'Face beside the screen', screen: 'The screen' }
 
 const Switch = (p: { label: string; on: boolean; off?: boolean; set(on: boolean): void }) => (
   <label data-off={p.off}>
@@ -408,6 +485,23 @@ function LiveView() {
           {s.hud!.pausedSinceMs === null ? 'Pause' : 'Resume'}
         </button>}
         <div class="tabs" role="radiogroup" aria-label="What to show">{tab('result', 'With zooms')}{tab('screen', 'Whole screen')}</div>
+        {s.hud?.view !== undefined && (
+          <div class="tabs views" role="group" aria-label="What the video shows">
+            {VIEWS.map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={s.hud!.view === v}
+                aria-label={VIEW_NAMES[v]}
+                disabled={!ready()}
+                title={s.hud!.view === v ? `${VIEW_NAMES[v]}, until you change it. Click again and Zoomies decides.` : `${VIEW_NAMES[v]} (${VIEW_KEYS.face} and ${VIEW_KEYS.screen.split('+').at(-1)} change it)`}
+                onClick={() => liveView.setView(v)}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">{VIEW_SHAPES[v]}</svg>
+              </button>
+            ))}
+          </div>
+        )}
         <div class="head-right">
           {panelOpen && <button class="topics-toggle" aria-expanded={customize} onClick={() => setCustomize(!customize)}>Customize</button>}
           {hasTopics && (

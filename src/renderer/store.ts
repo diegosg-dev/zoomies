@@ -218,12 +218,13 @@ export async function startRecording(): Promise<void> {
   if (!from || recorder.value.phase === 'countdown' || recorder.value.phase === 'recording') return
   const { thumbnail: _t, icon: _i, ...plain } = from
   const { mic, systemAudio, webcam } = recorder.value
+  const chosenWebcam = webcams.value.find((d) => d.deviceId === webcamId.value) ?? null
   try {
     await api.startRecording({
       source: plain, mic, systemAudio, webcam, autoZoom: settings.value?.autoZoom !== false, autoViews: settings.value?.autoViews !== false,
       motion: settings.value?.motion ?? {},
       ...(micId.value ? { micId: micId.value } : {}),
-      ...(webcamId.value ? { webcamId: webcamId.value } : {})
+      ...(webcamId.value ? { webcamId: webcamId.value, ...(chosenWebcam?.label ? { webcamLabel: chosenWebcam.label } : {}) } : {})
     })
   } catch (e) {
     failed('The recording did not start.')(e)

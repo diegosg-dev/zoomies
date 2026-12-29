@@ -4,8 +4,8 @@ html, body, #app { height: 100%; margin: 0; overflow: hidden; background: #19171
   display: grid; grid-template: 46px minmax(0, 1fr) 84px / minmax(0, 1fr); height: 100%;
   color: #f4efe7; font: 500 14px/1.3 'Mona Sans Variable', 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums;
 }
-header, footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 8px 0 16px; -webkit-app-region: drag; }
-header button, footer label, footer .tabs { -webkit-app-region: no-drag; }
+header, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 8px 0 16px; -webkit-app-region: drag; }
+header button, header .tabs, footer label, footer .tabs { -webkit-app-region: no-drag; }
 .time { flex: 1; display: flex; align-items: center; gap: 9px; font-weight: 620; white-space: nowrap; }
 .time i { width: 10px; height: 10px; border-radius: 50%; background: #ff5b2e; }
 .time[data-paused='true'] { color: #b8afa4; }
@@ -15,6 +15,8 @@ button { font: inherit; color: #b8afa4; background: none; border: 0; cursor: poi
 button:hover { color: #f4efe7; }
 .tabs button { height: 28px; padding: 0 12px; border-radius: 8px; white-space: nowrap; }
 .tabs [aria-checked='true'], .tabs [aria-pressed='true'] { color: #f4efe7; background: #413b34; }
+.views button { display: flex; align-items: center; justify-content: center; width: 32px; padding: 0; }
+.views button:disabled { opacity: 0.4; cursor: default; }
 .head-right { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .topics-toggle { height: 28px; padding: 0 10px; font-size: 12.5px; font-weight: 580; color: #c9c0b4; background: #23201d; border-radius: 8px; white-space: nowrap; }
 .topics-toggle:hover { background: #2e2a26; color: #fff; }
@@ -23,11 +25,24 @@ button:hover { color: #f4efe7; }
 .stage { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
 
 .room { container-type: size; display: grid; place-items: center; min-height: 0; background: #100f0e; }
-.picture { position: relative; overflow: hidden; width: min(100cqw, calc(100cqh * var(--shape))); aspect-ratio: var(--shape); cursor: zoom-in; }
-.picture[data-held='true'] { cursor: grab; }
-.picture[data-held='true']:active { cursor: grabbing; }
-.picture[data-view='screen'] { cursor: crosshair; }
-video, .picture canvas { display: block; width: 100%; height: 100%; will-change: transform; }
+.picture { position: relative; overflow: hidden; width: min(100cqw, calc(100cqh * var(--shape))); aspect-ratio: var(--shape); background: #141210; }
+.screen-stage { position: absolute; inset: 0; overflow: hidden; cursor: zoom-in; }
+.screen-stage[data-held='true'] { cursor: grab; }
+.screen-stage[data-held='true']:active { cursor: grabbing; }
+.screen-stage[data-view='screen'] { cursor: crosshair; }
+.screen-stage video, .screen-stage canvas { display: block; width: 100%; height: 100%; will-change: transform; }
+.picture[data-scene='side'] .screen-stage { inset: auto; left: 2.5%; top: 18%; width: 64%; height: 64%; border-radius: 10px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.45); }
+.picture[data-scene='face'] .screen-stage { opacity: 0; pointer-events: none; }
+.webcam-stage {
+  position: absolute; right: 3%; bottom: 4%; width: 22%; aspect-ratio: var(--cam-shape, 16 / 9); overflow: hidden;
+  background: #1f1c1a; border-radius: 12px; border: 1.5px solid rgb(255 255 255 / 0.35);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.45); pointer-events: none; opacity: 0; transition: opacity 180ms;
+}
+.webcam-stage[data-ready='true'], .webcam-stage[data-blocked='true'] { opacity: 1; }
+.webcam-stage video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.webcam-note { display: grid; place-items: center; height: 100%; margin: 0; padding: 8px; font-size: 11.5px; text-align: center; color: #b8afa4; }
+.picture[data-scene='side'] .webcam-stage { right: auto; bottom: auto; left: 68.5%; top: 18%; width: 29%; height: 64%; aspect-ratio: auto; border-radius: 10px; border: 0; box-shadow: 0 6px 20px rgb(0 0 0 / 0.45); }
+.picture[data-scene='face'] .webcam-stage { inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; border: 0; box-shadow: none; }
 .frame { opacity: 0; position: absolute; border: 3px solid #ff5b2e; border-radius: 6px; box-shadow: 0 0 0 4000px rgb(0 0 0 / 0.45); transition: opacity 200ms; pointer-events: none; }
 .gone { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; color: #b8afa4; background: #171513; }
 footer { flex-direction: column; justify-content: center; gap: 8px; padding: 0 16px; }

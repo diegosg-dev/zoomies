@@ -27,6 +27,7 @@ const liveView: LiveViewApi = {
   follow: (on) => ipcRenderer.send('live:follow', on),
   setSpeed: (speed) => ipcRenderer.send('live:speed', speed),
   setAutoZoom: (on) => ipcRenderer.send('live:auto', on),
+  setView: (view) => ipcRenderer.send('live:view', view),
   hover: (inside) => ipcRenderer.send('live:hover', inside),
   close: () => ipcRenderer.send('live:close'),
   togglePoint: (topic, index) => ipcRenderer.send('live:point', { topic, index }),

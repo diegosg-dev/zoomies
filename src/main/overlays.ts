@@ -4,7 +4,7 @@ import type { AimAction, HudAction, HudState, LiveState, PresenterSettings, Topi
 import { CLOSEST_ZOOM, type HeldZoom, type LiveInput } from '../shared/planner/liveCamera'
 import type { CameraState } from '../shared/planner/zoomPlanner'
 import { topicLinks, topicSnippets } from '../shared/recorder/topics'
-import { ZOOM_SPEEDS, type ZoomSpeed } from '../shared/recording/types'
+import { VIEWS, ZOOM_SPEEDS, type SceneView, type ZoomSpeed } from '../shared/recording/types'
 
 /** Names of the small windows; the main window is called Zoomies. */
 export const OWN_WINDOWS = ['Zoomies', 'Zoomies countdown', 'Zoomies recorder', 'Zoomies live view', 'Zoomies aiming', 'Zoomies Live']
@@ -184,6 +184,7 @@ interface LiveActions {
   onFollow(on: boolean): void
   onAutoZoom(on: boolean): void
   onSpeed(speed: ZoomSpeed): void
+  onView(view: SceneView): void
   onTopicStep(key: TopicKey): void
   onTopicJump(index: number): void
   onTopicLink(url: string): void
@@ -215,6 +216,9 @@ export class LiveView {
     on<boolean>('live:follow', (v) => actions.onFollow(v === true))
     on<ZoomSpeed>('live:speed', (v) => {
       if (ZOOM_SPEEDS.includes(v)) actions.onSpeed(v)
+    })
+    on<SceneView>('live:view', (v) => {
+      if (VIEWS.includes(v)) actions.onView(v)
     })
     on<boolean>('live:auto', (v) => actions.onAutoZoom(v === true))
     on<boolean>('live:hover', (v) => (this.hovered = v === true))

@@ -437,6 +437,37 @@ describe('RecordingController', () => {
     expect(t.marks.at(-1)).toEqual({ views: [{ atMs: expect.any(Number), view: 'screen' }] })
   })
 
+  it('tells the live view which webcam is active once capture has opened it, and releases it on restart', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start(request)
+    expect(t.live()?.webcam).toBeUndefined()
+    await t.c.stop()
+
+    let releaseStart!: () => void
+    t.session.start.mockImplementationOnce(
+      () =>
+        new Promise<string>((res) => {
+          releaseStart = () => {
+            t.session.activeDir = 'rec-cam'
+            res('rec-cam')
+          }
+        })
+    )
+    const starting = t.c.start({ ...request, webcam: true, webcamId: 'cam-1', webcamLabel: 'Sony ZV-E10' })
+    await vi.waitFor(() => expect(t.live()?.webcam).toEqual({ id: 'cam-1', label: 'Sony ZV-E10', ready: false }))
+    releaseStart()
+    await starting
+    expect(t.live()?.webcam).toEqual({ id: 'cam-1', label: 'Sony ZV-E10', ready: true })
+
+    let releaseDiscard!: () => void
+    t.session.discard.mockImplementationOnce(() => new Promise<void>((res) => (releaseDiscard = res)))
+    t.c.act('restart')
+    expect(t.live()?.webcam?.ready).toBe(false)
+    releaseDiscard()
+    await vi.waitFor(() => expect(t.live()?.webcam?.ready).toBe(true))
+    await t.c.stop()
+  })
+
   describe('while the window for OBS is open', () => {
     type Led = NonNullable<ReturnType<NonNullable<ControllerDeps['leader']>>>
 

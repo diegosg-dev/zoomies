@@ -88,6 +88,8 @@ export class RecordingController {
   /** looks whether an automatic zoom is over */
   private looking: NodeJS.Timeout | null = null
   private busy = false
+  private cameraReady = false
+  private runId = 0
 
   constructor(private readonly deps: ControllerDeps) {}
 
@@ -104,6 +106,8 @@ export class RecordingController {
   async start(request: RecordingRequest): Promise<void> {
     if (this.busy || this.running) return
     this.busy = true
+    const run = ++this.runId
+    this.cameraReady = false
     this.request = request
     this.zooms = []
     this.views = []
@@ -123,7 +127,15 @@ export class RecordingController {
     deps.report({ type: 'begin', from: seconds })
     deps.stepAside()
     const capture = deps.session.start(request)
-    capture.catch(() => undefined) // handled below, after the numbers are gone
+    capture.then(
+      () => {
+        if (this.runId === run && request.webcam) {
+          this.cameraReady = true
+          this.tell()
+        }
+      },
+      () => undefined // handled below, after the numbers are gone
+    )
     // only a help: a recording does not wait for it or fail with it
     void deps.live?.open(display, request, this.liveState()).catch((e) => console.error('live view:', e))
     try {
@@ -140,6 +152,9 @@ export class RecordingController {
       // whichever fails first ends the countdown
       const outcome = await Promise.race([cancelled, Promise.all([count(), capture])])
       if (outcome === CANCELLED) {
+        this.runId++
+        this.cameraReady = false
+        this.tell()
         await capture.catch(() => undefined)
         await deps.session.discard()
         this.end({ type: 'reset' })
@@ -376,7 +391,10 @@ export class RecordingController {
   }
 
   private liveState(): LiveState {
-    return { hud: this.state, autoZoom: this.autoZoom, held: this.steering.held, outs: this.steering.outs, speed: this.motion.speed ?? 'normal' }
+    const webcam = this.request?.webcam
+      ? { id: this.request.webcamId ?? null, ...(this.request.webcamLabel ? { label: this.request.webcamLabel } : {}), ready: this.cameraReady }
+      : undefined
+    return { hud: this.state, autoZoom: this.autoZoom, held: this.steering.held, outs: this.steering.outs, speed: this.motion.speed ?? 'normal', ...(webcam ? { webcam } : {}) }
   }
 
   private show(state: HudState): void {
@@ -431,6 +449,9 @@ export class RecordingController {
 
   private async throwAway(again: boolean): Promise<void> {
     this.busy = true
+    this.runId++
+    this.cameraReady = false
+    this.tell()
     const { deps, request } = this
     deps.hud.close()
     deps.onZoomKey?.(null)
@@ -452,6 +473,8 @@ export class RecordingController {
   }
 
   private end(action: UiAction): void {
+    this.runId++
+    this.cameraReady = false
     this.state = null
     this.deps.hud.close()
     this.deps.live?.close()
