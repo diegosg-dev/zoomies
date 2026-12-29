@@ -35,7 +35,9 @@ export function problemsOf(schema: Schema, value: unknown, at = ''): string[] {
   }
   if (schema.type !== 'object') return []
   const given = value as Record<string, unknown>
-  const known = schema.properties ?? {}
+  // one without a list of fields is checked by whoever takes it
+  if (!schema.properties) return []
+  const known = schema.properties
   const name = (key: string): string => (at ? `${at}.${key}` : key)
   return [
     ...(schema.required ?? []).filter((k) => given[k] === undefined).map((k) => `${name(k)}: missing`),

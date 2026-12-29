@@ -13,8 +13,8 @@ import { follow, openSource, type Source } from './render'
 /** black between the pictures of a sheet */
 const GAP = 4
 
-const jpeg = async (canvas: OffscreenCanvas): Promise<Uint8Array> =>
-  new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })).arrayBuffer())
+const jpeg = async (canvas: OffscreenCanvas, quality = 0.85): Promise<Uint8Array> =>
+  new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality })).arrayBuffer())
 
 /** Single pictures of a video, drawn by the same code as the export. */
 export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
@@ -67,7 +67,7 @@ export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
           onSheet.textAlign = 'center'
           onSheet.textBaseline = 'middle'
           onSheet.fillText(String(i + 1), x + 13, y + 14)
-        } else made.push(await jpeg(canvas))
+        } else made.push(await jpeg(canvas, req.best ? 0.95 : undefined))
       }
       if (sheet) made.push(await jpeg(sheet))
     } finally {

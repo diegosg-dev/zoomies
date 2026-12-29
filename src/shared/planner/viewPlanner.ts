@@ -128,6 +128,8 @@ export function automaticViews(busy: TimeRange[], durationSec: number): ViewRang
 export function plannedViews(meta: RecordingMeta, timeline: TimelineMap | null): ViewStretch[] {
   const { project, manifest } = meta
   const durationSec = timeline?.durationNew ?? manifest.durationSec
+  // there is nothing else to see
+  if (manifest.cameraOnly) return [{ start: 0, end: durationSec, view: 'face', own: false }]
   // a face that stands still is worse than none: without a picture from the camera it is the screen
   const lost = manifest.webcamEndSec === undefined ? Infinity : manifest.webcamEndSec - LEAD_SEC
   const chosen = (project.views ?? []).flatMap((v) => (v.start >= lost ? [] : [{ ...v, end: Math.min(v.end, lost) }]))

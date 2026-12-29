@@ -1,21 +1,13 @@
 import { rm } from 'node:fs/promises'
-import type { MotionSettings, Rect, RecordingManifest, SceneView, ScreenSize } from '../recording/types'
+import type { MotionSettings, RecordingManifest, SceneView, ScreenSize } from '../recording/types'
 import { defaultProjectFile } from '../recording/types'
 import type { EventsFile } from '../recording/types'
 import { generateTestRecording } from '../generator/generate'
 import { RECORDING_FILES, readRecordingMeta, writeRecordingMeta } from '../recording/io'
 import type { RecordingMeta } from '../recording/io'
+import type { CaptureSource } from './source'
 
-export interface CaptureSource {
-  id: string
-  kind: 'screen' | 'window'
-  name: string
-  rect?: Rect
-  /** small picture of the source, as a data URL */
-  thumbnail?: string
-  /** icon of the program, as a data URL */
-  icon?: string
-}
+export type { CaptureSource } from './source'
 
 export interface CaptureSettings {
   source: CaptureSource

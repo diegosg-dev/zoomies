@@ -108,6 +108,8 @@ function hostOf(task: AiTask): AgentHost {
       return { dir, meta: await readRecordingMeta(dir) }
     },
     show: async () => undefined, silences: async () => task.silences, sounds: async () => task.sounds ?? null, waits: async () => [], makeShort: none,
+    levels: async () => null, said: async () => (await readRecordingMeta(dir)).project.captions?.segments ?? null, makeVersion: none, importVideo: none, savePicture: none,
+    usualStyle: () => null, saveStyle: none, setUsualStyle: () => undefined, removeStyle: none,
     change: async (_dir, act) => {
       const { manifest, events, project } = await readRecordingMeta(dir)
       const after = sanitizeProject(act(project))

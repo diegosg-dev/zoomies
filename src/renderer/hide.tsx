@@ -1,7 +1,7 @@
 import type { RefObject } from 'preact'
 import { useState } from 'preact/hooks'
 import { clock } from '../shared/edit/timeAxis'
-import type { HiddenArea, Rect } from '../shared/recording/types'
+import type { HiddenArea, MarkKind, Rect } from '../shared/recording/types'
 import type { EditorSession } from './editorSession'
 import { useCanvasBox } from './onTop'
 import { drag, Group, Icon } from './ui'
@@ -39,8 +39,8 @@ export function Hide({ session }: { session: EditorSession }) {
   return (
     <Group>
       <p>Makes an address, a key or a name unreadable, also when the video zooms in.</p>
-      {session.drawing.value
-        ? <button type="button" class="button wide" onClick={() => (session.hiding.value = false)}><Icon name="x" />Now draw a box in the video</button>
+      {session.drawing.value === 'hide'
+        ? <button type="button" class="button wide" onClick={() => (session.toDraw.value = null)}><Icon name="x" />Now draw a box in the video</button>
         : <button type="button" class="button primary wide" onClick={() => session.beginHiding()}><Icon name="hide" />Hide a place</button>}
       <p class="fine">It is hidden in the whole video, or only in the part you marked in the timeline before. What you say is not hidden: cut that out.</p>
       {all.length > 0 && (
@@ -58,13 +58,20 @@ export function Hide({ session }: { session: EditorSession }) {
   )
 }
 
-/** Over the preview: the place that is being drawn, and the frame of the chosen one. */
-export function HideFrame({ session, canvas }: { session: EditorSession; canvas: RefObject<HTMLCanvasElement | null> }) {
+const DRAW: Record<'hide' | MarkKind, string> = {
+  hide: 'Draw a box over what nobody may read', box: 'Draw a box around what matters', arrow: 'Draw a box around what the arrow points at', spotlight: 'Draw a box around what stays bright'
+}
+
+/** Over the preview: the place of the screen that is being drawn, and the frame of the chosen one, which is hidden or pointed at. */
+export function PlaceFrame({ session, canvas }: { session: EditorSession; canvas: RefObject<HTMLCanvasElement | null> }) {
   const at = useCanvasBox(canvas)
   const [drawn, setDrawn] = useState<Rect | null>(null)
   const { moment } = session.time.value
   void session.project.value // a zoom may have moved the picture
-  const h = session.selectedHidden.value
+  const hidden = session.selectedHidden.value
+  const mark = session.selectedMark.value
+  const h = hidden ?? mark
+  const change = (to: Partial<Rect>, key: string): void => (hidden ? session.changeHidden(hidden, to, key) : session.changeMark(mark!, to, key))
   const drawing = session.drawing.value
   if (at.width === 0 || (!drawing && !h)) return null
   const place = session.player.value?.screenPlace() ?? null
@@ -97,12 +104,14 @@ export function HideFrame({ session, canvas }: { session: EditorSession; canvas:
       drag(e, (dx, dy) => setDrawn(now = between(x0, y0, x0 + dx / fx, y0 + dy / fy)), () => {
         setDrawn(null)
         // too small to have been meant: drawing goes on
-        if (now && now.w >= SMALLEST && now.h >= SMALLEST) session.addHidden(now)
+        if (!now || now.w < SMALLEST || now.h < SMALLEST) return
+        if (drawing === 'hide') session.addHidden(now)
+        else session.addMark(drawing, now)
       })
     }
     return (
       <div class="top-stage drawing" style={stage} onPointerDown={begin}>
-        {drawn ? <div class="hide-drawn" style={css(drawn)} /> : <p class="hide-note">Draw a box over what nobody may read</p>}
+        {drawn ? <div class="hide-drawn" data-solid={drawing === 'hide'} style={css(drawn)} /> : <p class="hide-note">{DRAW[drawing]}</p>}
       </div>
     )
   }
@@ -111,7 +120,7 @@ export function HideFrame({ session, canvas }: { session: EditorSession; canvas:
     if (e.button !== 0) return
     e.preventDefault()
     const key = `hide-move-${Date.now()}`
-    drag(e, (dx, dy) => session.changeHidden(h, { x: within(h.x + dx / fx, screen.width - h.w), y: within(h.y + dy / fy, screen.height - h.h) }, key))
+    drag(e, (dx, dy) => change({ x: within(h.x + dx / fx, screen.width - h.w), y: within(h.y + dy / fy, screen.height - h.h) }, key))
   }
   /** the opposite corner stays where it is */
   const size = (e: PointerEvent, corner: string): void => {
@@ -123,7 +132,7 @@ export function HideFrame({ session, canvas }: { session: EditorSession; canvas:
     const [x, y] = [corner.endsWith('l') ? h.x : h.x + h.w, corner.startsWith('t') ? h.y : h.y + h.h]
     drag(e, (dx, dy) => {
       const r = between(fixedX, fixedY, x + dx / fx, y + dy / fy)
-      if (r.w >= SMALLEST && r.h >= SMALLEST) session.changeHidden(h, r, key)
+      if (r.w >= SMALLEST && r.h >= SMALLEST) change(r, key)
     })
   }
   const nudge = (e: KeyboardEvent): void => {
@@ -132,11 +141,11 @@ export function HideFrame({ session, canvas }: { session: EditorSession; canvas:
     e.preventDefault()
     e.stopPropagation()
     const step = e.shiftKey ? 20 : 4
-    session.changeHidden(h, { x: within(h.x + by[0]! * step, screen.width - h.w), y: within(h.y + by[1]! * step, screen.height - h.h) }, 'hide-nudge')
+    change({ x: within(h.x + by[0]! * step, screen.width - h.w), y: within(h.y + by[1]! * step, screen.height - h.h) }, 'hide-nudge')
   }
   return (
     <div class="top-stage" style={stage}>
-      <div class="top-frame" tabIndex={0} role="application" aria-label="Hidden place. Move it with the arrow keys." onPointerDown={move} onKeyDown={nudge} style={css(h)}>
+      <div class="top-frame" tabIndex={0} role="application" aria-label={`${hidden ? 'Hidden place' : 'Marked place'}. Move it with the arrow keys.`} onPointerDown={move} onKeyDown={nudge} style={css(h)}>
         {(['tl', 'tr', 'bl', 'br'] as const).map((c) => <i key={c} class={c} onPointerDown={(e) => size(e, c)} />)}
       </div>
     </div>

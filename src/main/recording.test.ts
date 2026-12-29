@@ -91,6 +91,18 @@ describe('RecordingController', () => {
     expect(t.types().at(-1)).toBe('stopped')
   })
 
+  it('has nothing to zoom into when only the camera is filmed', async () => {
+    const t = setup({ countdown: 0 })
+    await t.c.start({ ...request, source: { id: 'camera', kind: 'camera', name: 'Only my camera' }, webcam: true })
+    expect(t.hudState()).toMatchObject({ cameraOnly: true })
+    expect(t.hudState()).not.toHaveProperty('view')
+    t.zoomKey()
+    t.c.holdZoom({ x: 0.5, y: 0.5, zoom: 2, still: false })
+    expect(t.marks.some((m) => 'zooms' in m)).toBe(false)
+    await t.c.stop()
+    expect(t.types().at(-1)).toBe('stopped')
+  })
+
   it('starts at once when the countdown is off', async () => {
     const t = setup({ countdown: 0 })
     await t.c.start(request)

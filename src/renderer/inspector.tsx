@@ -5,10 +5,11 @@ import { retext } from '../shared/ai/apply'
 import { LANGUAGES } from '../shared/captions/languages'
 import { changeCamera, resetCamera } from '../shared/edit/cameraMoves'
 import { clock } from '../shared/edit/timeAxis'
+import { volumeAt, type SoundTrack } from '../shared/edit/volumes'
 import { GLASS_SIZE } from '../shared/planner/magnifier'
 import type { ZoomBlock } from '../shared/planner/projectEdits'
 import {
-  ASPECTS, CORNERS, VIEWS, DEFAULT_BACKGROUND_COLOR, MOST_CLOSER, MOST_EARLIER_SEC, NORMAL_STAY_SEC, SPEED_RATES, type BackgroundStyle, type CameraMove, type CaptionSegment, type Corner, type MotionSettings,
+  ASPECTS, CORNERS, VIEWS, DEFAULT_BACKGROUND_COLOR, MOST_CLOSER, MOST_EARLIER_SEC, MOST_VOLUME, NORMAL_STAY_SEC, SPEED_RATES, type BackgroundStyle, type CameraMove, type CaptionSegment, type Corner, type MotionSettings,
   type ProjectFile, type TimeRange, type VideoAspect
 } from '../shared/recording/types'
 import { gradientOf, hexToRgb } from '../shared/render/style'
@@ -23,6 +24,7 @@ import { Chapters } from './chaptersPanel'
 import { Hide } from './hide'
 import { OnTop } from './onTop'
 import { SavedStyles } from './savedStyles'
+import { TextsAndMarks } from './textsAndMarks'
 import { Brackets, drag, Group, Icon, Segmented, Slider, Switch, type IconName } from './ui'
 
 /** In groups: what does it all, the picture, the words, and what is added or taken away. */
@@ -41,6 +43,7 @@ const TAB_GROUPS: ReadonlyArray<ReadonlyArray<{ id: Panel; name: string; icon: I
     { id: 'audio', name: 'Sound', icon: 'speaker' }
   ],
   [
+    { id: 'text', name: 'Text', icon: 'text', title: 'Texts and marks' },
     { id: 'top', name: 'Media', icon: 'layers', title: 'Pictures and videos' },
     { id: 'hide', name: 'Hide', icon: 'hide', title: 'Hide something private' }
   ]
@@ -255,6 +258,14 @@ function Zoom({ session }: P) {
   const { zoomStrength, zooms, autoZoom } = session.project.value
   const off = session.zooms.value.filter((z) => z.disabled)
   const count = session.zooms.value.length - off.length
+  if (session.meta.manifest.cameraOnly) {
+    return (
+      <>
+        <p class="nothing">There is no screen in this recording to zoom into. You can come closer to your face instead.</p>
+        <button type="button" class="button wide" onClick={() => (session.panel.value = 'camera')}><Icon name="camera" />Go to camera</button>
+      </>
+    )
+  }
   if (block) {
     const edited = !block.added && zooms.some((z) => z.id === block.id)
     return (
@@ -355,6 +366,22 @@ function CameraThere({ session, part }: P & { part: TimeRange }) {
   )
 }
 
+/** Closer to the face: in the part marked in the timeline, or in the whole video. */
+function OnlyCamera({ session }: P) {
+  const { cameraMoves = [] } = session.project.value
+  const s = session.selection.value
+  const part = s?.kind === 'range' ? s.range : { start: 0, end: session.duration }
+  const middle = (part.start + part.end) / 2
+  const closer = cameraMoves.find((m) => m.start <= middle && m.end > middle)?.closer ?? 1
+  return (
+    <>
+      <Slider label="Closer to your face" value={closer} min={1} max={MOST_CLOSER} step={0.05} normal={1} onChange={(v) => session.edit((p) => changeCamera(p, part, { closer: v }), `closer-${part.start}`)} />
+      <p class="fine">{s?.kind === 'range' ? 'Only in the marked part.' : 'In the whole video. Mark a part in the timeline to come closer only there.'}</p>
+      {cameraMoves.length > 0 && <button type="button" class="button wide" onClick={() => session.edit(({ cameraMoves: _, ...p }) => p)}><Icon name="restore" />Never closer</button>}
+    </>
+  )
+}
+
 /** For the part chosen in the timeline, or for the whole video. */
 function Views({ session }: P) {
   const chosen = session.selectedView.value
@@ -385,6 +412,16 @@ function Camera({ session }: P) {
   if (!session.load.media.webcam) return <p class="nothing">There is no camera in this recording. Switch it on before you record next time.</p>
   const w = session.project.value.webcamBubble ?? { enabled: true }
   const set = (change: Partial<typeof w>, key: string | null = null): void => session.edit((p) => ({ ...p, webcamBubble: { enabled: true, ...p.webcamBubble, ...change } }), key)
+  if (session.meta.manifest.cameraOnly) {
+    return (
+      <>
+        <Group title="Your camera is the picture">
+          <Switch on={w.mirror === true} label="Mirror" onChange={(mirror) => set({ mirror })} />
+        </Group>
+        <Group title="Closer"><OnlyCamera session={session} /></Group>
+      </>
+    )
+  }
   return (
     <>
     {w.enabled && <Views session={session} />}
@@ -444,6 +481,9 @@ function MarkedPart({ session }: P) {
     <Group title="Marked part">
       <p class="fine tabular">{clock(range.start, 1)} to {clock(range.end, 1)}. Pull its ends in the timeline to change it.</p>
       <button type="button" class="button primary wide" title="X or Delete" onClick={() => session.cutOut(range)}><Icon name="scissors" />Cut out {clock(range.end - range.start, 1)}</button>
+      {(session.load.media.micAudio || session.load.media.systemAudio) && (
+        <button type="button" class="button wide" onClick={() => (session.panel.value = 'audio')}><Icon name="speaker" />Change its loudness</button>
+      )}
       <button type="button" class="button quiet wide" onClick={() => (session.selection.value = null)}>Cancel</button>
     </Group>
   )
@@ -503,6 +543,37 @@ function Cuts({ session }: P) {
   )
 }
 
+const level = (v: number): string => (v === 0 ? 'Off' : `${Math.round(v * 100)}%`)
+
+/** Only the part that is marked in the timeline. */
+function PartVolume({ session }: P) {
+  const chosen = session.selection.value
+  const { micAudio, systemAudio } = session.load.media
+  const { volumes } = session.project.value
+  if (!micAudio && !systemAudio) return null
+  if (chosen?.kind !== 'range') {
+    return (
+      <Group title="Only a part">
+        <p class="fine">Drag over the sound in the timeline to mark a part, and make only that quieter or silent.</p>
+        {volumes && <button type="button" class="button wide" onClick={() => session.edit(({ volumes: _, ...p }) => p)}><Icon name="restore" />The same loudness everywhere</button>}
+      </Group>
+    )
+  }
+  const { range } = chosen
+  const now = (track: SoundTrack): number => volumeAt(volumes, track, (range.start + range.end) / 2)
+  const changed = volumes?.some((v) => v.start < range.end && v.end > range.start)
+  return (
+    <Group title={`Only ${clock(range.start, 1)} to ${clock(range.end, 1)}`}>
+      {micAudio && <Slider label="Microphone here" value={now('mic')} min={0} max={MOST_VOLUME} normal={1} show={level} onChange={(mic) => session.setVolume(range, { mic }, 'part-mic')} />}
+      {systemAudio && <Slider label="Computer here" value={now('system')} min={0} max={MOST_VOLUME} normal={1} show={level} onChange={(system) => session.setVolume(range, { system }, 'part-system')} />}
+      <div class="row">
+        <button type="button" class="button" onClick={() => session.setVolume(range, { mic: 0, system: 0 })}><Icon name="speakerOff" />Silent</button>
+        {changed && <button type="button" class="button" onClick={() => session.setVolume(range, { mic: 1, system: 1 })}><Icon name="restore" />As the rest</button>}
+      </div>
+    </Group>
+  )
+}
+
 function Sound({ session }: P) {
   const { project, load, voice } = session
   const { audio } = project.value
@@ -510,9 +581,9 @@ function Sound({ session }: P) {
   const set = (change: NonNullable<ProjectFile['audio']>): void => session.edit((p) => ({ ...p, audio: { ...p.audio, ...change } }), `sound-${Object.keys(change).join()}`)
   const noise = audio?.clean === false ? 'Fans, typing and hum between your words'
     : { making: 'Listening to your recording…', cleaned: 'Found some and took it out', ready: 'None found in this recording', failed: 'This did not work; you hear the recording as it is' }[voice.value]
-  const level = (v: number): string => (v === 0 ? 'Off' : `${Math.round(v * 100)}%`)
   return (
     <>
+      {session.selection.value?.kind === 'range' && <PartVolume session={session} />}
       {micAudio && (
         <Group title="Your voice">
           <Switch on={audio?.clean !== false} label="Remove noise" hint={noise} onChange={(on) => set({ clean: on ? undefined : false })} />
@@ -524,13 +595,14 @@ function Sound({ session }: P) {
         {systemAudio && <Slider label="Computer" value={audio?.system ?? 1} min={0} max={2} normal={1} show={level} onChange={(system) => set({ system })} />}
         {!micAudio && !systemAudio && <p class="fine">This recording has no sound.</p>}
       </Group>
+      {session.selection.value?.kind !== 'range' && <PartVolume session={session} />}
     </>
   )
 }
 
 // ---------- captions ----------
 
-function CaptionRow({ session, segment, active }: P & { segment: CaptionSegment; active: boolean }) {
+function CaptionRow({ session, segment, active, out }: P & { segment: CaptionSegment; active: boolean; out: boolean }) {
   const [draft, setDraft] = useState<string | null>(null)
   const row = useRef<HTMLDivElement>(null)
   const playing = session.playing.value
@@ -547,7 +619,7 @@ function CaptionRow({ session, segment, active }: P & { segment: CaptionSegment;
     })
   }
   return (
-    <div class="caption-row" ref={row} data-active={active}>
+    <div class="caption-row" ref={row} data-active={active} data-out={out}>
       <button type="button" class="tabular" title="Go there" onClick={() => session.player.value?.seekMoment(segment.startSec + 0.05)}>{clock(segment.startSec)}</button>
       <input
         value={draft ?? segment.text} aria-label={`Caption at ${clock(segment.startSec)}`} maxLength={300}
@@ -557,7 +629,31 @@ function CaptionRow({ session, segment, active }: P & { segment: CaptionSegment;
           if (e.key === 'Escape') { setDraft(null); e.stopPropagation() }
         }}
       />
+      {out
+        ? <button type="button" class="line-cut" title="Bring this line back into the video" aria-label="Bring this line back into the video" onClick={() => session.bringBack({ start: segment.startSec, end: segment.endSec })}><Icon name="restore" size={14} /></button>
+        : <button type="button" class="line-cut" title="Cut this line out of the video" aria-label="Cut this line out of the video" onClick={() => session.cutOut(session.lineOf(segment))}><Icon name="scissors" size={14} /></button>}
     </div>
+  )
+}
+
+/** A name that was heard wrong is wrong everywhere. */
+function Replace({ session }: P) {
+  const [find, setFind] = useState('')
+  const [by, setBy] = useState('')
+  const go = (e: Event): void => {
+    e.preventDefault()
+    const times = session.replaceWord(find, by)
+    if (times === 0) return toast('info', `“${find.trim()}” is not in the captions.`)
+    toast('info', `Changed ${times === 1 ? 'once' : `${times} times`}.`, { label: 'Undo', run: () => session.undo() })
+    setFind('')
+    setBy('')
+  }
+  return (
+    <form class="replace" onSubmit={go}>
+      <input value={find} placeholder="Heard wrong" aria-label="Word to replace everywhere" maxLength={100} onInput={(e) => setFind(e.currentTarget.value)} />
+      <input value={by} placeholder="Right" aria-label="What it should be" maxLength={100} onInput={(e) => setBy(e.currentTarget.value)} />
+      <button type="submit" class="button wide" disabled={!find.trim() || !by.trim()}>Change it everywhere</button>
+    </form>
   )
 }
 
@@ -592,6 +688,9 @@ function Captions({ session }: P) {
     return null
   }).value
   const bytes = session.modelBytes.value
+  const cuts = session.cuts.value
+  /** nothing of it is heard any more, but for a breath */
+  const isOut = (s: CaptionSegment): boolean => cuts.reduce((n, c) => n + Math.max(0, Math.min(c.end, s.endSec) - Math.max(c.start, s.startSec)), 0) > (s.endSec - s.startSec) * 0.85
   if (work) {
     return (
       <div class="working" role="status">
@@ -621,8 +720,9 @@ function Captions({ session }: P) {
       </Group>
       <Group title="Text">
         <div class="caption-list">
-          {captions.segments.map((s) => <CaptionRow key={s.id} session={session} segment={s} active={s.id === active} />)}
+          {captions.segments.map((s) => <CaptionRow key={s.id} session={session} segment={s} active={s.id === active} out={isOut(s)} />)}
         </div>
+        <Replace session={session} />
         <Language />
         <button type="button" class="button wide" title="Replaces the text above" onClick={() => void session.makeCaptions()}><Icon name="refresh" />Listen again</button>
       </Group>
@@ -630,7 +730,7 @@ function Captions({ session }: P) {
   )
 }
 
-const PANEL: Record<Panel, (p: P) => ComponentChildren> = { ask: Ask, cuts: Cuts, look: Look, zoom: Zoom, cursor: Pointer, camera: Camera, top: OnTop, hide: Hide, captions: Captions, chapters: Chapters, audio: Sound }
+const PANEL: Record<Panel, (p: P) => ComponentChildren> = { ask: Ask, cuts: Cuts, look: Look, zoom: Zoom, cursor: Pointer, camera: Camera, text: TextsAndMarks, top: OnTop, hide: Hide, captions: Captions, chapters: Chapters, audio: Sound }
 
 export function Inspector({ session }: P) {
   const now = session.panel.value

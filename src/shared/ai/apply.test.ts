@@ -218,4 +218,63 @@ describe('problemsOf', () => {
     expect(problemsOf(inputSchema, null)).toEqual(['the arguments: expected object, got null'])
     expect(problemsOf(inputSchema, JSON.parse('{"__proto__": 1, "constructor": 2}'))).toHaveLength(2)
   })
+
+  describe('words, marks and loudness', () => {
+    const line = (id: string, said: Array<[string, number, number]>) => ({
+      id, startSec: said[0]![1] - 0.05, endSec: said.at(-1)![2] + 0.3, text: said.map(([w]) => w).join(' '), words: said.map(([text, startSec, endSec]) => ({ text, startSec, endSec }))
+    })
+    const spoken = { enabled: true, segments: [
+      line('cap-0', [['Welcome', 10, 10.5], ['to', 10.6, 10.7], ['Zoomys.', 10.8, 11.3]]), line('cap-1', [['Um', 11.8, 12], ['again', 12.1, 12.6]]),
+      line('cap-2', [['zoomys', 13, 13.4], ['records', 13.5, 14]]), line('cap-3', [['Look', 20, 20.3]])
+    ] }
+    const both = { ...meta(), manifest: { ...meta().manifest, files: { ...meta().manifest.files, systemAudio: 'system.wav' } } }
+
+    it('cuts out lines by their ids, with whole words around them', () => {
+      const { project, summary } = edit({ cut_said: ['cap-1'] }, meta({ captions: spoken }))
+      expect(summary).toContain('1 line cut out')
+      expect(project.cuts).toHaveLength(1)
+      expect(project.cuts![0]!.start).toBeCloseTo(11.45)
+      expect(project.cuts![0]!.end).toBeCloseTo(12.9)
+      // two that follow each other are one part, and a long pause after them stays: something may be shown there
+      const two = edit({ cut_said: ['cap-2', 'cap-1'] }, meta({ captions: spoken })).project
+      expect(two.cuts).toHaveLength(1)
+      expect(two.cuts![0]!.end).toBeCloseTo(14.15)
+      expect(refused({ cut_said: ['cap-9'] }, meta({ captions: spoken }))).toContain('there is no line "cap-9"')
+      expect(refused({ cut_said: ['cap-0'] })).toContain('use make_captions first')
+    })
+
+    it('replaces a misheard name everywhere and keeps the times of the words', () => {
+      const { project, warnings } = edit({ captions: { replace: [{ find: 'zoomys', with: 'Zoomies' }] } }, meta({ captions: spoken }))
+      expect(project.captions!.segments.map((s) => s.text)).toEqual(['Welcome to Zoomies.', 'Um again', 'Zoomies records', 'Look'])
+      expect(project.captions!.segments[0]!.words![2]).toEqual({ text: 'Zoomies.', startSec: 10.8, endSec: 11.3 })
+      expect(warnings.join()).toContain('2 times')
+      expect(refused({ captions: { replace: [{ find: 'records again', with: 'x' }] } }, meta({ captions: spoken }))).toContain('is not in the captions')
+      expect(edit({ captions: { replace: [{ find: 'um', with: '' }] } }, meta({ captions: spoken })).project.captions!.segments[1]!.text).toBe('again')
+    })
+
+    it('puts words on top, changes and removes them', () => {
+      const { project, summary } = edit({ add_texts: [{ text: 'Step 1', start: 10 }, { text: 'Part 2', start: 30, end: 33, look: 'card' }] })
+      expect(summary).toBe('2 texts added')
+      expect(project.texts).toMatchObject([{ id: 'text-1', start: 10, look: 'label', x: 0.5, y: 0.14 }, { id: 'text-2', end: 33, look: 'card' }])
+      expect(project.texts![0]!.end).toBeGreaterThanOrEqual(12.5)
+      const moved = edit({ change_texts: [{ id: 'text-2', start: 40, size: 1.5 }], remove_texts: ['text-1'] }, meta(project)).project
+      expect(moved.texts).toEqual([{ id: 'text-2', start: 40, end: 43, text: 'Part 2', look: 'card', x: 0.5, y: 0.14, size: 1.5 }])
+      expect(refused({ add_texts: [{ text: ' ', start: 3 }], change_texts: [{ id: 'text-7' }] })).toMatch(/there is no text "text-7"[\s\S]*needs words/)
+      expect(edit({ add_texts: [{ text: 'Never seen', start: 5.2, end: 7.8 }] }).warnings.join()).toContain('text-1 (5.2 s to 7.8 s) is not seen')
+    })
+
+    it('marks places of the screen, and says when they are outside of it', () => {
+      const { project } = edit({ add_marks: [{ kind: 'arrow', start: 20, end: 23, x: 1800, y: 900, w: 400, h: 60, color: '#22c55e' }] })
+      expect(project.marks).toEqual([{ id: 'mark-1', kind: 'arrow', start: 20, end: 23, x: 1800, y: 900, w: 120, h: 60, color: '#22c55e' }])
+      expect(edit({ change_marks: [{ id: 'mark-1', kind: 'box', y: 100 }] }, meta(project)).project.marks![0]).toMatchObject({ kind: 'box', x: 1800, y: 100, start: 20 })
+      expect(refused({ add_marks: [{ kind: 'box', start: 1, end: 2, x: 5000, y: 0, w: 10, h: 10, color: 'red' }] })).toMatch(/color "red"[\s\S]*outside of the screen/)
+    })
+
+    it('silences a part, and refuses a sound that is not there', () => {
+      const { project, warnings } = edit({ volumes: [{ start: 9.9, end: 11, voice: 0 }, { start: 9.9, end: 30, computer_sound: 0.3 }] }, { ...both, project: { ...both.project, captions: spoken } })
+      expect(project.volumes).toEqual([{ start: 9.9, end: 11, mic: 0, system: 0.3 }, { start: 11, end: 30, system: 0.3 }])
+      expect(warnings.join()).toContain('"Welcome to"')
+      expect(refused({ volumes: [{ start: 1, end: 2, computer_sound: 0 }, { start: 1, end: 2 }] })).toMatch(/no computer sound[\s\S]*say what changes/)
+    })
+  })
 })

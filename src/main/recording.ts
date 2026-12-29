@@ -137,7 +137,7 @@ export class RecordingController {
       () => undefined // handled below, after the numbers are gone
     )
     // only a help: a recording does not wait for it or fail with it
-    void deps.live?.open(display, request, this.liveState()).catch((e) => console.error('live view:', e))
+    if (request.source.kind !== 'camera') void deps.live?.open(display, request, this.liveState()).catch((e) => console.error('live view:', e))
     try {
       const count = async (): Promise<void> => {
         if (seconds === 0) return
@@ -168,7 +168,7 @@ export class RecordingController {
       const now = Date.now()
       if (seconds > 0) await deps.session.mark({ beginAtMs: now })
       this.pauses = []
-      this.state = { startedAtMs: now, pausedMs: 0, pausedSinceMs: null, mic: request.mic, finishing: false, zoomed: false, ...(request.webcam ? { view: null } : {}) }
+      this.state = { startedAtMs: now, pausedMs: 0, pausedSinceMs: null, mic: request.mic, finishing: false, zoomed: false, ...(request.source.kind === 'camera' ? { cameraOnly: true } : request.webcam ? { view: null } : {}) }
       this.topics = deps.topics?.() ?? []
       this.checked.clear()
       this.talked = []
@@ -209,6 +209,7 @@ export class RecordingController {
   }
 
   private takeControls(request: RecordingRequest): void {
+    if (request.source.kind === 'camera') return // there is nothing to zoom into and nothing to change to
     this.deps.onZoomKey?.((key) => this.steering.key(key))
     if (request.webcam) this.deps.onViewKey?.((key) => this.stepView(key))
     void this.deps.aim?.open(request, this.liveState()).catch((e) => console.error('aiming:', e))
@@ -251,7 +252,7 @@ export class RecordingController {
 
   /** Zoom in on a place until told otherwise; null = back to the whole picture. */
   holdZoom(zoom: HeldZoom | null, now = Date.now()): void {
-    if (!this.state || this.busy) return
+    if (!this.state || this.busy || this.state.cameraOnly) return
     const { held, camera } = this.steering
     if (!zoom && !camera.zoomed(now / 1000)) return
     const open = this.zooms.at(-1)

@@ -1,12 +1,19 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute } from 'node:path'
 import { sanitizeMotion } from '../shared/recording/project'
+import type { Rect } from '../shared/recording/types'
 import { LANGUAGES } from '../shared/captions/languages'
 import { sanitizeStyles } from '../shared/recording/styles'
 import { normalizeUpdateSource } from '../shared/update'
 import { ASSISTANTS } from '../shared/ai/assistant'
 import { preferencesFrom, sanitizePreferences } from '../shared/ai/preferences'
 import { COUNTDOWNS, DEFAULT_PRESENTER, type AppSettings } from '../shared/ipc'
+
+const partFrom = (raw: unknown): Rect | null => {
+  const { x, y, w, h } = (raw ?? {}) as Record<string, unknown>
+  const inside = [x, y, w, h].every((v) => typeof v === 'number' && v >= 0 && v <= 1)
+  return inside && (w as number) > 0 && (h as number) > 0 ? { x, y, w, h } as Rect : null
+}
 
 /** Accept only what has the right type; everything else keeps its value. */
 export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
@@ -52,6 +59,7 @@ export function mergeSettings(base: AppSettings, raw: unknown): AppSettings {
     micId: id('micId'),
     webcamId: id('webcamId'),
     sourceId: id('sourceId'),
+    ...(r.part === undefined ? (base.part ? { part: base.part } : {}) : { part: partFrom(r.part) }),
     updateSource,
     autoUpdate: flag('autoUpdate')
   }

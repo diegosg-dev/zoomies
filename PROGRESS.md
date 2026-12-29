@@ -1436,3 +1436,20 @@ Made on the branch `clearer-ui`; merged and released the same day.
 - **Checked:** 817/817 tests and typecheck; `check:ui` on the released build; `app.asar` matches all 44 built files with no local path in it; the installer's `app-64.7z` and the zip hold the packed app (zip without `elevate.exe`, as always);
   NSIS CRC32 of the installer; `latest.yml` sha512 and size; uploaded sizes and SHA-256 digests match the local files; the public update address answers with 0.24.0.
   **Not checked:** the app itself, and installing, updating and uninstalling on Windows (TRY-ON-WINDOWS.md 1e).
+
+## More tools, more editing, more to record — 2026-12-29 (Diego: "Support more mcp tools and better editing agency all around. And support for more diverse recording")
+
+On the branch `agent-tools-and-sources`, from 0.24.0. Not merged, not released, version number unchanged.
+
+- **AI programs:** six new tools: `search` (what was said, in all recordings), `listen` (loudness, speed and pauses per sentence), `import_video`, `make_version`,
+  `styles`, `save_picture`. `look` and `save_picture` take `try`: edits that are shown but not made. `edit` has texts, marks and the loudness of a part.
+- **Editor:** panel "Text" (key T) with texts, arrows, frames and spotlights, drawn on the picture and with a row in the timeline; loudness of a marked part;
+  a caption line can be cut out, a word replaced everywhere; Duplicate; the export window can save one picture.
+- **Recording:** a part of a screen, only the camera, and importing a video that was made elsewhere. Zoom, live view and "Go live with OBS" are away where they make no sense.
+- **Left out on purpose:** an AI program that starts a recording (ROADMAP 3c.1c, Diego decides); names of windows for AI programs (never recorded, PLAN.md);
+  music, joining recordings and timelines for other editors (not asked for, on the roadmap).
+- **Checked:** 860/860 tests (109 files), typecheck, build, `check:ui` (37 checks, new ones for all of this) and `check:picture`.
+  A camera-only and an imported upright video (10 bit HEVC, as from a phone) were made from test pictures and really exported: the text is in the right place,
+  and the silenced part is silent.
+  **Not checked:** the app itself, which cannot start here (`libgtk-3.so.0` is missing), so also not `check:hide`, `check:ask` and `check:export`; recording a part of a screen
+  or only the camera on Windows, and the file windows for import and pictures (TRY-ON-WINDOWS.md, 0000).

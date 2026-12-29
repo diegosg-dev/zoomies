@@ -33,6 +33,9 @@ const api: ZoomiesApi = {
   trash: call('recordings:trash'),
   openRecordingFolder: call('recordings:folder'),
   savePoster: call('recordings:poster'),
+  importVideo: call('recordings:import'),
+  onImportProgress: on('recordings:import-progress'),
+  stopImport: call('recordings:import-stop'),
 
   loadRecording: call('recording:load'),
   voice: call('recording:voice'),
@@ -55,6 +58,8 @@ const api: ZoomiesApi = {
   saveProject: call('project:save'),
   findWaits: call('project:waits'),
   makeShort: call('project:short'),
+  makeVersion: call('project:version'),
+  savePicture: call('project:picture'),
   pickBackground: call('project:background'),
   pickOverlay: call('project:overlay'),
   saveStyle: call('styles:save'),

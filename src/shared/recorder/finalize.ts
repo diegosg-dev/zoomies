@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { measureLoudness } from '../audio/decode'
 import { pausesIn, type CutRange } from '../audio/silence'
 import type { CaptureMarks } from '../capture/capture'
+import { CAMERA_SCREEN } from '../capture/source'
 import { addCut } from '../edit/cuts'
 import { MIN_VIEW_SEC, setView } from '../edit/views'
 import { probeMediaInfo } from '../ffmpeg'
@@ -54,6 +55,8 @@ export interface CaptureInfo extends CaptureMarks {
   scaleFactor: number
   fps: number
   cursorInVideo?: boolean
+  /** there is no screen video, and none is missing */
+  cameraOnly?: boolean
   mic?: CapturedTrack
   systemAudio?: CapturedTrack
   webcam?: CapturedTrack
@@ -206,6 +209,36 @@ async function alignAudio(ffmpeg: string, from: string, to: string, offsetSec: n
   await rename(tmp, to)
 }
 
+/** seconds between two pictures of a screen on which nothing happens */
+const EMPTY_STEP_SEC = 5
+
+/** Everything here counts on a screen video. When only the camera was filmed it is an empty picture, as long as the recording. Returns the info with an end. */
+async function emptyScreen(dir: string, ffmpeg: string, info: CaptureInfo, to: string): Promise<CaptureInfo> {
+  const camera = info.webcam ? await cameraPieces(dir, info.webcam, (f) => probeMediaInfo(ffmpeg, f).width > 0) : null
+  const last = camera?.pieces.at(-1)
+  if (!camera || !last) throw new Error('The camera video of this recording cannot be read.')
+  let endAtMs = info.endAtMs
+  if (endAtMs === undefined) {
+    // after a crash its length is only known by reading it
+    const whole = join(dir, 'length.tmp.mkv')
+    await run(ffmpeg, [...(await cameraInput(dir, camera.pieces)), '-map', '0:v:0', '-c', 'copy', whole])
+    endAtMs = camera.pieces[0]!.startedAtMs + probeMediaInfo(ffmpeg, whole).durationSec * 1000
+    await rm(whole, { force: true })
+  }
+  const sec = Math.max(0.5, (endAtMs - info.startedAtMs) / 1000)
+  const { width, height } = CAMERA_SCREEN
+  const tmp = join(dir, 'video.tmp.mp4')
+  await run(ffmpeg, [
+    '-f', 'lavfi', '-i', `color=c=0x171513:s=${width}x${height}:r=1/${EMPTY_STEP_SEC}:d=${(Math.ceil(sec / EMPTY_STEP_SEC) * EMPTY_STEP_SEC).toFixed(0)}`, '-t', sec.toFixed(3),
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '1', '-movflags', '+faststart', tmp
+  ])
+  // its last picture says nothing about its length, so that is noted before the video counts as there
+  const ended = { ...info, endAtMs }
+  await writeCaptureInfo(dir, ended)
+  await rename(tmp, to)
+  return ended
+}
+
 /**
  * Turn the files of a capture into a normal recording: seekable video, audio
  * tracks lined up with it, events on its clock. Used when a recording is
@@ -239,6 +272,7 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
       throw new Error('The screen video of this recording cannot be read.')
     }
   }
+  if (info.cameraOnly && !existsSync(video)) info = await emptyScreen(dir, ffmpeg, info, video)
   const probe = existsSync(video) ? probeMediaInfo(ffmpeg, video) : null
   if (!probe || probe.width === 0 || probe.durationSec <= 0) {
     throw new Error('The screen video of this recording cannot be read.')
@@ -290,7 +324,7 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
     audio(info.systemAudio, RECORDING_FILES.systemAudio),
     remuxWebcam(),
     // without it the automatic zooms go to the clicks; that must not cost the user the recording
-    readLayout(ffmpeg, video, { width: probe.width, height: probe.height }, durationSec, events).catch(() => null)
+    info.cameraOnly ? null : readLayout(ffmpeg, video, { width: probe.width, height: probe.height }, durationSec, events).catch(() => null)
   ])
   const { webcam, webcamOffsetSec, webcamEndSec } = camResult
   const busy = busyFrom(changes, probe.width * probe.height).filter((r) => r.start < durationSec)
@@ -308,6 +342,7 @@ export async function finalizeCapture(dir: string, ffmpeg: string): Promise<Reco
     ...(webcam ? { webcamOffsetSec } : {}),
     ...(webcam && webcamEndSec < durationSec - CAMERA_GONE_SEC ? { webcamEndSec } : {}),
     ...(info.cursorInVideo ? { cursorInVideo: true } : {}),
+    ...(info.cameraOnly ? { cameraOnly: true } : {}),
     ...(busy.length > 0 ? { busy } : {}),
     ...(shown.length > 0 ? { shown } : {})
   }

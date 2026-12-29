@@ -11,9 +11,9 @@ const exists = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === 'E
 const missing = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === 'ENOENT'
 
 /** A folder that nobody has yet. */
-async function newFolder(root: string, name: string): Promise<string> {
+async function newFolder(root: string, name: string, kind: 'short' | 'version'): Promise<string> {
   for (let n = 1; ; n++) {
-    const dir = join(root, `${name}-short-${n}`)
+    const dir = join(root, `${name}-${kind}-${n}`)
     try {
       await mkdir(dir)
       return dir
@@ -28,9 +28,9 @@ async function newFolder(root: string, name: string): Promise<string> {
  * other. Finished recordings never change, so the two can share the large files. The manifest comes last: without it, the
  * folder is no recording.
  */
-export async function makeShort(root: string, from: string, { manifest }: RecordingMeta, project: ProjectFile, now = new Date()): Promise<string> {
+export async function makeShort(root: string, from: string, { manifest }: RecordingMeta, project: ProjectFile, now = new Date(), kind: 'short' | 'version' = 'short'): Promise<string> {
   const { files } = manifest
-  const dir = await newFolder(root, basename(from))
+  const dir = await newFolder(root, basename(from), kind)
   try {
     for (const f of [files.video, files.micAudio, files.systemAudio, files.webcam]) if (f) await share(join(from, f), join(dir, f))
     // these can be written again, which must not reach the other recording
@@ -46,4 +46,11 @@ export async function makeShort(root: string, from: string, { manifest }: Record
     await rm(dir, { recursive: true, force: true })
     throw e
   }
+}
+
+/** All of a recording once more with the same edits, to try something else without losing what is there. */
+export const makeVersion = (root: string, from: string, meta: RecordingMeta, title: string, now = new Date()): Promise<string> => {
+  // what the user wants changed is about the one they were looking at
+  const { comments: _, ...project } = meta.project
+  return makeShort(root, from, meta, { ...project, title }, now, 'version')
 }

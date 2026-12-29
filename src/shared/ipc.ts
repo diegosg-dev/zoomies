@@ -5,7 +5,7 @@ import type { AdoptedOverlay } from './ai/apply'
 import type { CutRange } from './audio/silence'
 import type { VoiceWish } from './audio/voice'
 import type { RecordingMeta } from './recording/io'
-import type { MotionSettings, ProjectFile, RecordingManifest, SceneView, ScreenSize, TimeRange, ZoomSpeed } from './recording/types'
+import type { MotionSettings, ProjectFile, RecordingManifest, Rect, SceneView, ScreenSize, TimeRange, ZoomSpeed } from './recording/types'
 import type { SavedStyle, StyleParts } from './recording/styles'
 import type { PlanChange, PlanList } from './plans'
 import type { Topic } from './recorder/topics'
@@ -125,6 +125,8 @@ export interface AppSettings {
   micId: string | null
   webcamId: string | null
   sourceId: string | null
+  /** only this part of the chosen screen is recorded, as parts (0..1) of it; null = all of it */
+  part?: Rect | null
   /** another place to look for updates; only in the settings file, never shown */
   updateSource: string | null
   /** check on launch and install staged updates when Zoomies closes */
@@ -137,7 +139,7 @@ export interface EditorFocus {
   /** the playhead */
   at: number
   playing: boolean
-  selected: (TimeRange & { kind: 'zoom' | 'overlay' | 'hidden'; id: string }) | (TimeRange & { kind: 'part' | 'cut' | 'faster' }) | (TimeRange & { kind: 'view'; view: SceneView }) | null
+  selected: (TimeRange & { kind: 'zoom' | 'overlay' | 'hidden' | 'text' | 'mark'; id: string }) | (TimeRange & { kind: 'part' | 'cut' | 'faster' }) | (TimeRange & { kind: 'view'; view: SceneView }) | null
 }
 
 /** What the floating recorder bar shows. */
@@ -151,6 +153,8 @@ export interface HudState {
   finishing: boolean
   /** zoomed in, by hand or by itself: the button leads out */
   zoomed: boolean
+  /** there is no screen in the recording, so there is nothing to zoom into */
+  cameraOnly?: boolean
   /** only with a webcam: the view that was chosen, null = Zoomies decides */
   view?: SceneView | null
   /** only with a list of topics: the one it is about now */
@@ -309,6 +313,11 @@ export interface ZoomiesApi {
   trash(dir: string): Promise<void>
   openRecordingFolder(dir: string): Promise<void>
   savePoster(dir: string, jpeg: Uint8Array, videoSec: number): Promise<void>
+  /** let the user choose a video from somewhere else and make a recording out of it; returns its folder, null = nothing chosen or stopped */
+  importVideo(): Promise<string | null>
+  /** 0..1 */
+  onImportProgress(cb: (part: number) => void): void
+  stopImport(): Promise<void>
 
   loadRecording(dir: string): Promise<RecordingLoad>
   /** the microphone without noise and evenly loud; null = as recorded. Takes a while the first time. */
@@ -348,6 +357,10 @@ export interface ZoomiesApi {
   findWaits(dir: string): Promise<TimeRange[]>
   /** a vertical recording of its own out of these parts; returns its folder */
   makeShort(dir: string, parts: TimeRange[], title: string): Promise<string>
+  /** the whole recording once more with the same edits; returns its folder */
+  makeVersion(dir: string, title: string): Promise<string>
+  /** save this moment of the finished video next to the finished videos; returns the path of the picture */
+  savePicture(dir: string, at: number): Promise<string>
   /** let the user choose a background picture; returns its file name in the recording folder */
   pickBackground(dir: string): Promise<string | null>
   /** let the user choose a picture or video for the top; it is copied into the recording folder */

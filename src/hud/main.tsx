@@ -362,7 +362,7 @@ function Bar() {
           {state.mic && <span class="meter" aria-hidden="true">{BARS.map((at) => <i key={at} style={{ '--at': at }} />)}</span>}
           <span class="grow" />
           {state.view !== undefined && <Views chosen={state.view} act={act} />}
-          <Tool shape={state.zoomed ? 'zoomOut' : 'zoomIn'} on={state.zoomed} label={`${state.zoomed ? 'Zoom out' : 'Zoom in where the pointer was'} (${ZOOM_SHORTCUT}). Hold Ctrl+Alt for more: wheel, drag, click`} act={() => act('zoom')} />
+          {!state.cameraOnly && <Tool shape={state.zoomed ? 'zoomOut' : 'zoomIn'} on={state.zoomed} label={`${state.zoomed ? 'Zoom out' : 'Zoom in where the pointer was'} (${ZOOM_SHORTCUT}). Hold Ctrl+Alt for more: wheel, drag, click`} act={() => act('zoom')} />}
           <MistakeButton count={state.mistakes ?? 0} off={paused} act={() => act('mistake')} />
           <Tool shape={paused ? 'resume' : 'pause'} label={paused ? 'Go on' : 'Pause'} act={() => act('pause')} />
           <Tool shape="restart" label="Start over" act={() => setSure('restart')} />

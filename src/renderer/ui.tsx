@@ -52,6 +52,9 @@ const ICONS = {
   chapters: '<path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="2.6"/><path d="M9 6h11M9 12h11M9 18h7"/>',
   comment: '<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   copy: '<rect width="12" height="12" x="9" y="9" rx="2"/><path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/>',
+  text: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
+  arrow: '<path d="M19 19 6 6M6 14V6h8"/>',
+  spotlight: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.900 4.900 7 7M17 17l2.100 2.100M4.900 19.100 7 17M17 7l2.100-2.100"/>',
   mirror: '<path d="M12 3v18M8 7l-5 10h5zM16 7l5 10h-5z"/>'
 } as const
 export type IconName = keyof typeof ICONS

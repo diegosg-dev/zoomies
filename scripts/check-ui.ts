@@ -84,6 +84,34 @@ async function main(): Promise<void> {
     await click('.dock [title^="Music"]')
     must((await ui<string>(`document.querySelector('.dock').innerText`)).replace(/\s+/g, ' ').includes('Computer sound Off'), 'and changes when it is pressed')
 
+    // ---------- a part of the screen, and only the camera ----------
+    await resize(1360, 833)
+    await until(`!!document.querySelector('.live > canvas:not([hidden])')`)
+    const pointer = (type: string, mx: number, my: number, buttons: number) => send('Input.dispatchMouseEvent', { type, x: mx, y: my, button: 'left', buttons, clickCount: 1 })
+    await click('.part-button')
+    await until(`!!document.querySelector('.top-stage.drawing')`)
+    const live = JSON.parse(await ui<string>(`JSON.stringify(document.querySelector('.top-stage').getBoundingClientRect())`)) as { x: number; y: number; width: number; height: number }
+    const [px, py] = [live.x + live.width * 0.2, live.y + live.height * 0.2]
+    await pointer('mousePressed', px, py, 1)
+    for (let i = 1; i <= 4; i++) await pointer('mouseMoved', px + live.width * 0.125 * i, py + live.height * 0.125 * i, 1)
+    await pointer('mouseReleased', px + live.width * 0.5, py + live.height * 0.5, 0)
+    await until(`document.querySelector('.dock').innerText.includes('Part of Screen 1')`)
+    await picture('record-part')
+    await ui(`window.standCalls.length = 0`)
+    await click('.dock .record')
+    const asked = await ui<{ source: { id: string; part?: { x: number; w: number } } }>(`window.standCalls.find((c) => c[0] === 'startRecording')[1]`)
+    must(Math.abs(asked.source.part!.x - 0.2) < 0.01 && Math.abs(asked.source.part!.w - 0.5) < 0.01, `a part of the screen can be drawn and is recorded (${JSON.stringify(asked.source)})`)
+    must(await ui(`document.querySelector('.stream-button').disabled`), 'and cannot go live, which would show the whole screen')
+    await click('.part-button')
+    must(!(await ui<string>(`document.querySelector('.dock').innerText`)).includes('Part of'), 'and the whole screen is back with one press')
+    await click('.source-button')
+    await click('.source-popover section:last-child .source-tile')
+    await until(`!!document.querySelector('.only-camera')`)
+    must((await ui<string>(`document.querySelector('.dock').innerText`)).replace(/\s+/g, ' ').includes('Camera On'), 'only the camera can be recorded, and it is on then')
+    await picture('record-camera')
+    await click('[title*="is on. Click to switch it off."][title^="Camera"], [title*="is on. Click to switch it off."][title*="ake"]')
+    must(await ui(`!document.querySelector('.only-camera')`), 'without the camera it is the screen again')
+
     await click('.menu-recorded')
     await click('.card-text h3 button')
     await until(`!!document.querySelector('.preview-picture[data-ready=true]')`)
@@ -131,6 +159,55 @@ async function main(): Promise<void> {
     must(await ui(`!!document.querySelector('.dialog.shortcuts')`), 'the question mark lists the keys')
     await key('Escape', 27)
     must(!(await ui(`!!document.querySelector('dialog[open]')`)), 'and Escape closes the list')
+
+    // ---------- texts, marks, loudness and words ----------
+    const saved = async (): Promise<ProjectFile> => { await wait(100); await until(`document.querySelector('.save-state').dataset.state === 'yes'`); return project(0) }
+    const boxOf = async (sel: string): Promise<{ x: number; y: number; width: number; height: number }> => JSON.parse(await ui<string>(`JSON.stringify(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`))
+    const pull = async (fromX: number, fromY: number, dx: number, dy: number): Promise<void> => {
+      await mouse('mousePressed', fromX, 1, fromY)
+      for (let i = 1; i <= 4; i++) await mouse('mouseMoved', fromX + (dx * i) / 4, 1, fromY + (dy * i) / 4)
+      await mouse('mouseReleased', fromX + dx, 0, fromY + dy)
+      await wait(100)
+    }
+    await ui(`document.activeElement?.blur()`)
+    await key('t', 84)
+    await until(`!!document.querySelector('.top-frame')`)
+    must(await ui(`document.activeElement?.tagName === 'TEXTAREA'`), 'T adds a text that can be written at once')
+    await send('Input.insertText', { text: 'Look at this menu' })
+    const drawnText = await boxOf('.top-frame')
+    await picture('text')
+    await pull(drawnText.x + drawnText.width / 2, drawnText.y + drawnText.height / 2, 60, 80)
+    const [written] = (await saved()).texts ?? []
+    must(written?.text === 'Look at this menu' && written.x > 0.52 && written.y > 0.2, `it says that and can be dragged (${JSON.stringify(written)})`)
+    await click('.panel .button.quiet')
+    await click('.mark-kinds button:nth-child(1)')
+    await until(`!!document.querySelector('.top-stage.drawing')`)
+    const stage = await boxOf('.top-stage')
+    await pull(stage.x + stage.width * 0.4, stage.y + stage.height * 0.4, 160, 90)
+    const [mark] = (await saved()).marks ?? []
+    must(mark?.kind === 'box' && mark.w > 100, `a frame can be drawn (${JSON.stringify(mark)})`)
+    must(await ui(`document.querySelectorAll('.tl-lane.tops .top-pill').length === 2`), 'both are in the timeline')
+    await picture('mark')
+    await click('#tab-text')
+    const sound = await boxOf('.tl-lane.sound')
+    await pull(sound.x + 300, sound.y + sound.height / 2, 120, 0)
+    await click('#tab-audio')
+    await ui(`[...document.querySelectorAll('.panel .button')].find((b) => b.textContent === 'Silent').click()`)
+    must((await saved()).volumes?.[0]?.mic === 0 && await ui(`!!document.querySelector('.tl-volume')`), 'a marked part can be silent, and the timeline shows it')
+    await picture('silent')
+    await click('#tab-captions')
+    const cutsBefore = project(0).cuts?.length ?? 0
+    await click('.caption-row:nth-child(5) .line-cut')
+    must((await saved()).cuts!.length === cutsBefore + 1 && await ui(`document.querySelector('.caption-row:nth-child(5)').dataset.out === 'true'`), 'a line can be cut out where it is read')
+    await picture('captions')
+    await click('.caption-row:nth-child(5) .line-cut')
+    must((await saved()).cuts!.length === cutsBefore, 'and brought back')
+    await ui(`(() => { for (const [i, v] of [[0, 'server'], [1, 'NAS']]) { const f = document.querySelectorAll('.replace input')[i]; f.value = v; f.dispatchEvent(new Event('input', { bubbles: true })) } })()`)
+    await click('.replace button')
+    must((await saved()).captions!.segments[0]!.text === 'Today we set up a small NAS at home', 'a word is changed everywhere')
+    await click('.toast [aria-label="Dismiss"]') // it lies over the timeline
+    await resize(980, 640)
+    must(await ui(`(() => { const s = document.querySelector('.tabs'); return s.scrollHeight <= s.clientHeight })()`), 'every name of the panels is still there with something on top in the smallest window')
 
     // ---------- most buttons in the smallest window ----------
     await resize(980, 640)

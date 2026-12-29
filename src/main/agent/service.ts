@@ -3,14 +3,17 @@ import { basename } from 'node:path'
 import { applyEdit, type AdoptedOverlay, type EditRequest, type Fetched } from '../../shared/ai/apply'
 import { reviewOf, type Sounds } from '../../shared/ai/review'
 import { mistakeIsCut } from '../../shared/recorder/mistakes'
+import { stillsSafely, takePicture } from '../exporter'
 import { changesBetween, MOST_CHANGES, readLeft, type LeftBehind } from '../../shared/ai/changes'
 import { changePreferences, type Preference, type PreferenceChange } from '../../shared/ai/preferences'
 import { overviewOf, type Overview } from '../../shared/ai/overview'
 import { problemsOf } from '../../shared/ai/schema'
 import { settingsOf } from '../../shared/ai/settings'
-import { SHEET_COLUMNS, SHEET_OFFSETS, toolOf, type ToolName } from '../../shared/ai/tools'
+import { deliveryOf } from '../../shared/ai/delivery'
+import { searchIn } from '../../shared/ai/search'
+import { MOST_FOUND, NOT_TO_TRY, SHEET_COLUMNS, SHEET_OFFSETS, toolOf, type ToolName } from '../../shared/ai/tools'
 import type { AgentContent, AgentRequest } from '../../shared/ai/wire'
-import type { CutRange } from '../../shared/audio/silence'
+import type { CutRange, LoudnessMeter } from '../../shared/audio/silence'
 import type { StillsRequest } from '../../shared/engineApi'
 import { effectiveTimeline } from '../../shared/edit/cuts'
 import { LONGEST_SHORT_SEC, SHORTEST_SHORT_SEC, shortOf } from '../../shared/edit/short'
@@ -23,7 +26,7 @@ import { sanitizeProject } from '../../shared/recording/project'
 import { parseTopics } from '../../shared/recorder/topics'
 import type { StyleParts } from '../../shared/recording/styles'
 import { withNewCaptions } from '../../shared/captions/captions'
-import type { ProjectFile, ScreenSize, TimeRange } from '../../shared/recording/types'
+import type { CaptionSegment, ProjectFile, ScreenSize, TimeRange } from '../../shared/recording/types'
 import { outputSize, videoSizes } from '../../shared/render/scenePlan'
 
 /** What the service needs from the app. */
@@ -39,10 +42,20 @@ export interface AgentHost {
   silences(dir: string, meta: RecordingMeta): Promise<CutRange[]>
   /** when anything can be heard on the microphone; null = there is none */
   sounds(dir: string, meta: RecordingMeta): Promise<Sounds>
+  /** how loud the speaker is over time; null = the recording has no sound */
+  levels(dir: string, meta: RecordingMeta): Promise<Pick<LoudnessMeter, 'levels' | 'timeOf'> | null>
+  /** what is said in a recording; null = nobody has listened to it yet */
+  said(dir: string): Promise<CaptionSegment[] | null>
   /** when the user only waited, and that is still in the video at its own speed */
   waits(dir: string, meta: RecordingMeta): Promise<TimeRange[]>
   /** a recording of its own with these edits; returns its folder */
   makeShort(dir: string, meta: RecordingMeta, project: ProjectFile): Promise<string>
+  /** the whole recording once more with the same edits; returns its folder */
+  makeVersion(dir: string, meta: RecordingMeta, title: string): Promise<string>
+  /** a recording out of a video file; returns its folder */
+  importVideo(path: string, title: string | undefined, onProgress: (part: number) => void, signal: AbortSignal): Promise<string>
+  /** put a picture next to the finished videos; returns its path */
+  savePicture(meta: RecordingMeta, at: number, jpeg: Uint8Array): Promise<string>
   /** read, change and write the edits without anyone coming in between; returns what was saved */
   change(dir: string, act: (now: ProjectFile) => ProjectFile, note: string): Promise<ProjectFile>
   media(dir: string, meta: RecordingMeta): RecordingMedia
@@ -64,6 +77,11 @@ export interface AgentHost {
   /** names of the user's saved styles */
   styles(): string[]
   style(dir: string, name: string): Promise<StyleParts>
+  /** the one new recordings get */
+  usualStyle(): string | null
+  saveStyle(dir: string, meta: RecordingMeta, name: string): Promise<void>
+  setUsualStyle(name: string | null): void
+  removeStyle(name: string): Promise<void>
   captionsDownloadBytes(): number
   /** `language`: null = what the user chose */
   captions(dir: string, meta: RecordingMeta, onProgress: (p: CaptionProgress) => void, signal: AbortSignal, language: string | null): Promise<ProjectFile>
@@ -91,7 +109,7 @@ export interface UndoStep {
 }
 
 interface Job {
-  what: 'captions' | 'export'
+  what: 'captions' | 'import' | 'export'
   of: string
   state: string
   end: Promise<void>
@@ -158,13 +176,19 @@ export class AgentService {
     const work: Record<ToolName, () => Promise<AgentContent[]>> = {
       list_recordings: () => this.list(),
       open_recording: () => this.show(name!, rest.at as number | undefined),
+      search: () => this.search(name, String(rest.text)),
+      import_video: () => this.importVideo(rest as { file: string; title?: string }, who),
       get_recording: () => this.get(name, rest),
+      listen: () => this.listen(name, rest),
       look: () => this.look(name, rest),
       check_video: () => this.review(name, rest),
       edit: () => this.edit(name, rest as EditRequest, who),
       undo: () => this.undo(name, who),
+      styles: () => this.styles(name, rest, who),
       make_captions: () => this.captions(name, rest.download === true, (rest.language as string | undefined) ?? null, who),
       make_short: () => this.short(name, rest as unknown as { parts: TimeRange[]; title: string }, who),
+      make_version: () => this.version(name, String(rest.title), who),
+      save_picture: () => this.picture(name, rest as { at: number; try?: EditRequest }, who),
       export: () => this.export(name, rest, who),
       check_job: () => this.check(),
       cancel_job: () => this.cancel(),
@@ -290,6 +314,8 @@ export class AgentService {
       plan: plan ? { id: plan.id, title: plan.title, ...(plan.idea ? { idea: plan.idea } : {}), topics: parseTopics(plan.topics).map((t) => t.title) } : undefined,
       comments: o.comments.length > 0 ? o.comments.filter((c) => (c.end ?? c.start) >= from && c.start <= to) : undefined,
       changed_by_user: byHand,
+      imported: meta.manifest.imported ? 'a video from somewhere else: no clicks, windows or typing are known, and a pointer in it is part of the picture' : undefined,
+      camera_only: meta.manifest.cameraOnly ? 'only the camera was filmed: zooms, marks and hidden places have nothing to act on; closer in camera_moves brings the face nearer' : undefined,
       screen: o.screen, recording_seconds: o.recordingSec, finished_video_seconds: o.finishedSec,
       has: { voice: files.micAudio !== null, computer_sound: files.systemAudio !== null, camera: files.webcam !== null },
       ...settingsOf(meta.project, files.webcam !== null),
@@ -306,6 +332,9 @@ export class AgentService {
       })),
       views: o.views ? within(o.views).map(({ by, ...v }) => ({ ...v, ...(by === 'Zoomies' ? {} : { chosen: true }) })) : undefined,
       camera_moves: o.cameraMoves.length > 0 ? within(o.cameraMoves).map(({ hidden, aim, ...m }) => ({ ...m, ...(hidden ? { show: false } : {}), ...aim })) : undefined,
+      texts: o.texts.length > 0 ? within(o.texts) : undefined,
+      marks: o.marks.length > 0 ? within(o.marks) : undefined,
+      volumes: o.volumes.length > 0 ? within(o.volumes).map(({ start, end, mic, system }) => ({ start, end, ...(mic === undefined ? {} : { voice: mic }), ...(system === undefined ? {} : { computer_sound: system }) })) : undefined,
       overlays: o.overlays.length > 0 ? within(o.overlays).map(({ width: _w, height: _h, place, ...one }) => ({ ...one, ...(place ? { x: place.x, y: place.y, width: place.w } : { fill: true }) })) : undefined,
       styles: this.host.styles().length > 0 ? this.host.styles() : undefined,
       chapters: o.chapters.length > 0 ? o.chapters.filter((c) => c.at >= from && c.at <= to) : undefined,
@@ -330,11 +359,98 @@ export class AgentService {
     ].filter(Boolean).join('\n\n'))]
   }
 
-  private async look(name: string | undefined, { at, across, raw = false }: { at?: number[]; across?: number[]; raw?: boolean }): Promise<AgentContent[]> {
-    this.free()
+  /** Where something is said, in all recordings or in one. */
+  private async search(name: string | undefined, ask: string): Promise<AgentContent[]> {
+    const one = name === undefined ? null : await this.host.read(name)
+    const all = one ? [{ dir: one.dir, title: one.meta.project.title }] : (await this.host.recordings()).map((r) => ({ dir: r.dir, title: r.title ?? undefined }))
+    const unheard: string[] = []
+    const found: Array<{ recording: string; title?: string; start: number; end: number; text: string }> = []
+    for (const { dir, title } of all) {
+      const lines = await this.host.said(dir).catch(() => null)
+      if (!lines) unheard.push(basename(dir))
+      else found.push(...searchIn(lines, ask).map((f) => ({ recording: basename(dir), ...(title ? { title } : {}), start: sec(f.start), end: sec(f.end), text: f.text })))
+    }
+    return [text([
+      found.length === 0 ? 'Nobody says that.' : rows({ note: found.length > MOST_FOUND ? `The first ${MOST_FOUND} of ${found.length}: use more words, or name one recording.` : undefined, found: found.slice(0, MOST_FOUND) }),
+      unheard.length > 0 ? `Not searched, because nobody has listened to them yet (make_captions does): ${unheard.slice(0, 30).join(', ')}${unheard.length > 30 ? ` and ${unheard.length - 30} more` : ''}.` : ''
+    ].filter(Boolean).join('\n'))]
+  }
+
+  /** How it is said, not only what. */
+  private async listen(name: string | undefined, { from = 0, to = Infinity }: { from?: number; to?: number }): Promise<AgentContent[]> {
     const { dir, meta } = await this.at(name)
+    const { captions } = meta.project
+    if (!captions) throw new Error('Nobody has listened to this recording yet. Use make_captions, then this again.')
+    const levels = await this.host.levels(dir, meta)
+    let end = Math.min(to, meta.manifest.durationSec)
+    let made = ''
+    for (;;) {
+      const { usual, lines, takes } = deliveryOf(captions.segments, levels, { from, to: end })
+      if (lines.length === 0) return [text('Nobody speaks there.')]
+      made = rows({
+        note: `loudness is in decibels against what is usual for this speaker, pauses in seconds.${end < Math.min(to, meta.manifest.durationSec) ? ` This is only until ${end} s, or it would be too much at once. Go on with from: ${end}.` : ''}`,
+        usual, takes: takes.length > 0 ? takes : undefined, lines
+      })
+      if (made.length <= MOST_TEXT || end - from < 10) return [text(made)]
+      end = Math.floor(from + (end - from) * Math.min(0.9, MOST_TEXT / made.length))
+    }
+  }
+
+  private async styles(name: string | undefined, { save, for_new: forNew, remove }: { save?: string; for_new?: string; remove?: string }, who: string): Promise<AgentContent[]> {
+    const did: string[] = []
+    if (save !== undefined) {
+      const { dir, meta } = await this.at(name)
+      await this.host.saveStyle(dir, meta, save)
+      did.push(`saved the style “${save.trim()}”`)
+    }
+    if (forNew !== undefined) {
+      this.host.setUsualStyle(forNew.trim() || null)
+      did.push(forNew.trim() ? `chose “${forNew.trim()}” for new recordings` : 'chose no style for new recordings')
+    }
+    if (remove !== undefined) {
+      if (!this.host.styles().includes(remove)) throw new Error(`There is no style "${remove}"; there is ${this.host.styles().join(', ') || 'none'}.${did.length > 0 ? ` Done before that: ${did.join(', ')}.` : ''}`)
+      await this.host.removeStyle(remove)
+      did.push(`deleted the style “${remove}”`)
+    }
+    if (did.length > 0) this.host.tell(`${who} ${did.join(', ')}.`)
+    const all = this.host.styles()
+    return [text([
+      did.length > 0 ? `Done: ${did.join(', ')}.` : '',
+      all.length > 0 ? rows({ styles: all, for_new_recordings: this.host.usualStyle() ?? 'none' }) : 'There are no saved styles yet.'
+    ].filter(Boolean).join('\n'))]
+  }
+
+  /** The recording as it would be after an edit that nobody makes. */
+  private async tried(dir: string, meta: RecordingMeta, ask: EditRequest | undefined, silences: CutRange[]): Promise<{ meta: RecordingMeta; notes: string[] }> {
+    if (ask === undefined) return { meta, notes: [] }
+    const not = Object.keys(ask).filter((k) => NOT_TO_TRY.includes(k) || k === 'recording')
+    const problems = [...not.map((k) => `try.${k}: this cannot be tried, only edited`), ...problemsOf(toolOf('edit')!.inputSchema, ask, 'try')]
+    if (problems.length > 0) throw new Error(`Nothing was done:\n${problems.map((p) => `- ${p}`).join('\n')}`)
+    const { project, warnings } = applyEdit(meta, silences, ask)
+    return { meta: { ...meta, project }, notes: warnings }
+  }
+
+  private async picture(name: string | undefined, { at, try: ask }: { at: number; try?: EditRequest }, who: string): Promise<AgentContent[]> {
+    this.free()
+    const { dir, meta: now } = await this.at(name)
+    const { durationSec } = now.manifest
+    if (at > durationSec) throw new Error(`The recording ends at ${sec(durationSec)} s; there is nothing at ${at}.`)
+    const silences = await this.host.silences(dir, now)
+    const { meta, notes } = await this.tried(dir, now, ask, silences)
+    const { jpeg, width, height } = await takePicture({ stills: this.host.stills, media: this.host.media(dir, meta) }, meta, silences, at)
+    const path = await this.host.savePicture(meta, at, jpeg)
+    this.host.tell(`${who} saved a picture.`)
+    return [text([`Saved ${path} (${width} x ${height}).`, ...notes.map((n) => `Note: ${n}`)].join('\n'))]
+  }
+
+  private async look(name: string | undefined, { at, across, raw = false, try: ask }: { at?: number[]; across?: number[]; raw?: boolean; try?: EditRequest }): Promise<AgentContent[]> {
+    this.free()
+    if (raw && ask) throw new Error('raw shows the recorded screen without any edits; leave it out with try.')
+    const { dir, meta: now } = await this.at(name)
+    const silences = await this.host.silences(dir, now)
+    const { meta, notes } = await this.tried(dir, now, ask, silences)
     const { manifest: { durationSec, screen }, project } = meta
-    const timeline = effectiveTimeline(await this.host.silences(dir, meta), project, durationSec)
+    const timeline = effectiveTimeline(silences, project, durationSec)
     const late = [...(at ?? []), ...(across ?? [])].filter((t) => t > durationSec)
     if (late.length > 0) throw new Error(`The recording ends at ${sec(durationSec)} s; there is nothing at ${late.join(', ')}.`)
     if (raw && across) throw new Error('across shows the finished video; use at with raw.')
@@ -344,13 +460,9 @@ export class AgentService {
       return sec(timeline?.toOld(t) ?? t)
     })))].sort((a, b) => a - b)
     const out = pictureSize(screen, raw ? '16:9' : project.aspect)
-    const draw = (of: Pick<StillsRequest, 'at' | 'out' | 'raw' | 'columns'>): Promise<Uint8Array[]> => {
-      const request = { meta, media: this.host.media(dir, meta), cuts: timeline?.cuts ?? [], speeds: timeline?.speeds ?? [], aspect: project.aspect ?? '16:9', ...of }
-      return this.host.stills({ ...request, software: false }).catch((e) => {
-        console.error('pictures failed, trying again in software:', e)
-        return this.host.stills({ ...request, software: true })
-      })
-    }
+    const draw = (of: Pick<StillsRequest, 'at' | 'out' | 'raw' | 'columns'>): Promise<Uint8Array[]> =>
+      stillsSafely(this.host.stills, { meta, media: this.host.media(dir, meta), cuts: timeline?.cuts ?? [], speeds: timeline?.speeds ?? [], aspect: project.aspect ?? '16:9', ...of })
+    const tried = ask ? [text(['Only tried, nothing is changed. Use edit with the same fields to make it so.', ...notes.map((n) => `Note: ${n}`)].join('\n'))] : []
     const image = (jpeg: Uint8Array): AgentContent => ({ type: 'image', data: Buffer.from(jpeg).toString('base64'), mimeType: 'image/jpeg' })
     const sheets: AgentContent[] = []
     if (across) {
@@ -366,11 +478,11 @@ export class AgentService {
           ...shown.map((n, i) => `${i + 1}: ${sec(n)} s, from ${sec(timeline?.toOld(n) ?? n)} s of the recording, zoom ${sec(cameraAt(camera, n).zoom)}`)
         ].join('\n')), image(jpeg!))
       }
-      if (moments.length === 0) return sheets
+      if (moments.length === 0) return [...tried, ...sheets]
     }
     const pictures = await draw({ at: moments, out, raw })
     const factor = screen.width / out.width
-    return [...pictures.flatMap((jpeg, i): AgentContent[] => {
+    return [...tried, ...pictures.flatMap((jpeg, i): AgentContent[] => {
       const t = moments[i]!
       const gone = timeline?.cuts.some((c) => t > c.start && t < c.end)
       const about = raw
@@ -436,6 +548,26 @@ export class AgentService {
       ...inside.map((w) => `Note: ${w}`),
       ...((files.micAudio || files.systemAudio) && !project.captions ? ['Note: it has no captions, and most people watch shorts without sound. make_captions with its name makes them.'] : [])
     ].join('\n'))]
+  }
+
+  private async version(name: string | undefined, title: string, who: string): Promise<AgentContent[]> {
+    const { dir, meta } = await this.at(name)
+    if (!title.trim()) throw new Error('Nothing was made: title needs one.')
+    const made = basename(await this.host.makeVersion(dir, meta, title.trim()))
+    this.host.tell(`${who} made another version: ${title.trim()}. It is with your recordings.`)
+    return [text(`Made ${made}. It has the same edits as ${basename(dir)}, which stays as it is. Use every tool with recording: "${made}"; open_recording shows it to the user.`)]
+  }
+
+  private importVideo({ file, title }: { file: string; title?: string }, who: string): Promise<AgentContent[]> {
+    this.free()
+    const giveUp = new AbortController()
+    return this.start('import', file, async () => giveUp.abort(), async (say) => {
+      const dir = await this.host.importVideo(file, title, (part) => say(`${Math.floor(part * 100)}%`), giveUp.signal)
+      const { meta } = await this.host.read(basename(dir))
+      const { durationSec, screen, files } = meta.manifest
+      this.host.tell(`${who} imported ${meta.project.title ?? 'a video'}. It is with your recordings.`)
+      return `Made ${basename(dir)} out of it: ${sec(durationSec)} s, ${screen.width} x ${screen.height}, ${files.micAudio ? 'with sound. make_captions tells what is said in it.' : 'without sound.'}`
+    })
   }
 
   private async steps(dir: string): Promise<UndoStep[]> {
@@ -567,12 +699,14 @@ function pictureSize(screen: ScreenSize, aspect: ProjectFile['aspect'], longer =
 function describe(a: EditRequest): string {
   const n = (all: unknown[] | undefined, what: string): string[] => (all ? [`${all.length} ${what}`] : [])
   const zooms = [...(a.add_zooms ?? []), ...(a.change_zooms ?? []), ...(a.remove_zooms ?? [])]
+  const texts = [...(a.add_texts ?? []), ...(a.change_texts ?? []), ...(a.remove_texts ?? [])]
+  const marks = [...(a.add_marks ?? []), ...(a.change_marks ?? []), ...(a.remove_marks ?? [])]
   const tops = [...(a.add_overlays ?? []), ...(a.change_overlays ?? []), ...(a.remove_overlays ?? [])]
   return [
-    ...n(a.cut, 'cut'), ...n(a.restore, 'brought back'), ...(a.trim ? ['new beginning and end'] : []),
-    ...(a.speeds ? ['speed'] : []), ...n(a.hide, a.hide?.length === 1 ? 'place hidden' : 'places hidden'), ...n(a.unhide, 'shown again'),
+    ...n(a.cut, 'cut'), ...n(a.cut_said, a.cut_said?.length === 1 ? 'line cut out' : 'lines cut out'), ...n(a.restore, 'brought back'), ...(a.trim ? ['new beginning and end'] : []),
+    ...(a.speeds ? ['speed'] : []), ...(a.volumes ? ['loudness'] : []), ...n(a.hide, a.hide?.length === 1 ? 'place hidden' : 'places hidden'), ...n(a.unhide, 'shown again'),
     ...n(zooms.length > 0 ? zooms : undefined, zooms.length === 1 ? 'zoom' : 'zooms'),
-    ...(a.views ? ['face and screen'] : []), ...(a.camera_moves ? ['camera'] : []), ...(a.captions ? ['captions'] : []), ...n(tops.length > 0 ? tops : undefined, tops.length === 1 ? 'picture on top' : 'pictures on top'), ...(a.style ? ['style'] : []), ...(a.chapters ? ['chapters'] : []), ...n(a.comments, a.comments?.length === 1 ? 'comment answered' : 'comments answered'), ...(a.look ? ['look'] : []), ...(a.behavior ? ['movement and sound'] : [])
+    ...(a.views ? ['face and screen'] : []), ...(a.camera_moves ? ['camera'] : []), ...(a.captions ? ['captions'] : []), ...n(tops.length > 0 ? tops : undefined, tops.length === 1 ? 'picture on top' : 'pictures on top'), ...n(texts.length > 0 ? texts : undefined, texts.length === 1 ? 'text' : 'texts'), ...n(marks.length > 0 ? marks : undefined, marks.length === 1 ? 'mark' : 'marks'), ...(a.style ? ['style'] : []), ...(a.chapters ? ['chapters'] : []), ...n(a.comments, a.comments?.length === 1 ? 'comment answered' : 'comments answered'), ...(a.look ? ['look'] : []), ...(a.behavior ? ['movement and sound'] : [])
   ].join(', ')
 }
 

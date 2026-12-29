@@ -5,7 +5,9 @@ import type { CursorState } from './cursor'
 import { partFor, type Closeness } from '../planner/webcamBubble'
 import type { Layout } from './layout'
 import { hiding } from './hide'
+import { drawMarks, type SceneMark } from './marks'
 import { inside } from './overlays'
+import { drawText, type SceneText } from './texts'
 import { sweep, type ComposeClick, type ComposeInput, type Optics, type Shot, type Texture } from './optics'
 import { drawWallpaper, wallpaperOf } from './wallpapers'
 import { gradientOf, type RenderStyle, type Rgb } from './style'
@@ -212,6 +214,10 @@ export interface SceneFrame {
   webcam: { picture: Picture; rect: Rect; /** absent = all of its picture */ near?: Closeness } | null
   /** pictures on top, the lowest first */
   overlays?: SceneOverlay[]
+  /** words on top of everything but the captions, the lowest first */
+  texts?: SceneText[]
+  /** what points at places of the screen */
+  marks?: SceneMark[]
   /** the user's own background picture; `key` names it */
   backdropImage?: (Picture & { key: string }) | null
 }
@@ -222,6 +228,7 @@ export interface Point {
 }
 
 export const CAPTION_FONT = 'Zoomies Caption'
+export const captionFont = (size: number): string => `700 ${size}px "${CAPTION_FONT}", "Segoe UI", system-ui, sans-serif`
 
 const css = (c: Rgb, a = 1): string => `rgba(${c.r}, ${c.g}, ${c.b}, ${a})`
 
@@ -737,14 +744,13 @@ function captionOf(kit: SceneKit, f: SceneFrame, c: Rect): { key: string; layer:
 
   const measureCtx = kit.scratchLayer(16, 16).ctx
   let size = baseSize
-  const fontOf = (sz: number): string => `700 ${sz}px "${CAPTION_FONT}", "Segoe UI", system-ui, sans-serif`
-  measureCtx.font = fontOf(size)
+  measureCtx.font = captionFont(size)
   let widths = lines.map((l) => measureCtx.measureText(l.text).width)
   let blockW = Math.max(...widths)
   const room = c.w * 0.92 - size
   if (blockW > room && room > 0) {
     size *= room / blockW
-    measureCtx.font = fontOf(size)
+    measureCtx.font = captionFont(size)
     widths = lines.map((l) => measureCtx.measureText(l.text).width)
     blockW = Math.max(...widths)
   }
@@ -761,7 +767,7 @@ function captionOf(kit: SceneKit, f: SceneFrame, c: Rect): { key: string; layer:
   const layer = kit.keptLayer(key, bw, bh, (ctx) => {
     ctx.textBaseline = 'alphabetic'
     ctx.textAlign = 'left'
-    ctx.font = fontOf(size)
+    ctx.font = captionFont(size)
     ctx.fillStyle = css(style.captionBgColor, style.captionBgAlpha)
     roundRect(ctx, 1, 1, w, h, size * 0.42)
     ctx.fill()
@@ -819,6 +825,7 @@ function drawScreen(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
   const toY = (y: number): number => c.y + ((y - view.y) / view.h) * c.h
   // grow with the zoom, but less than the picture does
   const grow = Math.sqrt(Math.max(1, f.screen.height / view.h))
+  if (f.marks) drawMarks(ctx, f.marks, c, view, f.screen, k)
   drawClicks(ctx, f, toX, toY, k * grow)
   if (f.cursor?.visible) {
     const seen = (v: Rect, p: Point): Point => ({ x: c.x + ((p.x - v.x) / v.w) * c.w, y: c.y + ((p.y - v.y) / v.h) * c.h })
@@ -880,16 +887,35 @@ function drawOverlay(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, o: SceneOverlay):
   ctx.restore()
 }
 
+/** A card that is all there hides everything, too. */
+const cardHides = (f: SceneFrame): boolean => f.texts?.some((t) => t.look === 'card' && t.alpha >= 1) ?? false
+
+/** Words in dark letters are easier to read on this background. */
+function isBright({ style }: SceneFrame): boolean {
+  if (style.backdrop !== 'solid' && style.backdrop !== 'gradient') return false
+  const { r, g, b } = style.background
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62
+}
+
+function drawTexts(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
+  for (const t of f.texts ?? []) {
+    drawText(ctx, t, f.out, {
+      font: captionFont, measuring: () => kit.scratchLayer(16, 16).ctx, kept: (key, w, h, paint) => kit.keptLayer(key, w, h, paint),
+      background: () => bareBackground(kit, f), bright: isBright(f)
+    }, kit)
+  }
+}
+
 /**
  * Try to render the complete frame in one WebGL2 pass. Returns the WebGL2
  * OffscreenCanvas (exact size `f.out`) ready for VideoFrame or a single blit,
  * or null when the frame needs the 2D canvas path (no GPU, magnifying glass,
- * overlays on top, or mid-transition layout).
+ * overlays, words or marks on top, or mid-transition layout).
  */
 export function composeScene(kit: SceneKit, scene: SceneFrame): HTMLCanvasElement | OffscreenCanvas | null {
   const f = withoutHidden(kit, scene)
   const { optics } = kit
-  if (!optics || f.glass || (f.overlays && f.overlays.length > 0)) return null
+  if (!optics || f.glass || (f.overlays && f.overlays.length > 0) || f.texts || f.marks) return null
   const { style, view, uiScale: k, layout } = f
   if (layout && !layout.still) return null
   const covered = layout?.covered === true
@@ -1053,7 +1079,7 @@ export function drawScene(ctx: Ctx2D, kit: SceneKit, scene: SceneFrame): void {
   const blurred = style.backdrop === 'blur'
 
   const overlays = f.overlays ?? []
-  const covered = overlays.some(hides)
+  const covered = overlays.some(hides) || cardHides(f)
   ctx.save()
   if (covered) {
     // the screen under it would be drawn for nothing
@@ -1088,6 +1114,7 @@ export function drawScene(ctx: Ctx2D, kit: SceneKit, scene: SceneFrame): void {
   for (const o of overlays) if (under(o)) drawOverlay(ctx, kit, f, o)
   if (!layout?.covered && !overlays.some((o) => hides(o) && !under(o))) drawWebcam(ctx, kit, f, frame)
   for (const o of overlays) if (!under(o)) drawOverlay(ctx, kit, f, o)
+  drawTexts(ctx, kit, f)
   drawCaption(ctx, kit, f, frame)
   ctx.restore()
 }

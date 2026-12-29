@@ -5,6 +5,8 @@ import { record, redo, startHistory, undo } from '../shared/edit/history'
 import { rateFor, setSpeed } from '../shared/edit/speeds'
 import { clock } from '../shared/edit/timeAxis'
 import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
+import { retext } from '../shared/ai/apply'
+import { partsSaid, replaceWords } from '../shared/ai/said'
 import { STOPPED } from '../shared/ai/assistant'
 import { NEXT_ROUND } from '../shared/ai/standard'
 import { summaryOf, withStep, type Step, type WishSummary } from '../shared/ai/summary'
@@ -15,7 +17,8 @@ import { timelineKeyOf } from '../shared/render/scenePlan'
 import type { RecordingMeta } from '../shared/recording/io'
 import { sameProject, sanitizeProject } from '../shared/recording/project'
 import { applyStyle } from '../shared/recording/styles'
-import type { Chapter, HiddenArea, Overlay, ProjectFile, Rect, SceneView, TimeRange, VideoComment } from '../shared/recording/types'
+import { setVolume, type SoundTrack } from '../shared/edit/volumes'
+import { TEXT_AT, type CaptionSegment, type Chapter, type HiddenArea, type Mark, type MarkKind, type Overlay, type ProjectFile, type Rect, type SceneView, type TextOnTop, type TimeRange, type VideoComment } from '../shared/recording/types'
 import type { PlayerTime, PreviewPlayer, VoiceState } from './player'
 import { api, currentAssistantName, dateOf, failed, messageOf, showRecording, toast } from './store'
 
@@ -29,11 +32,15 @@ export type Selection =
   | { kind: 'overlay'; id: string }
   /** a place of the screen that nobody may read */
   | { kind: 'hidden'; id: string }
+  /** words on top of the video */
+  | { kind: 'text'; id: string }
+  /** what points at a place of the screen */
+  | { kind: 'mark'; id: string }
   /** the stretch that goes by faster around this moment */
   | { kind: 'speed'; at: number }
   | null
 
-export const PANELS = ['ask', 'cuts', 'zoom', 'camera', 'cursor', 'look', 'captions', 'chapters', 'audio', 'top', 'hide'] as const
+export const PANELS = ['ask', 'cuts', 'zoom', 'camera', 'cursor', 'look', 'captions', 'chapters', 'audio', 'text', 'top', 'hide'] as const
 export type Panel = (typeof PANELS)[number]
 
 /** A wish that was typed into the editor, and what became of it. */
@@ -58,6 +65,9 @@ const NEW_ZOOM_SEC = 2.5
 const NEW_ZOOM_SCALE = 1.8
 /** a new picture on top stays this long */
 const PICTURE_SEC = 4
+/** a new text or mark, too */
+const NEW_TEXT_SEC = 4
+const NEW_MARK_SEC = 3
 /** what is marked at first when a cut is begun without a marked part */
 const NEW_CUT_SEC = 2
 
@@ -92,12 +102,14 @@ export class EditorSession {
   readonly selectedView
   readonly selectedOverlay
   readonly selectedHidden
+  readonly selectedText
+  readonly selectedMark
   readonly selectedSpeed
-  /** the next drag in the preview draws a place to hide */
-  readonly hiding = signal(false)
+  /** the next drag in the preview draws a place to hide, or one to point at */
+  readonly toDraw = signal<'hide' | MarkKind | null>(null)
   /** leaving the panel ends it */
-  readonly drawing = computed(() => this.hiding.value && this.panel.value === 'hide')
-  readonly looking = signal<'waits' | 'short' | null>(null)
+  readonly drawing = computed(() => (this.panel.value === (this.toDraw.value === 'hide' ? 'hide' : 'text') ? this.toDraw.value : null))
+  readonly looking = signal<'waits' | 'short' | 'picture' | null>(null)
   /** the finished video against the recording; null = nothing is cut */
   readonly timeline
   /** the chapter that was just added, by its time: its title is waiting to be typed */
@@ -177,6 +189,14 @@ export class EditorSession {
       const s = this.selection.value
       return s?.kind === 'hidden' ? (this.project.value.hidden?.find((h) => h.id === s.id) ?? null) : null
     })
+    this.selectedText = computed(() => {
+      const s = this.selection.value
+      return s?.kind === 'text' ? (this.project.value.texts?.find((t) => t.id === s.id) ?? null) : null
+    })
+    this.selectedMark = computed(() => {
+      const s = this.selection.value
+      return s?.kind === 'mark' ? (this.project.value.marks?.find((m) => m.id === s.id) ?? null) : null
+    })
     this.selectedSpeed = computed(() => {
       const s = this.selection.value
       return s?.kind === 'speed' ? (this.project.value.speeds?.find((x) => s.at >= x.start && s.at < x.end) ?? null) : null
@@ -191,7 +211,7 @@ export class EditorSession {
     let lastViews: ViewStretch[] | null = null
     this.views = computed<ViewStretch[] | null>(() => {
       const p = this.project.value
-      if (!load.media.webcam || p.webcamBubble?.enabled === false) {
+      if (!load.media.webcam || p.webcamBubble?.enabled === false || this.meta.manifest.cameraOnly) {
         lastViewsKey = ''
         return (lastViews = null)
       }
@@ -229,6 +249,8 @@ export class EditorSession {
     const top = this.selectedOverlay.value
     const hidden = this.selectedHidden.value
     const fast = this.selectedSpeed.value
+    const text = this.selectedText.value
+    const mark = this.selectedMark.value
     return {
       dir: this.dir, at: this.time.value.moment, playing: this.playing.value,
       selected:
@@ -238,6 +260,8 @@ export class EditorSession {
         : view ? { kind: 'view', start: view.start, end: view.end, view: view.view }
         : top ? { kind: 'overlay', id: top.id, start: top.start, end: top.end }
         : hidden ? { kind: 'hidden', id: hidden.id, start: hidden.start, end: hidden.end }
+        : text ? { kind: 'text', id: text.id, start: text.start, end: text.end }
+        : mark ? { kind: 'mark', id: mark.id, start: mark.start, end: mark.end }
         : fast ? { kind: 'faster', start: fast.start, end: fast.end }
         : null
     }
@@ -436,7 +460,7 @@ export class EditorSession {
     const during = s?.kind === 'range' ? s.range : { start: 0, end: this.duration }
     const id = `own-${Date.now().toString(36)}`
     this.edit((p) => ({ ...p, hidden: [...(p.hidden ?? []), { id, ...during, ...at }] }))
-    this.hiding.value = false
+    this.toDraw.value = null
     this.selectHidden(id)
   }
   changeHidden(h: HiddenArea, change: Partial<HiddenArea>, key: string | null = null): void {
@@ -457,7 +481,73 @@ export class EditorSession {
     this.player.value?.pause()
     this.panel.value = 'hide'
     if (this.selection.value?.kind === 'hidden') this.selection.value = null
-    this.hiding.value = true
+    this.toDraw.value = 'hide'
+  }
+
+  // ---------- texts and marks ----------
+
+  /** The marked part, or a while from the playhead on. */
+  private partFor(sec: number): TimeRange {
+    const s = this.selection.value
+    if (s?.kind === 'range') return s.range
+    const start = Math.max(0, Math.min(this.time.value.moment, this.duration - 1))
+    return { start, end: Math.min(this.duration, start + sec) }
+  }
+  addText(): void {
+    this.player.value?.pause()
+    const id = `own-${Date.now().toString(36)}`
+    const during = this.partFor(NEW_TEXT_SEC)
+    this.edit((p) => ({ ...p, texts: [...(p.texts ?? []), { id, ...during, text: 'Your text', look: 'label', ...TEXT_AT }] }))
+    this.selectText(id)
+  }
+  changeText(t: TextOnTop, change: Partial<TextOnTop>, key: string | null = null): void {
+    this.edit((p) => ({ ...p, texts: p.texts?.map((x) => (x.id === t.id ? { ...x, ...change } : x)) }), key && `${key}:${t.id}`)
+  }
+  deleteText(t: TextOnTop): void {
+    this.edit((p) => ({ ...p, texts: p.texts?.filter((x) => x.id !== t.id) }))
+    this.selection.value = null
+  }
+  selectText(id: string): void {
+    this.selection.value = { kind: 'text', id }
+    this.panel.value = 'text'
+    this.showInside(this.selectedText.value)
+  }
+  beginMark(kind: MarkKind): void {
+    this.player.value?.pause()
+    this.panel.value = 'text'
+    if (this.selection.value?.kind !== 'range') this.selection.value = null
+    this.toDraw.value = kind
+  }
+  addMark(kind: MarkKind, at: Rect): void {
+    const id = `own-${Date.now().toString(36)}`
+    const during = this.partFor(NEW_MARK_SEC)
+    this.edit((p) => ({ ...p, marks: [...(p.marks ?? []), { id, ...during, kind, ...at }] }))
+    this.toDraw.value = null
+    this.selectMark(id)
+  }
+  changeMark(m: Mark, change: Partial<Mark>, key: string | null = null): void {
+    this.edit((p) => ({ ...p, marks: p.marks?.map((x) => (x.id === m.id ? { ...x, ...change } : x)) }), key && `${key}:${m.id}`)
+  }
+  deleteMark(m: Mark): void {
+    this.edit((p) => ({ ...p, marks: p.marks?.filter((x) => x.id !== m.id) }))
+    this.selection.value = null
+  }
+  selectMark(id: string): void {
+    this.selection.value = { kind: 'mark', id }
+    this.panel.value = 'text'
+    this.showInside(this.selectedMark.value)
+  }
+  /** Go to where it is fully there, if the playhead is outside. */
+  private showInside(r: TimeRange | null): void {
+    const { moment } = this.time.value
+    if (r && !this.playing.value && (moment < r.start + 0.3 || moment >= r.end - 0.3)) this.player.value?.seekMoment(Math.min(r.start + 0.5, (r.start + r.end) / 2))
+  }
+
+  // ---------- loudness ----------
+
+  /** Louder, quieter or silent for a part only; times the loudness of the whole video. */
+  setVolume(range: TimeRange, change: Partial<Record<SoundTrack, number>>, key: string | null = null): void {
+    this.edit((p) => setVolume(p, range, change), key && `${key}:${range.start}`)
   }
 
   // ---------- shorts ----------
@@ -472,6 +562,22 @@ export class EditorSession {
       toast('info', 'The short is with your recordings. This video stays as it is.', { label: 'Open it', run: () => void showRecording({ dir }) })
     } catch (e) {
       failed('Could not make the short.')(e)
+    } finally {
+      this.looking.value = null
+    }
+  }
+
+  /** This moment of the finished video, as a large picture in the folder for videos. */
+  async savePicture(): Promise<void> {
+    if (this.looking.value) return
+    this.looking.value = 'picture'
+    this.player.value?.pause()
+    try {
+      await this.flush()
+      const path = await api.savePicture(this.dir, this.time.value.moment)
+      toast('info', 'The picture is with your videos.', { label: 'Show in folder', run: () => void api.revealInFolder(path) })
+    } catch (e) {
+      failed('Could not save the picture.')(e)
     } finally {
       this.looking.value = null
     }
@@ -645,6 +751,22 @@ export class EditorSession {
   }
 
   // ---------- captions ----------
+
+  /** the part of the recording that a line of the captions takes */
+  lineOf(s: CaptionSegment): TimeRange {
+    return partsSaid(this.project.value.captions?.segments ?? [], new Set([s.id]), this.duration)[0] ?? { start: s.startSec, end: s.endSec }
+  }
+  /** Write a word another way wherever it was said; returns how often it was there. */
+  replaceWord(find: string, by: string): number {
+    let times = 0
+    const segments = (this.project.value.captions?.segments ?? []).flatMap((s) => {
+      const made = replaceWords(s.text, find, by)
+      times += made.times
+      return made.times === 0 ? [s] : made.text ? [retext(s, made.text)] : []
+    })
+    if (times > 0) this.edit((p) => ({ ...p, captions: { ...p.captions!, segments } }))
+    return times
+  }
 
   async makeCaptions(): Promise<void> {
     if (this.captioning.value) return

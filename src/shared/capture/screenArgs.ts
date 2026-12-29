@@ -11,6 +11,8 @@ export interface ScreenTarget {
   fps: number
   /** the captured area in physical pixels of the whole desktop */
   area: Rect
+  /** only a part of a monitor is captured: all of the monitor, in the same pixels */
+  within?: Rect
   /** Windows: handle of the monitor to capture */
   hmonitor?: string
   /** Windows: handle of the window to capture (instead of a monitor) */
@@ -41,14 +43,16 @@ export function captureMethods(t: ScreenTarget): CaptureMethod[] {
       }
     ]
   }
-  const download = 'hwdownload,format=bgra'
+  // these always deliver the whole monitor
+  const { within } = t
+  const download = `hwdownload,format=bgra${within ? `,crop=${w}:${h}:${x - within.x}:${y - within.y}` : ''}`
   const methods: CaptureMethod[] = []
   const target = t.hwnd ? `hwnd=${t.hwnd}` : t.hmonitor ? `hmonitor=${t.hmonitor}` : null
   if (target) {
     // Windows skips a picture that comes sooner than this allows. On a 75 Hz screen a limit
     // of 60 lost a quarter of every movement, so there is room for faster screens; on very
     // large ones that would be more than encoders and players can take
-    const rate = w * h <= 2560 * 1600 ? t.fps * 2 : t.fps
+    const rate = (within ?? t.area).w * (within ?? t.area).h <= 2560 * 1600 ? t.fps * 2 : t.fps
     // a window that is resized while recording is scaled to fit its first size
     const fit = t.hwnd ? `:width=${w}:height=${h}:resize_mode=scale_aspect` : ''
     // Windows hands over a picture only when something changes. They are taken as they
@@ -99,6 +103,11 @@ export function livePictureArgs(t: ScreenTarget, limits?: LivePictureLimits): { 
   const even = (v: number): number => Math.max(2, Math.floor((v * shrink) / 2) * 2)
   const width = even(w)
   const height = even(h)
+  // of a part, the whole monitor is shrunk as much, and the part cut out of that
+  const { within } = t
+  const all = within ? { width: even((within.w * width) / w / shrink), height: even((within.h * height) / h / shrink) } : { width, height }
+  const at = (from: number, size: number, room: number): number => Math.min(room, Math.max(0, Math.floor((from * size) / 2) * 2))
+  const cut = within ? `crop=${width}:${height}:${at((t.area.x - within.x) / within.w, all.width, all.width - width)}:${at((t.area.y - within.y) / within.h, all.height, all.height - height)},` : ''
   return {
     width,
     height,
@@ -107,8 +116,8 @@ export function livePictureArgs(t: ScreenTarget, limits?: LivePictureLimits): { 
       // the limit is twice what is wanted, for the same reason as in captureMethods; equal pictures
       // are left out, or showing one on the filmed screen would cause the next, without end.
       // NV12 comes last: mpdecimate does not know it, and what follows it would be yuv420p
-      `gfxcapture=${target}:capture_cursor=1:max_framerate=${maxRate}:width=${width}:height=${height}:resize_mode=scale_aspect,` +
-        'hwdownload,format=bgra,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,mpdecimate=hi=0:lo=0:frac=0,format=nv12[v]',
+      `gfxcapture=${target}:capture_cursor=1:max_framerate=${maxRate}:width=${all.width}:height=${all.height}:resize_mode=scale_aspect,` +
+        `hwdownload,format=bgra,${cut}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,mpdecimate=hi=0:lo=0:frac=0,format=nv12[v]`,
       // one thread: with more, FFmpeg keeps each picture back until the next one comes, so a
       // window that stands still was never shown, and others were always one change behind
       '-map', '[v]', '-fps_mode', 'passthrough', '-threads', '1', '-f', 'rawvideo', '-flush_packets', '1', 'pipe:1'

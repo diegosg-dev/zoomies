@@ -23,6 +23,9 @@ export const EXAMPLES = {
       { id: 'top-2', start: 30, end: 36.5, file: 'intro.webm', kind: 'video', width: 1920, height: 1080, lengthSec: 6.5, transparent: true }
     ]
   },
+  texts: { texts: [{ id: 'text-1', start: 3, end: 7, text: 'Step 1: the settings', look: 'label', x: 0.5, y: 0.14 }] },
+  marks: { marks: [{ id: 'mark-1', start: 21, end: 24.5, kind: 'arrow', x: 1500, y: 900, w: 260, h: 70 }] },
+  volumes: { volumes: [{ start: 52, end: 53.2, mic: 0 }, { start: 90, end: 118, system: 0.3 }] },
   look: {
     title: 'A better title', aspect: '9:16', motion: { speed: 'calm', blur: 0.5 }, zoomStrength: 0.8,
     background: { color: '#5b5fd9', paddingPx: 48, cornerRadiusPx: 20, backdrop: 'gradient', wallpaper: 'ember' },
@@ -187,6 +190,24 @@ ${json(EXAMPLES.overlays)}
 \`place\`: its middle and its width as parts (0 to 1) of the finished picture; without it, it fills the picture. The
 voice goes on under it, and its own sound is not used. \`"camera": true\` keeps the small camera on top of it.
 For a file that is transparent add \`"transparent": true\`, or it gets a shadow like a window.
+
+## Words and marks on top
+
+A few words, on a dark \`label\`, \`plain\`, or on a \`card\` that covers the video. \`x\` and \`y\` are its middle in parts (0 to 1)
+of the finished picture:
+
+${json(EXAMPLES.texts)}
+
+A \`box\` around a place of the screen, an \`arrow\` to it, or a \`spotlight\` on it, in pixels of the recorded screen. It stays
+on its place when the picture zooms:
+
+${json(EXAMPLES.marks)}
+
+## Quieter and louder parts
+
+\`mic\` and \`system\` (the computer) are times the loudness of the whole video, 0 = silent, at most 2. They may not overlap:
+
+${json(EXAMPLES.volumes)}
 
 ## Look and sound
 

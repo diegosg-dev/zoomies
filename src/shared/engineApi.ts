@@ -50,6 +50,8 @@ export interface StillsRequest extends Omit<RenderRequest, 'fps' | 'steady'> {
   /** moments of the recording, in order */
   at: number[]
   raw: boolean
+  /** for a file that is kept: as little as possible is lost */
+  best?: boolean
   /** all of them numbered on one picture, this many next to each other; `out` is then the size of each */
   columns?: number
 }

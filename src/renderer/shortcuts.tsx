@@ -23,6 +23,7 @@ export const EDITOR_SHORTCUTS: ReadonlyArray<[keys: string, what: string]> = [
   ['X', 'Mark a part to cut out; again to cut it'],
   ['Z', 'Add a zoom at the playhead'],
   ['H', 'Hide something private on the screen'],
+  ['T', 'Write something on the video'],
   ['C', 'Begin a chapter at the playhead'],
   ['M', 'Write a comment for the AI at the playhead'],
   ['1', 'Your face from the playhead on; 2 for both, 3 for the screen'],

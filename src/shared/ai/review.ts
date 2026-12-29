@@ -143,6 +143,13 @@ export function reviewOf(meta: RecordingMeta, silences: CutRange[], sounds: Soun
       if (x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) say(e.t, 'camera in the way', `the small camera covers the click at x ${Math.round(e.x)}, y ${Math.round(e.y)}; camera_moves can put it into another corner`)
     }
   }
+  for (const { one: m, start, end } of plan.marks) {
+    const at = (start + end) / 2
+    const v = viewAt(plan, timeline?.toOld(at) ?? at)
+    const covered = plan.views?.stretches.some((s) => s.view === 'face' && s.start <= start && s.end >= end)
+    const [x, y] = [m.x + m.w / 2, m.y + m.h / 2]
+    if (covered || x < v.x || y < v.y || x > v.x + v.w || y > v.y + v.h) say(m.start, 'out of the picture', `${m.id} marks a place that ${covered ? 'is not seen while only the camera is' : 'the zoom does not show'}`)
+  }
   plan.views?.stretches.forEach((v, i, all) => {
     if (i > 0 && i < all.length - 1 && v.end - v.start < 1.5) say(timeline?.toOld(v.start + EPS) ?? v.start, 'camera', `the view "${v.view}" is only ${t(v.end - v.start)} long in the finished video`)
   })

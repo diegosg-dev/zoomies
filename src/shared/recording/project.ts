@@ -1,8 +1,9 @@
-import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, FACE_AT, MOST_CLOSER, MOST_COMMENT, MOST_EARLIER_SEC, MOST_RATE, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from './types'
+import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_MARK_COLOR, DEFAULT_WALLPAPER, FACE_AT, MARK_KINDS, MOST_CLOSER, MOST_COMMENT, MOST_EARLIER_SEC, MOST_RATE, MOST_TEXT_ON_TOP, MOST_VOLUME, NORMAL_STAY_SEC, TEXT_AT, TEXT_LOOKS, VIEWS, ZOOM_SPEEDS } from './types'
 import { addCameraMove } from '../edit/cameraMoves'
 import { addSpeed } from '../edit/speeds'
 import { addView } from '../edit/views'
-import type { BackgroundStyle, CameraMove, CaptionSegment, Chapter, CaptionsSettings, CaptionWord, HiddenArea, MotionSettings, Overlay, ProjectFile, SpeedRange, TimeRange, VideoComment, ViewRange, WebcamStyle, ZoomEdit } from './types'
+import { addVolume } from '../edit/volumes'
+import type { BackgroundStyle, CameraMove, CaptionSegment, Chapter, CaptionsSettings, CaptionWord, HiddenArea, Mark, MotionSettings, Overlay, ProjectFile, SpeedRange, TextOnTop, TimeRange, VideoComment, ViewRange, VolumeRange, WebcamStyle, ZoomEdit } from './types'
 
 const HEX = /^#?([0-9a-fA-F]{6})$/
 
@@ -154,6 +155,14 @@ const overlays = (v: unknown): Overlay[] =>
     }]
   }).slice(0, MOST_OVERLAYS)
 
+/** an id that was not used before in this list; `wanted` if that is one */
+const freshId = (seen: Set<string>, wanted: unknown, name: string, from: number): string => {
+  let id = typeof wanted === 'string' && /^[\w-]{1,40}$/.test(wanted) && !seen.has(wanted) ? wanted : ''
+  for (let n = from; !id; n++) if (!seen.has(`${name}-${n}`)) id = `${name}-${n}`
+  seen.add(id)
+  return id
+}
+
 const MOST_HIDDEN = 200
 const LARGEST_SCREEN = 20000
 /** Nothing is dropped without need: what was meant to be hidden would be seen. */
@@ -164,10 +173,7 @@ const hidden = (v: unknown): HiddenArea[] => {
     const r = range(one)
     const [x, y, w, hh] = [num(h.x, NaN, 0, LARGEST_SCREEN), num(h.y, NaN, 0, LARGEST_SCREEN), num(h.w, NaN, 0, LARGEST_SCREEN), num(h.h, NaN, 0, LARGEST_SCREEN)]
     if (!r || ![x, y, w, hh].every(Number.isFinite) || w === 0 || hh === 0) return []
-    let id = typeof h.id === 'string' && /^[\w-]{1,40}$/.test(h.id) && !seen.has(h.id) ? h.id : ''
-    for (let n = i + 1; !id; n++) if (!seen.has(`hide-${n}`)) id = `hide-${n}`
-    seen.add(id)
-    return [{ id, ...r, x, y, w, h: hh }]
+    return [{ id: freshId(seen, h.id, 'hide', i + 1), ...r, x, y, w, h: hh }]
   }).slice(0, MOST_HIDDEN)
 }
 
@@ -177,6 +183,44 @@ const speeds = (v: unknown): SpeedRange[] =>
     const rate = num((one as Partial<SpeedRange> | null)?.rate, 1, 1, MOST_RATE)
     return r && rate > 1 ? addSpeed(all, { ...r, rate }) : all
   }, [])
+
+const MOST_TEXTS = 200
+const texts = (v: unknown): TextOnTop[] => {
+  const seen = new Set<string>()
+  return (Array.isArray(v) ? v : []).flatMap((one, i): TextOnTop[] => {
+    const o = (typeof one === 'object' && one !== null ? one : {}) as Partial<TextOnTop>
+    const r = range(one)
+    const text = typeof o.text === 'string' ? o.text.replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').trim().slice(0, MOST_TEXT_ON_TOP) : ''
+    if (!r || !text) return []
+    return [{
+      id: freshId(seen, o.id, 'text', i + 1), ...r, text, look: oneOf(o.look, TEXT_LOOKS) ?? 'label',
+      x: num(o.x, TEXT_AT.x, 0, 1), y: num(o.y, TEXT_AT.y, 0, 1), ...option('size', o.size, 0.5, 3)
+    }]
+  }).slice(0, MOST_TEXTS)
+}
+
+const MOST_MARKS = 200
+const marks = (v: unknown): Mark[] => {
+  const seen = new Set<string>()
+  return (Array.isArray(v) ? v : []).flatMap((one, i): Mark[] => {
+    const m = (typeof one === 'object' && one !== null ? one : {}) as Partial<Mark>
+    const r = range(one)
+    const kind = oneOf(m.kind, MARK_KINDS)
+    const [x, y, w, h] = [m.x, m.y, m.w, m.h].map((n) => num(n, NaN, 0, LARGEST_SCREEN)) as [number, number, number, number]
+    if (!r || !kind || ![x, y, w, h].every(Number.isFinite) || w === 0 || h === 0) return []
+    const color = normalizeHex(m.color, DEFAULT_MARK_COLOR)
+    return [{ id: freshId(seen, m.id, 'mark', i + 1), ...r, kind, x, y, w, h, ...(kind !== 'spotlight' && color !== DEFAULT_MARK_COLOR ? { color } : {}) }]
+  }).slice(0, MOST_MARKS)
+}
+
+/** each is a part of a formula that FFmpeg takes as one long word, and Windows has a limit for those */
+const MOST_VOLUMES = 120
+const volumes = (v: unknown): VolumeRange[] =>
+  (Array.isArray(v) ? v : []).reduce<VolumeRange[]>((all, one) => {
+    const r = range(one)
+    const o = (one ?? {}) as Partial<VolumeRange>
+    return r ? addVolume(all, { ...r, mic: num(o.mic, 1, 0, MOST_VOLUME), system: num(o.system, 1, 0, MOST_VOLUME) }) : all
+  }, []).slice(0, MOST_VOLUMES)
 
 const MOST_MISTAKES = 500
 const moments = (v: unknown): number[] =>
@@ -283,6 +327,9 @@ export function sanitizeProject(input: unknown, prev?: ProjectFile): ProjectFile
   const cleanMoves = prev && p.cameraMoves === prev.cameraMoves ? (prev.cameraMoves ?? []) : cameraMoves(p.cameraMoves)
   const cleanOverlays = prev && p.overlays === prev.overlays ? (prev.overlays ?? []) : overlays(p.overlays)
   const cleanHidden = prev && p.hidden === prev.hidden ? (prev.hidden ?? []) : hidden(p.hidden)
+  const cleanTexts = prev && p.texts === prev.texts ? (prev.texts ?? []) : texts(p.texts)
+  const cleanMarks = prev && p.marks === prev.marks ? (prev.marks ?? []) : marks(p.marks)
+  const cleanVolumes = prev && p.volumes === prev.volumes ? (prev.volumes ?? []) : volumes(p.volumes)
   const cleanSpeeds = prev && p.speeds === prev.speeds ? (prev.speeds ?? []) : speeds(p.speeds)
   const cleanMistakes = prev && p.mistakes === prev.mistakes ? (prev.mistakes ?? []) : moments(p.mistakes)
   const cleanChapters = prev && p.chapters === prev.chapters ? (prev.chapters ?? []) : chapters(p.chapters)
@@ -322,6 +369,9 @@ export function sanitizeProject(input: unknown, prev?: ProjectFile): ProjectFile
     ...(title ? { title } : {}),
     ...filled('overlays', cleanOverlays),
     ...filled('hidden', cleanHidden),
+    ...filled('texts', cleanTexts),
+    ...filled('marks', cleanMarks),
+    ...filled('volumes', cleanVolumes),
     ...filled('speeds', cleanSpeeds),
     ...filled('mistakes', cleanMistakes),
     ...filled('chapters', cleanChapters),

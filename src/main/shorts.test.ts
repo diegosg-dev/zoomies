@@ -10,7 +10,7 @@ import { listRecordings } from '../shared/recorder/session'
 import { readRecordingMeta, writeRecordingMeta, type RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
 import { defaultProjectFile, type ProjectFile } from '../shared/recording/types'
-import { makeShort } from './shorts'
+import { makeShort, makeVersion } from './shorts'
 
 let root: string
 let from: string
@@ -64,5 +64,13 @@ describe('a short', () => {
     rmSync(join(from, 'mic.wav'))
     await expect(makeShort(root, from, meta, project)).rejects.toThrow('ENOENT')
     expect(existsSync(join(root, 'rec-1-short-1'))).toBe(false)
+  })
+
+  it('has a sister: another version of the whole recording with the same edits', async () => {
+    const dir = await makeVersion(root, from, meta, 'Long, calmer')
+    expect(dir).toBe(join(root, 'rec-1-version-1'))
+    const { comments: _, ...kept } = project
+    expect((await readRecordingMeta(dir)).project).toEqual(sanitizeProject({ ...kept, title: 'Long, calmer' }))
+    expect(statSync(join(dir, 'video.mp4')).ino).toBe(statSync(join(from, 'video.mp4')).ino)
   })
 })

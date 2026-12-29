@@ -1,5 +1,5 @@
 import { LANGUAGES } from '../captions/languages'
-import { ASPECTS, BACKDROPS, CORNERS, MOST_CLOSER, MOST_COMMENT, MOST_EARLIER_SEC, MOST_RATE, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from '../recording/types'
+import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_MARK_COLOR, MARK_KINDS, MOST_CLOSER, MOST_COMMENT, MOST_EARLIER_SEC, MOST_RATE, MOST_TEXT_ON_TOP, MOST_VOLUME, NORMAL_STAY_SEC, TEXT_LOOKS, VIEWS, ZOOM_SPEEDS } from '../recording/types'
 import { WALLPAPERS } from '../render/wallpapers'
 import { MOST_PLAN_IDEA, MOST_PLAN_TITLE, PLAN_STATES } from '../plans'
 import { MOST_PREFERENCE } from './preferences'
@@ -19,7 +19,10 @@ export interface Tool {
   annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }
 }
 
-export const TOOL_NAMES = ['list_recordings', 'open_recording', 'get_recording', 'look', 'check_video', 'edit', 'undo', 'make_captions', 'make_short', 'export', 'check_job', 'cancel_job', 'video_plans', 'plan_videos', 'topics', 'preferences'] as const
+export const TOOL_NAMES = [
+  'list_recordings', 'open_recording', 'search', 'import_video', 'get_recording', 'listen', 'look', 'check_video', 'edit', 'undo', 'styles', 'make_captions', 'make_short', 'make_version',
+  'save_picture', 'export', 'check_job', 'cancel_job', 'video_plans', 'plan_videos', 'topics', 'preferences'
+] as const
 export type ToolName = (typeof TOOL_NAMES)[number]
 
 /** more pictures at once would fill the memory of the program that asked */
@@ -29,6 +32,10 @@ export const MOST_SHEETS = 4
 /** seconds of the finished video around a moment; a cut lies between the two in the middle */
 export const SHEET_OFFSETS = [-1, -0.7, -0.4, -0.1, 0.1, 0.4, 0.7, 1]
 export const SHEET_COLUMNS = 4
+/** places a search tells at once */
+export const MOST_FOUND = 40
+/** what `edit` takes but `look` cannot try: it would leave files behind */
+export const NOT_TO_TRY: readonly string[] = ['add_overlays', 'style', 'comments']
 /** closer than this, text of an ordinary recording is only a blur */
 export const MOST_ZOOM = 5
 
@@ -70,9 +77,22 @@ const overlayPlace = {
   width: number(0.05, 1, 'part of the width of the finished picture; the height follows')
 }
 
+const textLook = {
+  look: choice(TEXT_LOOKS, 'label = on a dark label (normal), plain = letters with a shadow, card = the words on the background, covering the video, for a title or the beginning of a part'),
+  x: number(0, 1, 'its middle, 0 = left edge of the finished picture, 1 = right edge; normally 0.5. A card has its words in the middle'),
+  y: number(0, 1, 'its middle, 0 = top, 1 = bottom; normally 0.14. Captions are at the bottom'),
+  size: number(0.5, 3, '1 = normal')
+}
+const markPlace = { x: sec('left edge, pixels of the recorded screen'), y: sec('top edge'), w: number(1, 20000, 'width'), h: number(1, 20000, 'height') }
+const markLook = {
+  kind: choice(MARK_KINDS, 'box = a frame around it, arrow = points at it, spotlight = everything else gets darker'),
+  color: { type: 'string', maxLength: 7, description: `#rrggbb for box and arrow, normally ${DEFAULT_MARK_COLOR}` } as Schema
+}
+
 /** Every field of `edit` apart from the recording; ai/apply.ts carries them out. */
 export const EDIT_FIELDS: Record<string, Schema> = {
   cut: list(range, 'Parts to leave out. Cut between words: about 0.1 s before the first word that stays, 0.15 s after the last.'),
+  cut_said: list({ type: 'string' }, 'Ids of lines of speech from get_recording to leave out, instead of times: Zoomies cuts between the words by itself. For parts of a line use cut.'),
   restore: list(range, 'Parts to bring back that were cut, by hand, because of silence or because it was said again. Those come back whole.'),
   trim: object(span, ['start', 'end'], 'Where the video begins and ends.'),
   add_zooms: list(object({ ...span, ...place, ...zoomKind }, ['start', 'end', 'x', 'y', 'scale']), 'New zooms. They may not overlap others.'),
@@ -84,6 +104,10 @@ export const EDIT_FIELDS: Record<string, Schema> = {
   speeds: list(
     object({ ...span, rate: number(1, MOST_RATE, 'how many times faster, usually 4 to 8; 1 = as recorded again') }, ['start', 'end', 'rate']),
     'Parts that go by faster, for waiting: installing, loading, building. They have no sound and no pause is cut out of them, so begin after the last word and end before the next. check_video finds waiting.'
+  ),
+  volumes: list(
+    object({ ...span, voice: number(0, MOST_VOLUME, 'the microphone, times its loudness in the rest of the video: 0 = silent, 1 = as there'), computer_sound: number(0, MOST_VOLUME, 'the sound of the computer, the same way') }, ['start', 'end']),
+    'Parts that are quieter or louder: silence a cough or a siren under a picture that stays, or take the computer down while somebody speaks. What is not given stays. For the whole video use behavior.'
   ),
   hide: list(
     object({
@@ -110,7 +134,8 @@ export const EDIT_FIELDS: Record<string, Schema> = {
   captions: object({
     show: flag('burn captions into the video'),
     size: number(0.6, 1.8, '1 = normal'),
-    fix: list(object({ id: { type: 'string' }, text: { type: 'string', maxLength: 300 } }, ['id', 'text']), 'Correct misheard text by the id of the sentence. The same number of words keeps each word lit up in time.')
+    fix: list(object({ id: { type: 'string' }, text: { type: 'string', maxLength: 300 } }, ['id', 'text']), 'Correct misheard text by the id of the sentence. The same number of words keeps each word lit up in time.'),
+    replace: list(object({ find: { type: 'string', maxLength: 100 }, with: { type: 'string', maxLength: 100, description: 'empty takes the words out' } }, ['find', 'with']), 'A name or word that was misheard, corrected everywhere at once. Whole words; large and small letters do not matter.')
   }),
   add_overlays: list(
     object({
@@ -124,6 +149,18 @@ export const EDIT_FIELDS: Record<string, Schema> = {
     'Change overlays from get_recording. Only what is given changes.'
   ),
   remove_overlays: list({ type: 'string' }, 'Ids of overlays to remove.'),
+  add_texts: list(
+    object({ text: { type: 'string', maxLength: MOST_TEXT_ON_TOP, description: 'a few words, in the language of the video; \\n begins a new line' }, ...span, ...textLook }, ['text', 'start']),
+    'Words on top of the video: a title, the name of a step, a link, a correction of what was said. Without end they stay long enough to be read. They are not captions and nobody says them.'
+  ),
+  change_texts: list(object({ id: { type: 'string' }, text: { type: 'string', maxLength: MOST_TEXT_ON_TOP }, ...span, ...textLook }, ['id']), 'Change texts from get_recording. Only what is given changes.'),
+  remove_texts: list({ type: 'string' }, 'Ids of texts to remove.'),
+  add_marks: list(
+    object({ ...span, ...markPlace, ...markLook }, ['start', 'end', 'x', 'y', 'w', 'h', 'kind']),
+    'Show viewers where to look: x, y, w and h are the button, field or line itself, in pixels of the recorded screen (look with raw). A mark stays on its place while the picture zooms, but does not follow scrolling. Use them sparingly, for a few seconds, where a zoom is not enough.'
+  ),
+  change_marks: list(object({ id: { type: 'string' }, ...span, ...markPlace, ...markLook }, ['id']), 'Change marks from get_recording. Only what is given changes.'),
+  remove_marks: list({ type: 'string' }, 'Ids of marks to remove.'),
   style: { type: 'string', maxLength: 60, description: 'Name of a saved style of the user, from get_recording. Applied before everything else in this call.' },
   chapters: {
     type: 'array', minItems: 0, maxItems: 100,
@@ -184,12 +221,32 @@ export const TOOLS: readonly Tool[] = [
     inputSchema: object({ recording: { type: 'string', description: 'Name from list_recordings.' }, at: sec('also go to this moment, to show the user something') }, ['recording'])
   },
   {
+    name: 'search', title: 'Search what was said', annotations: reads,
+    description: 'Find where something is said, in all recordings or in one: to answer "where did I explain this", to pick the best place for a short, or to see whether a topic was covered already. Only recordings with captions can be searched; the answer names the others.',
+    inputSchema: object({
+      text: { type: 'string', maxLength: 200, description: 'words that are said close together, in any order; the beginning of a word is enough. "In quotes" they have to follow each other' },
+      recording: { type: 'string', description: 'Name from list_recordings. Leave out for all of them.' }
+    }, ['text'])
+  },
+  {
+    name: 'import_video', title: 'Import a video', annotations: writes,
+    description: 'Make a recording out of a video file on this computer that was made somewhere else, like a phone, a meeting or another recorder, so that it can be edited here. The file stays as it is; Zoomies keeps a copy. There are no clicks in it, so zooms have to be added by hand. Only when the user asked for it. Can take minutes: use check_job.',
+    inputSchema: object({
+      file: { type: 'string', maxLength: 1000, description: 'full path: mp4, mov, m4v, mkv, webm, avi or wmv' }, title: { type: 'string', maxLength: 120, description: 'without it, the name of the file' }
+    }, ['file'])
+  },
+  {
     name: 'get_recording', title: 'Read a recording', annotations: reads,
     description: 'What is in a recording and what the video looks like now: what is said, cuts, zooms, views, clicks, windows and typing, the comments of the user, what they changed by hand, what they like, and what they have selected. Start here. All times are seconds of the recording, also after cuts.',
     inputSchema: object({
       recording, from: sec('only what happens after this moment'), to: sec('only what happens before this moment'),
       words: flag('also the time of every single word, needed for exact cuts; best together with from and to')
     })
+  },
+  {
+    name: 'listen', title: 'Hear how it is said', annotations: reads,
+    description: 'How each line is said, which the words alone do not tell: louder or quieter than usual, how fast, where the speaker hesitates, and every sentence that was said more than once, take by take. Use it to choose between takes, and to find where somebody mumbles or loses the thread. Usually the better take has no hesitation, a steady pace and is not quieter than usual. Needs captions.',
+    inputSchema: object({ recording, from: sec('only after this moment'), to: sec('only before this moment') })
   },
   {
     name: 'look', title: 'See the video', annotations: reads,
@@ -201,7 +258,8 @@ export const TOOLS: readonly Tool[] = [
         type: 'array', items: sec('seconds of the recording'), minItems: 1, maxItems: MOST_SHEETS,
         description: `How the video moves at a cut or at the beginning or end of a zoom: one sheet of ${SHEET_OFFSETS.length} small pictures for each moment, from 1 s before to 1 s after in the finished video. At most ${MOST_SHEETS}.`
       },
-      raw: flag('the recorded screen without any edits, for finding the x and y of a zoom')
+      raw: flag('the recorded screen without any edits, for finding the x and y of a zoom'),
+      try: { type: 'object', description: `See an edit before you make it: the same fields as edit takes (not ${NOT_TO_TRY.join(', ')}), for these pictures only. Nothing is changed. Good for comparing two places of a text or two zooms.` }
     })
   },
   {
@@ -220,6 +278,15 @@ export const TOOLS: readonly Tool[] = [
     inputSchema: object({ recording })
   },
   {
+    name: 'styles', title: 'Saved styles', annotations: writes,
+    description: "The user's saved styles: background, shape, pointer, camera, movement, size of captions and sound, so that all of their videos look alike. Save the look of a recording, choose the one that new recordings get, or remove one. Only when the user asked for it; edit uses a style on a recording. Without anything you get the list.",
+    inputSchema: object({
+      save: { type: 'string', maxLength: 60, description: 'save the look of the recording under this name; one with this name is replaced' }, recording,
+      for_new: { type: 'string', maxLength: 60, description: 'name of the style that new recordings get by themselves; empty = none' },
+      remove: { type: 'string', maxLength: 60, description: 'name of the style to delete; recordings that use it stay as they are' }
+    })
+  },
+  {
     name: 'make_captions', title: 'Make captions', annotations: { ...writes, openWorldHint: true },
     description: 'Listen to the recording, on this computer, so that get_recording has the words and the video has captions. Replaces captions that are there. Can take minutes: use check_job.',
     inputSchema: object({ recording, download: flag('allow the one-time download of the speech model, after asking the user'), language: choice(LANGUAGES.map((l) => l.id), 'what is spoken; without it the choice of the user counts. Use it when the words came out in a wrong language.') })
@@ -233,6 +300,19 @@ export const TOOLS: readonly Tool[] = [
     }, ['title', 'parts'])
   },
   {
+    name: 'make_version', title: 'Make another version', annotations: writes,
+    description: 'A second recording with everything that is in this one and the same edits, to try a very different cut or make one for other viewers, while the first stays as it is. Every tool takes its name. For small changes use edit and undo, for a vertical video make_short.',
+    inputSchema: object({ recording, title: { type: 'string', maxLength: 120, description: 'so that the user can tell the two apart' } }, ['title'])
+  },
+  {
+    name: 'save_picture', title: 'Save a picture', annotations: writes,
+    description: "Save one moment of the finished video as a large JPG in the user's folder for videos, for a thumbnail or a post. Look at the moment first. With try it has edits that the video does not get, like a large text for a thumbnail. Only when the user asked for a picture.",
+    inputSchema: object({
+      recording, at: sec('seconds of the recording'),
+      try: { type: 'object', description: `the same fields as edit takes (not ${NOT_TO_TRY.join(', ')}), for this picture only` }
+    }, ['at'])
+  },
+  {
     name: 'export', title: 'Export the video', annotations: writes,
     description: "Make the finished MP4 in the user's folder for videos. Never replaces an earlier one. Only when the user asked for it. Can take minutes: use check_job.",
     inputSchema: object({
@@ -242,12 +322,12 @@ export const TOOLS: readonly Tool[] = [
   },
   {
     name: 'check_job', title: 'Check a job', annotations: reads,
-    description: 'How far the running or last captions or export are. Waits up to 45 seconds for them to finish.',
+    description: 'How far the running or last captions, import or export are. Waits up to 45 seconds for them to finish.',
     inputSchema: object({})
   },
   {
     name: 'cancel_job', title: 'Stop a job', annotations: writes,
-    description: 'Stop the captions or the export that you started. Nothing half finished is left behind.',
+    description: 'Stop the captions, the import or the export that you started. Nothing half finished is left behind.',
     inputSchema: object({})
   },
   {
@@ -283,12 +363,12 @@ export const TOOLS: readonly Tool[] = [
   }
 ]
 
-/** The same request, but for this recording and the shorts made of it only. */
+/** The same request, but for this recording and the shorts and versions made of it only. */
 export function keptTo(recording: string, tool: ToolName, args: Record<string, unknown>): Record<string, unknown> {
   if (!toolOf(tool)?.inputSchema.properties?.recording) return args
   if (args.recording !== undefined && args.recording !== recording) {
     const name = String(args.recording)
-    if (!name.startsWith(`${recording}-short-`) || !/^\d+$/.test(name.slice(recording.length + 7))) throw new Error(`Only the recording ${recording} and shorts of it can be used here.`)
+    if (!name.startsWith(recording) || !/^(-(short|version)-\d+)+$/.test(name.slice(recording.length))) throw new Error(`Only the recording ${recording} and shorts and versions of it can be used here.`)
     return args
   }
   return { ...args, recording }
@@ -303,7 +383,7 @@ Work like this: get_recording, then look at the moments that matter, then edit, 
 - Every time is in seconds of the recording. A cut never moves the times of anything else.
 - "This", "here" or "the selected part" is what get_recording has under user: where the playhead is and what is selected in Zoomies.
 - For a whole video: check_video, decide on the takes and cuts first, then on face and screen, then on zooms, then check_video again and repair what it still finds. Everything has to fit together: what is talked about is what is seen.
-- Several takes: the last one is usually the good one, but read them. One complete take is better than pieces of two.
+- Several takes: the last one is usually the good one, but read them, and listen tells how each was said. One complete take is better than pieces of two.
 - chosen_live marks zooms the user made while filming, and mistakes and views can come from there too. They show what the user found important at that moment, but they were made in passing: change, move or remove them freely when the video gets better.
 - With a camera: views decide who fills the picture, camera_moves puts the small camera into another corner, away, or gets closer to the face. The face for what is told, the screen as soon as it is about something on it. Few changes, each at the beginning of a sentence.
 - Waiting (installing, loading, building) that viewers should see but not sit through: speeds makes it go by faster. What nobody needs to see is cut.
@@ -314,6 +394,9 @@ Work like this: get_recording, then look at the moments that matter, then edit, 
 - If there is no speech yet and the wish depends on what is said, use make_captions first.
 - windows says where the window, dialog or menu is that the user works in. A zoom that shows all of it reads better than one that cuts through it: x and y in its middle, scale at most 0.9 * screen width / w and 0.9 * screen height / h.
 - mistake_key: the user pressed it while recording, right after something went wrong, and then said it again. Zoomies cut back to the last pause, which can be too much or too little: with the words you can tell where the bad attempt really began. cut: false means that it is still in the video.
+- Whole lines of speech go out with cut_said and their ids; cut is for parts of a line and for what is not speech.
+- texts are words you write on the video, marks point at a place of the screen. Both help viewers when they are rare and short. Never put a text over what is being shown, and never repeat what the captions say. When you are not sure where one fits, look with try.
+- A sound that disturbs while the picture has to stay: volumes makes that part silent.
 - Prefer few, longer zooms: many short ones make viewers dizzy.
 - preferences in get_recording is what the user likes in every video. Keep to it; what they ask for now counts more. When they say something new about videos in general, note it with the tool preferences.
 - comments in get_recording are what the user wants changed, each at its place. Those with an answer are done. Carry out the open ones when the user asks for another round or speaks of their comments, and answer each with comments in edit.

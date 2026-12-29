@@ -26,6 +26,9 @@ connected in Settings can suggest some and work them out ("suggest five videos a
 Each opens on a page of its own: you write on the left, and on the right you see it as you will while filming, with links and
 snippets that work. Press "Film this", and the recorder shows its topics; afterwards the recording carries its title and belongs to it.
 
+**Record what you need:** a whole screen, one window, only a part of a screen, or only your camera. Under Recorded, "Import a video" brings in one
+made somewhere else, such as on your phone; Zoomies edits a copy.
+
 **Topics:** write down what you want to talk about, with notes and links. While you record, the current topic stands above the
 recorder bar, which is never in the video; Ctrl+Alt+N goes to the next one and Ctrl+Alt+B back. Each becomes a chapter.
 
@@ -47,6 +50,11 @@ and a double-click brings it back. Pauses and repeated sentences are under Cuts 
 zooms in, in the whole video or only in a part you marked. The box stays where it is: when the page scrolls, hide the new place too. What
 you say is not hidden, and the recording on your computer still has everything.
 
+**Text, arrows and frames:** press T to write on the video, or point at something with an arrow, a frame or a spotlight. A mark stays on its place
+when the video zooms in. One part of the sound can be made louder, quieter or silent. In the captions you can cut a line out of the video and replace a word everywhere.
+
+**Try things out:** "Duplicate" gives you the same recording with the same edits once more. The export window can also save a single picture, for a thumbnail.
+
 **Speed up waiting:** under Cuts, one press finds where you only waited for something, and lets it go by 2 to 16 times faster without
 sound. Or mark any part of the timeline and press "Speed up".
 
@@ -62,7 +70,8 @@ videos, in a list you can change. This uses the Claude Code on your computer and
 that video go to Claude, and nothing is sent unless you ask or switch that on.
 
 You can also edit from a conversation in Claude Code: Settings, AI programs, "Connect". "Copy setup" is the same for any
-program that speaks MCP. AI programs cannot start a recording or delete one, only planned videos.
+program that speaks MCP. They can do nearly everything the editor can, and also search what you said in all your recordings, try an edit and look at it
+before it is made, import a video, make a second version, use your saved styles and save a picture. AI programs cannot start a recording or delete one, only planned videos.
 
 ## Install it
 

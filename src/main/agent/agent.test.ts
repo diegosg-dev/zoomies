@@ -31,6 +31,7 @@ let finish: (r: ExportResult) => void
 let wanted: unknown = null
 let focus: EditorFocus | null
 let cancelExport: () => void
+let finishImport: () => void
 /** the file in the recording's folder */
 let steps: string
 /** what was copied into the recording's folder for an edit */
@@ -41,6 +42,8 @@ let planIds: number
 let likes: Preference[]
 /** what the program left behind, as in the recording's folder */
 let left: string
+let saved: string[]
+let usual: string | null
 const meta = (): RecordingMeta => ({
   manifest: {
     version: 1, app: 'zoomies', createdAt: '2026-12-24T10:00:00Z', durationSec: 60, screen: { width: 2880, height: 1800, scaleFactor: 1.5 },
@@ -63,6 +66,8 @@ beforeEach(() => {
   likes = []
   left = 'null'
   told = []
+  saved = ['Tutorials']
+  usual = null
   waits = []
   shorts = []
   asked = []
@@ -119,7 +124,24 @@ beforeEach(() => {
     savePreferences: (all) => void (likes = all),
     left: async () => JSON.parse(left) as unknown,
     saveLeft: async (_dir, l) => void (left = JSON.stringify(l)),
-    styles: () => ['Tutorials'],
+    levels: async () => ({ levels: Array.from({ length: 600 }, (_, i) => (i < 300 ? -20 : -30)), timeOf: (i) => i / 10 }),
+    said: async () => project.captions?.segments ?? null,
+    makeVersion: async (dir) => `${dir}-version-1`,
+    importVideo: async (path, _title, onProgress, signal) => {
+      onProgress(0.25)
+      await new Promise((ok, no) => {
+        finishImport = () => ok(undefined)
+        signal.addEventListener('abort', () => no(new Error('aborted')))
+      })
+      if (!path.endsWith('.mp4')) throw new Error('no video')
+      return DIR
+    },
+    savePicture: async (_meta, at) => join('videos', `Mine at ${at}.jpg`),
+    usualStyle: () => usual,
+    saveStyle: async (_dir, _meta, name) => void saved.push(name),
+    setUsualStyle: (name) => void (usual = name),
+    removeStyle: async (name) => void (saved = saved.filter((s) => s !== name)),
+    styles: () => saved,
     style: async (_dir, name) => {
       if (name !== 'Tutorials') throw new Error(`There is no style "${name}"; there is "Tutorials".`)
       copies.push('background-1.png')
@@ -372,6 +394,57 @@ describe('AgentService', () => {
     await expect(call('make_short', { title: 'x', parts: [{ start: 1, end: 2 }] })).rejects.toThrow('3 to 180 s')
     await expect(call('make_short', { title: ' ', parts: [{ start: 9, end: 2 }] })).rejects.toThrow(/parts\[0\][\s\S]*title/)
     expect(shorts).toHaveLength(1)
+  })
+
+  const spoken = (id: string, start: number, text: string) => {
+    const all = text.split(' ')
+    return { id, startSec: start, endSec: start + all.length * 0.5, text, words: all.map((t, i) => ({ text: t, startSec: start + i * 0.5, endSec: start + i * 0.5 + 0.4 })) }
+  }
+
+  it('finds what was said, and says what it could not search', async () => {
+    expect(await said(call('search', { text: 'export' }))).toContain('nobody has listened to them yet (make_captions does): rec-1')
+    project = { ...project, captions: { enabled: true, segments: [spoken('cap-0', 10, 'Now we export the video'), spoken('cap-1', 20, 'And that is all')] } }
+    expect(JSON.parse(await said(call('search', { text: 'exp video' })))).toMatchObject({ found: [{ recording: 'rec-1', start: 10, end: 12.5, text: 'Now we export the video' }] })
+    expect(await said(call('search', { text: 'nothing like it', recording: 'rec-1' }))).toBe('Nobody says that.')
+  })
+
+  it('hears how it was said, take by take', async () => {
+    await expect(call('listen')).rejects.toThrow('make_captions')
+    project = { ...project, captions: { enabled: true, segments: [spoken('cap-0', 10, 'today we will build a small house'), spoken('cap-1', 20, 'and then we paint it'), spoken('cap-2', 40, 'today we will build a small house')] } }
+    const o = JSON.parse(await said(call('listen'))) as { lines: Array<Record<string, unknown>>; takes: Array<{ first: Record<string, unknown>; again: Record<string, unknown> }> }
+    expect(o.lines.map((l) => [l.id, l.loudness])).toEqual([['cap-0', 0], ['cap-1', 0], ['cap-2', -10]])
+    expect(o.takes).toMatchObject([{ first: { start: 10 }, again: { start: 40, loudness: -10 } }])
+  })
+
+  it('shows an edit before it is made, and changes nothing', async () => {
+    const before = project
+    const text = await said(call('look', { at: [30], try: { cut: [{ start: 20, end: 25 }], add_texts: [{ start: 28, end: 33, text: 'Look here' }] } }))
+    expect(text).toContain('Only tried, nothing is changed.')
+    expect(text).toContain('At 30 s: 22 s into the finished video')
+    expect(asked[0]!.meta.project.texts).toMatchObject([{ text: 'Look here' }])
+    expect(project).toBe(before)
+    await expect(call('look', { at: [30], try: { style: 'Tutorials' } })).rejects.toThrow('try.style: this cannot be tried')
+    await expect(call('look', { at: [30], try: { zoom: 3 } })).rejects.toThrow('try.zoom')
+    await expect(call('look', { at: [30], raw: true, try: {} })).rejects.toThrow('raw')
+  })
+
+  it('saves a picture at the size of the video, with edits only for the picture', async () => {
+    expect(await said(call('save_picture', { at: 30, try: { add_texts: [{ start: 29, end: 32, text: 'New' }] } }))).toMatch(/^Saved .*Mine at 30\.jpg \(\d+ x \d+\)\./)
+    expect(asked[0]).toMatchObject({ at: [30], best: true, raw: false })
+    expect(project.texts).toBeUndefined()
+    await expect(call('save_picture', { at: 61 })).rejects.toThrow('ends at 60 s')
+  })
+
+  it('makes a version, saves styles, and imports a video that can be stopped', async () => {
+    expect(await said(call('make_version', { title: 'Calmer' }))).toContain('Made rec-1-version-1.')
+    expect(await said(call('styles', { save: 'Calm', for_new: 'Calm', remove: 'Tutorials' }))).toMatch(/deleted the style “Tutorials”\.[^]*"styles": \["Calm"\],[^]*"for_new_recordings": "Calm"/)
+    await expect(call('styles', { remove: 'Tutorials' })).rejects.toThrow('there is Calm')
+    expect(await said(call('import_video', { file: '/v/phone.mp4' }))).toContain('25%')
+    await expect(call('import_video', { file: '/v/other.mp4' })).rejects.toThrow()
+    finishImport()
+    await vi.waitFor(async () => expect(await said(call('check_job'))).toContain('Made rec-1 out of it: 60 s, 2880 x 1800, with sound.'))
+    await call('import_video', { file: '/v/phone.mp4' })
+    expect(await said(call('cancel_job'))).toMatch(/stop|cancel/i)
   })
 
   it('finds waiting, speeds it up, and shows it with what is hidden', async () => {

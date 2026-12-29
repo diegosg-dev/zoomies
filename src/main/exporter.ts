@@ -1,16 +1,17 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { measureLoudness } from '../shared/audio/decode'
-import { pausesIn, soundsBetween, type CutRange } from '../shared/audio/silence'
+import { pausesIn, soundsBetween, type CutRange, type LoudnessMeter } from '../shared/audio/silence'
 import { CUT_GRID_FPS, effectiveCuts, effectiveTimeline } from '../shared/edit/cuts'
 import { waitsIn } from '../shared/edit/speeds'
 import { chapterLines, finishedChapters } from '../shared/edit/chapters'
+import type { StillsRequest } from '../shared/engineApi'
 import type { ExportOptions, ExportResult, RecordingMedia } from '../shared/ipc'
 import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
 import type { TimeRange, VideoAspect } from '../shared/recording/types'
 import { finishExport, makeSound, planCuts } from '../shared/render/finish'
-import { videoSizes } from '../shared/render/scenePlan'
+import { appOutputSize, videoSizes } from '../shared/render/scenePlan'
 import type { EngineClient, RenderProgress } from './engineClient'
 import { replaceFile } from './library'
 
@@ -71,6 +72,20 @@ export function soundsOf(ffmpeg: string, dir: string, { manifest }: RecordingMet
   return heard.sounds
 }
 
+let loud: { key: string; levels: Promise<LoudnessMeter> } | null = null
+/** How loud the microphone is over time, without one the computer; null without any sound. Only the last recording is remembered. */
+export function levelsOf(ffmpeg: string, dir: string, { manifest }: RecordingMeta): Promise<LoudnessMeter | null> {
+  const file = manifest.files.micAudio ?? manifest.files.systemAudio
+  if (!file) return Promise.resolve(null)
+  const key = `${dir}|${manifest.createdAt}`
+  if (loud?.key !== key) {
+    const levels = measureLoudness(ffmpeg, join(dir, file), LISTEN_RATE)
+    loud = { key, levels }
+    levels.catch(() => (loud = null))
+  }
+  return loud.levels
+}
+
 /** When the user only waited for something, as far as that is in the video and has its own speed. */
 export async function waitsOf(ffmpeg: string, dir: string, meta: RecordingMeta): Promise<TimeRange[]> {
   const { manifest: { durationSec, files }, project, events } = meta
@@ -111,6 +126,37 @@ export function exportFormat(meta: RecordingMeta, options: ExportOptions): { wid
   const sizes = videoSizes(meta.manifest.screen, meta.project.aspect ?? '16:9')
   const { width, height } = sizes.find((s) => s.short === options.size) ?? sizes.find((s) => s.short === 1080)!
   return { width, height, fps: options.fps === 60 ? 60 : 30 }
+}
+
+/** A picture out of a video, next to the finished videos. Never replaces one that is there. */
+/** One moment of the finished video, as large as the video itself. */
+export async function takePicture(host: { stills(request: StillsRequest): Promise<Uint8Array[]>; media: RecordingMedia }, meta: RecordingMeta, silences: CutRange[], at: number): Promise<{ jpeg: Uint8Array; width: number; height: number }> {
+  const { manifest: { durationSec, screen }, project } = meta
+  const timeline = effectiveTimeline(silences, project, durationSec)
+  const { width, height } = appOutputSize(screen, project.aspect ?? '16:9')
+  const [jpeg] = await stillsSafely(host.stills, {
+    meta, media: host.media, cuts: timeline?.cuts ?? [], speeds: timeline?.speeds ?? [], aspect: project.aspect ?? '16:9', at: [at], out: { width, height }, raw: false, best: true
+  })
+  return { jpeg: jpeg!, width, height }
+}
+
+/** Without the graphics card when that fails. */
+export const stillsSafely = (stills: (request: StillsRequest) => Promise<Uint8Array[]>, request: Omit<StillsRequest, 'software'>): Promise<Uint8Array[]> =>
+  stills({ ...request, software: false }).catch((e) => {
+    console.error('pictures failed, trying again in software:', e)
+    return stills({ ...request, software: true })
+  })
+
+export async function savePicture(folder: string, of: { createdAt: string; title?: string; aspect?: VideoAspect }, at: number, jpeg: Uint8Array, taken = existsSync): Promise<string> {
+  await mkdir(folder, { recursive: true })
+  const clock = `${Math.floor(at / 60)}m${String(Math.floor(at % 60)).padStart(2, '0')}s`
+  const name = exportPath('', of, () => false).replace(/\.mp4$/, '')
+  for (let i = 1; ; i++) {
+    const path = join(folder, `${name} at ${clock}${i > 1 ? ` (${i})` : ''}.jpg`)
+    if (taken(path)) continue
+    await writeFile(path, jpeg, { flag: 'wx' })
+    return path
+  }
 }
 
 export interface ExportJob {

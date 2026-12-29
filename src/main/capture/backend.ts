@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import { cpus, totalmem } from 'node:os'
 import { join } from 'node:path'
 import type { CaptureBackend, CaptureSettings, CaptureSource, Recorder } from '../../shared/capture/capture'
+import { CAMERA_SCREEN, partOf } from '../../shared/capture/source'
 import { partsOf } from '../../shared/planner/frames'
 import type { LiveInput } from '../../shared/planner/liveCamera'
 import type { ScreenTarget } from '../../shared/capture/screenArgs'
@@ -129,7 +130,15 @@ export function displayOf(source: CaptureSource): Display {
 
 /** Where the picture of a source is on the desktop right now, in Electron's units. Null when it cannot be seen. */
 export async function placeOf(source: CaptureSource): Promise<() => Electron.Rectangle | null> {
-  if (source.kind === 'screen') return () => screen.getAllDisplays().find((d) => `screen:${d.id}` === source.id)?.bounds ?? null
+  if (source.kind === 'camera') return () => null
+  if (source.kind === 'screen') {
+    return () => {
+      const b = screen.getAllDisplays().find((d) => `screen:${d.id}` === source.id)?.bounds
+      const { part } = source
+      if (!b || !part) return b ?? null
+      return { x: Math.round(b.x + part.x * b.width), y: Math.round(b.y + part.y * b.height), width: Math.round(part.w * b.width), height: Math.round(part.h * b.height) }
+    }
+  }
   const { windowArea } = await windowsApi()
   return () => {
     const a = windowArea(hwndOf(source.id))
@@ -159,9 +168,11 @@ function createRecorder(deps: BackendDeps): Recorder {
     async start(s: CaptureSettings) {
       dir = s.outDir
       const { ffmpeg } = deps // fails here, before anything is on disk, if it is missing
-      const { target, scaleFactor } = await resolveTarget(s.source)
+      const cameraOnly = s.source.kind === 'camera'
+      if (cameraOnly && !s.webcam) throw new Error('Switch the camera on first.')
+      const { target, scaleFactor } = cameraOnly ? { target: null, scaleFactor: 1 } : await resolveTarget(s.source)
       const createdAt = new Date().toISOString()
-      const size = { width: target.area.w, height: target.area.h }
+      const size = target ? { width: target.area.w, height: target.area.h } : CAMERA_SCREEN
       await writeRecordingMeta(dir, {
         manifest: {
           version: 1, app: 'zoomies', createdAt, durationSec: 0, status: 'recording',
@@ -172,6 +183,19 @@ function createRecorder(deps: BackendDeps): Recorder {
         project: defaultProjectFile()
       })
       try {
+        const tracksOf = () => deps.engine.startTracks(dir, {
+          mic: s.mic ? (s.micId ?? 'default') : null,
+          webcam: s.webcam ? (s.webcamId ?? 'default') : null,
+          systemAudio: s.systemAudio
+        })
+        if (!target) {
+          const tracks = await tracksOf()
+          if (!tracks.webcam) throw new Error('The camera could not be started.')
+          // its first picture is where the recording begins
+          info = { version: 1, createdAt, startedAtMs: tracks.webcam.startedAtMs, scaleFactor, fps: 30, cameraOnly: true, ...tracks }
+          await writeCaptureInfo(dir, info)
+          return
+        }
         let area = target.area
         stopInput = await startInputRecording(
           join(dir, CAPTURE_FILES.events),
@@ -192,11 +216,7 @@ function createRecorder(deps: BackendDeps): Recorder {
         }
         // devices first: if the microphone is missing the user should hear about
         // it now, not after ten minutes of talking
-        const tracks = await deps.engine.startTracks(dir, {
-          mic: s.mic ? (s.micId ?? 'default') : null,
-          webcam: s.webcam ? (s.webcamId ?? 'default') : null,
-          systemAudio: s.systemAudio
-        })
+        const tracks = await tracksOf()
         video = await startScreenRecording(ffmpeg, target, join(dir, CAPTURE_FILES.video), deps.onEnded)
         info = { version: 1, createdAt, startedAtMs: video.startedAtMs, scaleFactor, fps: target.fps, ...tracks }
         await writeCaptureInfo(dir, info)
@@ -238,7 +258,8 @@ export async function windowFinder(only: ScreenTarget['hwnd']): Promise<WindowFi
 }
 
 /** What a source is on this computer right now; throws when it cannot be filmed. */
-export async function resolveTarget(source: Pick<CaptureSource, 'id' | 'kind'>): Promise<{ target: ScreenTarget; scaleFactor: number }> {
+export async function resolveTarget(source: Pick<CaptureSource, 'id' | 'kind' | 'part'>): Promise<{ target: ScreenTarget; scaleFactor: number }> {
+  if (source.kind === 'camera') throw new Error('There is no screen to show.')
   const displays = screen.getAllDisplays()
   if (source.kind === 'window') {
     const api = await windowsApi()
@@ -253,16 +274,18 @@ export async function resolveTarget(source: Pick<CaptureSource, 'id' | 'kind'>):
   }
   const d = displays.find((x) => `screen:${x.id}` === source.id)
   if (!d) throw new Error('That screen is no longer connected.')
-  const area = evenArea(physicalArea(d))
+  const whole = evenArea(physicalArea(d))
+  const area = source.part ? partOf(whole, source.part) : whole
+  const part = source.part ? { within: whole } : {}
   if (!isWindows) {
     return {
-      target: { platform: 'linux', fps: 30, area, display: process.env.DISPLAY },
+      target: { platform: 'linux', fps: 30, area, ...part, display: process.env.DISPLAY },
       scaleFactor: d.scaleFactor
     }
   }
-  const hmonitor = (await windowsApi()).monitorAt(area.x + area.w / 2, area.y + area.h / 2)
+  const hmonitor = (await windowsApi()).monitorAt(whole.x + whole.w / 2, whole.y + whole.h / 2)
   return {
-    target: { platform: 'win32', fps: CAPTURE_FPS, area, hmonitor, singleMonitor: displays.length === 1 },
+    target: { platform: 'win32', fps: CAPTURE_FPS, area, ...part, hmonitor, singleMonitor: displays.length === 1 },
     scaleFactor: d.scaleFactor
   }
 }

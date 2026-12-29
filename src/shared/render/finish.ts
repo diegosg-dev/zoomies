@@ -11,6 +11,7 @@ import { voiceSound } from '../audio/voiceFile'
 import { parseWav } from '../audio/wav'
 import { captionsInVideo, captionsToSrt } from '../captions/captions'
 import { chapterMetadata, finishedChapters } from '../edit/chapters'
+import { volumeFormula, type SoundTrack } from '../edit/volumes'
 import type { RecordingMeta } from '../recording/io'
 import { movingByItself } from '../screen/alive'
 import { audioMixGraph, MIX_RATE, PcmCutter } from './audioMix'
@@ -73,19 +74,20 @@ async function channelsOf(path: string): Promise<number> {
  */
 export async function makeSound(o: SoundOptions, outPath: string, signal?: AbortSignal): Promise<string | null> {
   const { files, durationSec } = o.meta.manifest
-  const { audio } = o.meta.project
+  const { audio, volumes } = o.meta.project
   const voice = await voiceSound(o.ffmpeg, o.recordingDir, o.meta, voiceWish(audio))
-  const tracks: Array<{ path: string; gain: number }> = []
-  for (const { file, gain } of [{ file: voice?.file ?? files.micAudio, gain: audio?.mic ?? 1 }, { file: files.systemAudio, gain: audio?.system ?? 1 }]) {
+  const tracks: Array<{ path: string; gain: number; formula: string | null }> = []
+  const all: Array<{ name: SoundTrack; file: string | null }> = [{ name: 'mic', file: voice?.file ?? files.micAudio }, { name: 'system', file: files.systemAudio }]
+  for (const { name, file } of all) {
     const path = file && join(o.recordingDir, file)
-    if (path && existsSync(path)) tracks.push({ path, gain: gain * ((await channelsOf(path)) === 1 ? Math.SQRT2 : 1) })
+    if (path && existsSync(path)) tracks.push({ path, gain: (audio?.[name] ?? 1) * ((await channelsOf(path)) === 1 ? Math.SQRT2 : 1), formula: volumeFormula(volumes, name) })
   }
   if (tracks.length === 0) return null
   signal?.throwIfAborted()
   const mixer = spawn(
     o.ffmpeg,
     ['-hide_banner', '-loglevel', 'error', ...tracks.flatMap((t) => ['-i', t.path]),
-      '-filter_complex', audioMixGraph(tracks.length, durationSec, tracks.map((t) => t.gain)), '-map', '[aout]', '-f', 's16le', 'pipe:1'],
+      '-filter_complex', audioMixGraph(tracks.length, durationSec, tracks.map((t) => t.gain), tracks.map((t) => t.formula)), '-map', '[aout]', '-f', 's16le', 'pipe:1'],
     { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
   )
   const encoder = spawn(

@@ -1,6 +1,7 @@
 import { segmentsToSchedule, splitSegments, type TimelineMap } from '../shared/audio/silence'
 import { voiceWish, type VoiceWish } from '../shared/audio/voice'
 import { effectiveTimeline, nextStart } from '../shared/edit/cuts'
+import { volumeAt } from '../shared/edit/volumes'
 import type { RecordingLoad } from '../shared/ipc'
 import { cameraStart, type ProjectFile, type Rect } from '../shared/recording/types'
 import { loadBackdrop, loadOverlayImages } from '../shared/render/backdropImage'
@@ -302,8 +303,14 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     shown = null
   }
 
+  /** As loud as it should be now. Called for every picture, which is often enough for parts that are quieter or louder. */
   const setGains = (): void => {
-    for (const { name, gain } of tracks) gain.gain.value = project.audio?.[name] ?? 1
+    if (tracks.length === 0) return
+    const moment = project.volumes ? toOld(now()) : 0
+    for (const { name, gain } of tracks) {
+      const wanted = (project.audio?.[name] ?? 1) * volumeAt(project.volumes, name, moment)
+      if (Math.abs(gain.gain.value - wanted) > 1e-3) gain.gain.value = wanted
+    }
   }
   const recordedMic = tracks.find((t) => t.name === 'mic')?.file
   let voiceKey = ''
@@ -417,6 +424,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     if (run !== soundRun) return
     waiting = false
     restart()
+    setGains()
     const { sampleRate } = audio
     const t0 = audio.currentTime
     for (const [i, piece] of pieces.entries()) {
@@ -470,6 +478,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     webcam?.steer(moment - webcamStart(), pace)
     steerClips(true)
     prepareCut(moment)
+    if (project.volumes) setGains()
     draw()
     tell()
     raf = requestAnimationFrame(tick)

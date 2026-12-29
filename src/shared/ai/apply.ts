@@ -4,14 +4,16 @@ import { activeCuts, addCut, automaticCuts, effectiveTimeline, mergeRanges, MIN_
 import { changeCamera, MIN_CAMERA_SEC, resetCamera } from '../edit/cameraMoves'
 import { MIN_SPEED_SEC, setSpeed } from '../edit/speeds'
 import { MIN_VIEW_SEC, setView } from '../edit/views'
+import { MIN_VOLUME_SEC, setVolume } from '../edit/volumes'
 import { editZoom, MIN_ZOOM_SEC, removeZoom, zoomBlocks, zoomGapSec } from '../planner/projectEdits'
 import type { RecordingMeta } from '../recording/io'
 import { badCuts } from './badCuts'
-import { planOverlays } from '../render/overlays'
+import { planned, planOverlays } from '../render/overlays'
 import { sanitizeProject } from '../recording/project'
 import { applyStyle, type StyleParts } from '../recording/styles'
-import type { CameraMove, CaptionSegment, Chapter, Corner, HiddenArea, Overlay, ProjectFile, Rect, SceneView, TimeRange, VideoAspect, ZoomEdit, ZoomSpeed } from '../recording/types'
-import { FACE_AT } from '../recording/types'
+import { partsSaid, replaceWords } from './said'
+import type { CameraMove, CaptionSegment, Chapter, Corner, HiddenArea, Mark, MarkKind, Overlay, ProjectFile, Rect, SceneView, TextLook, TextOnTop, TimeRange, VideoAspect, ZoomEdit, ZoomSpeed } from '../recording/types'
+import { FACE_AT, TEXT_AT } from '../recording/types'
 
 interface ZoomChange {
   start?: number
@@ -33,6 +35,15 @@ interface OverlayChange {
   camera?: boolean
 }
 
+interface TextChange {
+  start?: number
+  end?: number
+  look?: TextLook
+  x?: number
+  y?: number
+  size?: number
+}
+
 /** What had to be fetched before the edit could be carried out. */
 export interface Fetched {
   /** the files of `add_overlays` in their order, already in the recording's folder */
@@ -43,10 +54,13 @@ export type AdoptedOverlay = Pick<Overlay, 'file' | 'kind' | 'width' | 'height' 
 
 /** a picture that nobody gave a length for stays this long */
 const PICTURE_SEC = 4
+/** and words long enough to be read twice */
+const textSec = (text: string): number => Math.min(8, Math.max(2.5, 1 + text.length * 0.08))
 
 /** What `edit` takes (tools.ts has the limits, already checked by schema.ts). */
 export interface EditRequest {
   cut?: TimeRange[]
+  cut_said?: string[]
   restore?: TimeRange[]
   trim?: TimeRange
   add_zooms?: Array<Required<Pick<ZoomChange, 'start' | 'end' | 'x' | 'y' | 'scale'>> & ZoomChange>
@@ -57,10 +71,17 @@ export interface EditRequest {
   unhide?: string[]
   views?: Array<TimeRange & { view: SceneView | 'auto' }>
   camera_moves?: Array<TimeRange & { corner?: Corner; size?: number; show?: boolean; closer?: number; x?: number; y?: number; reset?: boolean }>
-  captions?: { show?: boolean; size?: number; fix?: Array<{ id: string; text: string }> }
+  captions?: { show?: boolean; size?: number; fix?: Array<{ id: string; text: string }>; replace?: Array<{ find: string; with: string }> }
   add_overlays?: Array<OverlayChange & { file: string; start: number }>
   change_overlays?: Array<OverlayChange & { id: string; fill?: boolean }>
   remove_overlays?: string[]
+  add_texts?: Array<TextChange & { text: string; start: number }>
+  change_texts?: Array<TextChange & { id: string; text?: string }>
+  remove_texts?: string[]
+  add_marks?: Array<TimeRange & Rect & { kind: MarkKind; color?: string }>
+  change_marks?: Array<Partial<TimeRange & Rect> & { id: string; kind?: MarkKind; color?: string }>
+  remove_marks?: string[]
+  volumes?: Array<TimeRange & { voice?: number; computer_sound?: number }>
   style?: string
   chapters?: Chapter[]
   comments?: Array<{ id: string; answer: string }>
@@ -176,6 +197,16 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
   })
   if (ask.restore) done.push(`${count(ask.restore.length, 'part')} brought back`)
   const words = (project.captions?.segments ?? []).flatMap((s) => s.words ?? [])
+  if (ask.cut_said) {
+    const lines = project.captions?.segments ?? []
+    ask.cut_said.forEach((id, i) => {
+      if (!project.captions) problems.push(`cut_said[${i}]: nobody has listened to this recording yet; use make_captions first`)
+      else if (!lines.some((s) => s.id === id)) problems.push(`cut_said[${i}]: there is no line "${id}" in speech`)
+    })
+    const parts = partsSaid(lines, new Set(ask.cut_said), durationSec)
+    project = parts.reduce(addCut, project)
+    done.push(`${count(new Set(ask.cut_said).size, 'line')} cut out`)
+  }
   each(ask.cut, 'cut', (r, _one, where) => {
     for (const edge of [r.start, r.end]) {
       const w = words.find((x) => x.startSec < edge - 0.02 && x.endSec > edge + 0.02)
@@ -189,7 +220,7 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
     if (r) project = { ...project, trim: r }
     done.push('beginning and end')
   }
-  if (ask.cut || ask.trim) {
+  if (ask.cut || ask.cut_said || ask.trim) {
     // Zoomies ignores cuts that leave nothing of the video
     const whole = [project.trim ?? { start: 0, end: durationSec }]
     const left = [...(project.cuts ?? []), ...activeCuts(silences, project)].reduce(subtractRange, whole).reduce((n, k) => n + k.end - k.start, 0)
@@ -204,6 +235,20 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
     project = setSpeed(project, r, rate > 1 ? rate : null)
   })
   if (ask.speeds) done.push(ask.speeds.every((s) => s.rate === 1) ? 'normal speed' : `${count(ask.speeds.length, 'part')} faster`)
+
+  // ---------- louder and quieter ----------
+  each(ask.volumes, 'volumes', (r, { voice, computer_sound: computer }, where) => {
+    if (r.end - r.start < MIN_VOLUME_SEC) return void problems.push(`${where}: it has to last at least ${MIN_VOLUME_SEC} s`)
+    if (voice === undefined && computer === undefined) return void problems.push(`${where}: say what changes: voice, computer_sound or both`)
+    if (voice !== undefined && !files.micAudio) problems.push(`${where}: this recording has no microphone`)
+    if (computer !== undefined && !files.systemAudio) problems.push(`${where}: this recording has no computer sound`)
+    if (voice === 0) {
+      const lost = words.filter((w) => (w.startSec + w.endSec) / 2 > r.start && (w.startSec + w.endSec) / 2 < r.end)
+      if (lost.length > 0) warnings.push(`${where}: nobody hears what is said there: "${lost.slice(0, 8).map((w) => w.text).join(' ')}${lost.length > 8 ? ' …' : ''}"`)
+    }
+    project = setVolume(project, r, given({ mic: voice, system: computer }))
+  })
+  if (ask.volumes) done.push(`loudness of ${count(ask.volumes.length, 'part')}`)
 
   // ---------- what nobody may read ----------
   const places = (): string => project.hidden?.map((h) => h.id).join(', ') || 'none'
@@ -298,6 +343,7 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
   }
 
   // ---------- views ----------
+  if (ask.views && meta.manifest.cameraOnly) problems.push('views: only the camera was filmed, so there is nothing else to show')
   if (ask.views && !files.webcam) problems.push('views: this recording has no camera')
   else {
     each(ask.views, 'views', (r, one, where) => {
@@ -334,6 +380,17 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
         const now = retext(old, text)
         if (old.words && !now.words && now.text) warnings.push(`captions.fix[${i}]: another number of words than before, so they no longer light up one by one`)
         segments = now.text ? segments.map((s) => (s === old ? now : s)) : segments.filter((s) => s !== old)
+      })
+      c.replace?.forEach(({ find, with: by }, i) => {
+        let times = 0
+        const next = segments.flatMap((s) => {
+          const made = replaceWords(s.text, find, by)
+          times += made.times
+          return made.times === 0 ? [s] : made.text ? [retext(s, made.text)] : []
+        })
+        if (times === 0) problems.push(`captions.replace[${i}]: "${find}" is not in the captions`)
+        else warnings.push(`captions.replace[${i}]: replaced ${count(times, 'time')}`)
+        segments = next
       })
       project = { ...project, captions: { ...project.captions, segments, ...given({ enabled: c.show, size: c.size }) } }
       done.push('captions')
@@ -383,6 +440,78 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
     for (const o of project.overlays ?? []) if (!seen.has(o.id)) warnings.push(`overlay ${o.id} (${span(o)}) is not seen: that part is cut out of the video`)
   }
 
+  // ---------- words on top ----------
+  const textOf = (id: string, where: string): TextOnTop | undefined => {
+    const all = project.texts ?? []
+    const found = all.find((o) => o.id === id)
+    if (!found) problems.push(`${where}: there is no text "${id}"; there is ${all.map((o) => o.id).join(', ') || 'none'}`)
+    return found
+  }
+  ask.remove_texts?.forEach((id, i) => {
+    if (textOf(id, `remove_texts[${i}]`)) project = { ...project, texts: project.texts!.filter((o) => o.id !== id) }
+  })
+  if (ask.remove_texts) done.push(`${count(ask.remove_texts.length, 'text')} removed`)
+  ask.change_texts?.forEach(({ id, start, end, ...c }, i) => {
+    const where = `change_texts[${i}]`
+    const o = textOf(id, where)
+    if (c.text !== undefined && !c.text.trim()) problems.push(`${where}: needs words; remove_texts takes it away`)
+    const r = o && fit({ start: start ?? o.start, end: end ?? (start === undefined ? o.end : start + o.end - o.start) }, where)
+    if (r) project = { ...project, texts: project.texts!.map((x) => (x.id === id ? { ...x, ...r, ...given(c) } : x)) }
+  })
+  if (ask.change_texts) done.push(`${count(ask.change_texts.length, 'text')} changed`)
+  ask.add_texts?.forEach(({ text, start, end, look = 'label', x = TEXT_AT.x, y = TEXT_AT.y, size }, i) => {
+    const where = `add_texts[${i}]`
+    if (!text.trim()) return void problems.push(`${where}: needs words`)
+    const r = fit({ start, end: end ?? start + textSec(text) }, where)
+    if (!r) return
+    let n = 1
+    while (project.texts?.some((o) => o.id === `text-${n}`)) n++
+    project = { ...project, texts: [...(project.texts ?? []), { id: `text-${n}`, ...r, text, look, x, y, ...given({ size }) }] }
+  })
+  if (ask.add_texts) done.push(`${count(ask.add_texts.length, 'text')} added`)
+
+  // ---------- marks ----------
+  const markOf = (id: string, where: string): Mark | undefined => {
+    const all = project.marks ?? []
+    const found = all.find((m) => m.id === id)
+    if (!found) problems.push(`${where}: there is no mark "${id}"; there is ${all.map((m) => m.id).join(', ') || 'none'}`)
+    return found
+  }
+  /** the mark within the screen, or null after saying what is wrong */
+  const placedMark = (m: Mark, where: string): Mark | null => {
+    if (m.color !== undefined && !/^#[0-9a-f]{6}$/i.test(m.color)) problems.push(`${where}: color "${m.color}" is not like #ff5a36`)
+    if (m.x >= screen.width || m.y >= screen.height) {
+      problems.push(`${where}: ${m.x}, ${m.y} is outside of the screen (${screen.width} x ${screen.height})`)
+      return null
+    }
+    return { ...m, w: Math.min(m.w, screen.width - m.x), h: Math.min(m.h, screen.height - m.y) }
+  }
+  ask.remove_marks?.forEach((id, i) => {
+    if (markOf(id, `remove_marks[${i}]`)) project = { ...project, marks: project.marks!.filter((m) => m.id !== id) }
+  })
+  if (ask.remove_marks) done.push(`${count(ask.remove_marks.length, 'mark')} removed`)
+  ask.change_marks?.forEach(({ id, start, end, ...c }, i) => {
+    const where = `change_marks[${i}]`
+    const m = markOf(id, where)
+    const r = m && fit({ start: start ?? m.start, end: end ?? (start === undefined ? m.end : start + m.end - m.start) }, where)
+    const next = r && placedMark({ ...m, ...r, ...given(c) }, where)
+    if (next) project = { ...project, marks: project.marks!.map((x) => (x.id === id ? next : x)) }
+  })
+  if (ask.change_marks) done.push(`${count(ask.change_marks.length, 'mark')} changed`)
+  each(ask.add_marks, 'add_marks', (r, m, where) => {
+    let n = 1
+    while (project.marks?.some((o) => o.id === `mark-${n}`)) n++
+    const next = placedMark({ ...m, ...r, id: `mark-${n}` }, where)
+    if (next) project = { ...project, marks: [...(project.marks ?? []), next] }
+  })
+  if (ask.add_marks) done.push(`${count(ask.add_marks.length, 'mark')} added`)
+  if (ask.add_texts || ask.change_texts || ask.add_marks || ask.change_marks) {
+    const timeline = effectiveTimeline(silences, project, durationSec)
+    const all = [...(project.texts ?? []), ...(project.marks ?? [])]
+    const seen = new Set(planned(all, timeline, durationSec).map((o) => o.one.id))
+    for (const o of all) if (!seen.has(o.id)) warnings.push(`${o.id} (${span(o)}) is not seen: that part is cut out of the video`)
+  }
+
   // ---------- chapters ----------
   if (ask.chapters) {
     ask.chapters.forEach((one, i) => {
@@ -422,14 +551,14 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
 
   if (problems.length > 0) throw new EditRefused(problems)
   const clean = sanitizeProject(project)
-  if (ask.cut || ask.restore || ask.trim || ask.behavior?.cut_silences !== undefined || ask.behavior?.cut_repeats !== undefined) warnings.push(...cutNotes(meta, clean, silences, ask.cut ?? []))
-  if (clean.chapters && (ask.chapters || ask.cut || ask.trim)) {
+  if (ask.cut || ask.cut_said || ask.restore || ask.trim || ask.behavior?.cut_silences !== undefined || ask.behavior?.cut_repeats !== undefined) warnings.push(...cutNotes(meta, clean, silences, ask.cut ?? []))
+  if (clean.chapters && (ask.chapters || ask.cut || ask.cut_said || ask.trim)) {
     const timeline = effectiveTimeline(silences, clean, durationSec)
     const problem = chapterProblem(finishedChapters(clean.chapters, timeline, durationSec), timeline?.durationNew ?? durationSec)
     if (problem) warnings.push(problem)
   }
   if (JSON.stringify(clean) === JSON.stringify(sanitizeProject(meta.project))) {
-    throw new EditRefused([done.length > 0 ? 'the video is already like that' : 'say what to change: cut, restore, trim, add_zooms, change_zooms, remove_zooms, speeds, hide, unhide, views, camera_moves, captions, overlays, style, chapters, comments, look or behavior'])
+    throw new EditRefused([done.length > 0 ? 'the video is already like that' : 'say what to change: cut, cut_said, restore, trim, zooms, speeds, volumes, hide, unhide, views, camera_moves, captions, overlays, texts, marks, style, chapters, comments, look or behavior'])
   }
   return { project: clean, summary: done.join(', '), warnings }
 }

@@ -1,17 +1,19 @@
+import type { RefObject } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { CaptureSource } from '../shared/capture/capture'
+import { CAMERA_SOURCE, type CaptureSource } from '../shared/capture/source'
 import { loudness } from '../shared/audio/loudness'
 import { clock } from '../shared/edit/timeAxis'
 import { LivePictureView } from '../shared/render/livePicture'
 import { AIM_KEYS, COUNTDOWNS, MISTAKE_KEYS, VIEW_KEYS, ZOOM_KEYS, ZOOM_SHORTCUT } from '../shared/ipc'
-import { VIEWS, type SceneView } from '../shared/recording/types'
+import { VIEWS, type Rect, type SceneView } from '../shared/recording/types'
 import { STREAM_DELAY_SEC } from '../shared/stream/director'
 import {
-  api, chooseDevice, chooseSource, clearSourceThumbnails, micId, mics, recorder, recordingSince, refreshDevices, refreshSources, remember, settings, source, sources,
+  api, chooseDevice, chooseSource, choosingPart, clearSourceThumbnails, micId, mics, part, recorder, recordingSince, refreshDevices, refreshSources, remember, settings, source, sources,
   startRecording, startStream, stream, toggleInput, webcamId, webcams, windowActive
 } from './store'
+import { useCanvasBox } from './onTop'
 import { TopicsButton } from './topicsDialog'
-import { Brackets, Icon, Keys, Named, Popover, Segmented, Switch, type IconName } from './ui'
+import { Brackets, drag, Icon, Keys, Named, Popover, Segmented, Switch, type IconName } from './ui'
 
 const REFRESH_MS = 1500
 
@@ -20,6 +22,7 @@ function LivePicture({ id }: { id: string }) {
   const main = useRef<HTMLCanvasElement>(null)
   const glow = useRef<HTMLCanvasElement>(null)
   const [state, setState] = useState<'waiting' | 'live' | 'gone'>('waiting')
+  const [size, setSize] = useState({ width: 16, height: 9 })
   const active = windowActive.value
   useEffect(() => {
     if (!active) return
@@ -31,6 +34,7 @@ function LivePicture({ id }: { id: string }) {
     const view = new LivePictureView(main.current!, () => {
       setState('live')
       const c = main.current!
+      setSize((s) => (s.width === c.width && s.height === c.height ? s : { width: c.width, height: c.height }))
       // the glow is a blur; nobody sees whether it changes 60 times a second
       if (shown++ % (single ? 1 : 12) === 0) glow.current!.getContext('2d')!.drawImage(c, 0, 0, glow.current!.width, glow.current!.height)
     })
@@ -78,8 +82,108 @@ function LivePicture({ id }: { id: string }) {
         <canvas ref={main} width={1280} height={720} role="img" aria-label="What will be recorded" hidden={state !== 'live'} />
         {state !== 'live' && <p class="live-empty">{state === 'gone' ? 'This window is closed or minimized. Open it, or choose another source.' : ''}</p>}
         <CameraBubble />
+        {state === 'live' && <PartFrame canvas={main} size={size} />}
       </div>
     </>
+  )
+}
+
+/** parts of the screen; less is not worth a video */
+const SMALLEST_PART = 0.08
+
+/** Over the picture of the screen: drawing the part that is recorded, and changing it. */
+function PartFrame({ canvas, size }: { canvas: RefObject<HTMLCanvasElement | null>; size: { width: number; height: number } }) {
+  const all = useCanvasBox(canvas)
+  const [now, setNow] = useState<Rect | null>(null)
+  const drawing = choosingPart.value
+  const chosen = now ?? part.value
+  if (all.width === 0 || source.value?.kind !== 'screen' || (!drawing && !chosen)) return null
+  // the picture keeps its shape within the canvas
+  const fit = Math.min(all.width / size.width, all.height / size.height)
+  const [width, height] = [size.width * fit, size.height * fit]
+  const stage = { left: `${all.left + (all.width - width) / 2}px`, top: `${all.top + (all.height - height) / 2}px`, width: `${width}px`, height: `${height}px` }
+  const css = (r: Rect) => ({ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` })
+  const within = (v: number, most = 1): number => Math.min(most, Math.max(0, v))
+  const between = (x0: number, y0: number, x1: number, y1: number): Rect => {
+    const [ax, bx] = [within(Math.min(x0, x1)), within(Math.max(x0, x1))]
+    const [ay, by] = [within(Math.min(y0, y1)), within(Math.max(y0, y1))]
+    return { x: ax, y: ay, w: bx - ax, h: by - ay }
+  }
+  const large = (r: Rect): boolean => r.w >= SMALLEST_PART && r.h >= SMALLEST_PART
+  /** follow the pointer, and keep what came out of it */
+  const follow = (e: PointerEvent, to: (dx: number, dy: number) => Rect, done?: () => void): void => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    let last: Rect | null = null
+    drag(e, (dx, dy) => {
+      const next = to(dx / width, dy / height)
+      if (drawing || large(next)) setNow(last = next)
+    }, () => {
+      if (last && large(last)) {
+        settings.value = { ...settings.value!, part: last } // at once, or the old one would be seen until it is saved
+        remember({ part: last })
+        done?.()
+      }
+      setNow(null)
+    })
+  }
+  if (drawing) {
+    return (
+      <div
+        class="top-stage drawing" style={stage}
+        onPointerDown={(e) => {
+          const box = e.currentTarget.getBoundingClientRect()
+          const [x0, y0] = [(e.clientX - box.left) / width, (e.clientY - box.top) / height]
+          follow(e, (dx, dy) => between(x0, y0, x0 + dx, y0 + dy), () => (choosingPart.value = false))
+        }}
+      >
+        {now ? <div class="hide-drawn part-frame" style={css(now)} /> : <p class="hide-note">Draw a box around what you want to record</p>}
+      </div>
+    )
+  }
+  const r = chosen!
+  const nudge = (e: KeyboardEvent): void => {
+    const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
+    if (!by) return
+    e.preventDefault()
+    const next = { ...r, x: within(r.x + by[0]! * 0.01, 1 - r.w), y: within(r.y + by[1]! * 0.01, 1 - r.h) }
+    settings.value = { ...settings.value!, part: next }
+    remember({ part: next })
+  }
+  return (
+    <div class="top-stage" style={stage}>
+      <div
+        class="top-frame part-frame" style={css(r)} tabIndex={0} role="application" aria-label="What is recorded. Move it with the arrow keys." onKeyDown={nudge}
+        onPointerDown={(e) => follow(e, (dx, dy) => ({ ...r, x: within(r.x + dx, 1 - r.w), y: within(r.y + dy, 1 - r.h) }))}
+      >
+        {(['tl', 'tr', 'bl', 'br'] as const).map((c) => (
+          <i
+            key={c} class={c}
+            onPointerDown={(e) => {
+              const [fixedX, fixedY] = [c.endsWith('l') ? r.x + r.w : r.x, c.startsWith('t') ? r.y + r.h : r.y]
+              const [x, y] = [c.endsWith('l') ? r.x : r.x + r.w, c.startsWith('t') ? r.y : r.y + r.h]
+              follow(e, (dx, dy) => between(fixedX, fixedY, x + dx, y + dy))
+            }}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Only the camera is recorded, so it is what is seen. */
+function CameraPicture() {
+  const id = webcamId.value
+  const { stream, blocked } = useStream(true, { video: { ...exactly(id), width: { ideal: 1280 } } }, id ?? '')
+  const video = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    if (video.current) video.current.srcObject = stream
+  }, [stream])
+  return (
+    <div class="live only-camera">
+      {blocked ? <p class="live-empty">The camera cannot be opened. If another program uses it, close that.</p> : <video ref={video} autoplay muted playsInline aria-label="What will be recorded" />}
+    </div>
   )
 }
 
@@ -169,13 +273,15 @@ function MicMeter() {
   )
 }
 
+const KIND_ICONS: Record<CaptureSource['kind'], IconName> = { screen: 'monitor', window: 'window', camera: 'camera' }
+
 const SourceTile = ({ s, chosen, pick }: { s: CaptureSource; chosen: boolean; pick(): void }) => (
   <button type="button" class="source-tile" aria-pressed={chosen} onClick={pick} title={s.name}>
     <span class="source-thumb">
-      {s.thumbnail ? <img src={s.thumbnail} alt="" /> : <Icon name={s.kind === 'screen' ? 'monitor' : 'window'} size={26} />}
+      {s.thumbnail ? <img src={s.thumbnail} alt="" /> : <Icon name={KIND_ICONS[s.kind]} size={26} />}
     </span>
     <span class="source-name">
-      {s.icon ? <img src={s.icon} alt="" width={16} height={16} /> : <Icon name={s.kind === 'screen' ? 'monitor' : 'window'} />}
+      {s.icon ? <img src={s.icon} alt="" width={16} height={16} /> : <Icon name={KIND_ICONS[s.kind]} />}
       <span>{s.name}</span>
     </span>
   </button>
@@ -205,13 +311,13 @@ function SourcePicker() {
       side="above" class="source-popover"
       button={(open, toggle) => (
         <button type="button" class="dock-item source-button" aria-expanded={open} onClick={() => { if (!open) void refreshSources(true); toggle() }}>
-          {now?.icon ? <img src={now.icon} alt="" width={18} height={18} /> : <Icon name={now?.kind === 'window' ? 'window' : 'monitor'} size={18} />}
-          <Named what="Record this">{now?.name ?? 'Nothing found'}</Named>
+          {now?.icon ? <img src={now.icon} alt="" width={18} height={18} /> : <Icon name={now ? KIND_ICONS[now.kind] : 'monitor'} size={18} />}
+          <Named what="Record this">{now ? (part.value ? `Part of ${now.name}` : now.name) : 'Nothing found'}</Named>
           <Icon name="chevron" size={14} />
         </button>
       )}
     >
-      {(close) => <>{group('Screens', screens, close)}{group('Windows', windows, close)}</>}
+      {(close) => <>{group('Screens', screens, close)}{group('Windows', windows, close)}{group('Without a screen', [CAMERA_SOURCE], close)}</>}
     </Popover>
   )
 }
@@ -255,8 +361,8 @@ export function Studio() {
   return (
     <section class="studio">
       <div class="stage">
-        {now && <LivePicture key={now.id} id={now.id} />}
-        {nothing && (
+        {now && (now.kind === 'camera' ? <CameraPicture /> : <LivePicture key={now.id} id={now.id} />)}
+        {!now && nothing && (
           <div class="live">
             <p class="live-empty">
               Zoomies found no screen to record.
@@ -284,10 +390,17 @@ export function Studio() {
         </button>
       </div>
       <div class="dock-more">
-        <span title={`On: zooms in where you click. Off: only you zoom, with ${ZOOM_SHORTCUT} or later in the editor.`}>
+        {now?.kind === 'screen' && (part.value
+          ? <button type="button" class="button quiet part-button" title="Record all of this screen again" onClick={() => { settings.value = { ...settings.value!, part: null }; remember({ part: null }) }}><Icon name="x" />Whole screen</button>
+          : (
+            <button type="button" class="button quiet part-button" aria-pressed={choosingPart.value} title="Record only a part of this screen: draw a box around it in the picture above" onClick={() => (choosingPart.value = !choosingPart.value)}>
+              <Icon name={choosingPart.value ? 'x' : 'zoom'} />{choosingPart.value ? 'Cancel' : 'Only a part'}
+            </button>
+          ))}
+        {now?.kind !== 'camera' && <span title={`On: zooms in where you click. Off: only you zoom, with ${ZOOM_SHORTCUT} or later in the editor.`}>
           <Switch on={auto} label="Auto zoom" onChange={(autoZoom) => remember({ autoZoom })} />
-        </span>
-        {(sources.value ?? []).filter((s) => s.kind === 'screen').length > 1 && (
+        </span>}
+        {now?.kind !== 'camera' && (sources.value ?? []).filter((s) => s.kind === 'screen').length > 1 && (
           <span title="While you record, your other screen shows what is filmed, with the zooms">
             <Switch on={settings.value?.liveView !== false} label="Live view" onChange={(liveView) => remember({ liveView })} />
           </span>
@@ -300,14 +413,14 @@ export function Studio() {
           />
         </span>
         {api.platform === 'win32' && (
-          <button type="button" class="button quiet stream-button" disabled={!now} title="Opens a clean window with the zooms and your camera, for OBS to stream. Nothing is broadcast yet." onClick={() => void startStream()}>
-            <Icon name="stream" />Go live with OBS
+          <button type="button" class="button quiet stream-button" disabled={!now || now.kind === 'camera' || part.value !== null} title={now?.kind === 'camera' || part.value ? 'Only whole screens and windows can go live. Choose one first.' : 'Opens a clean window with the zooms and your camera, for OBS to stream. Nothing is broadcast yet.'} onClick={() => void startStream()}>
+            <Icon name="stream" /><span>Go live<span class="with-obs"> with OBS</span></span>
           </button>
         )}
       </div>
       <p class="hint">
         <span>Stop <Keys keys="Ctrl+Shift+X" /></span>
-        <span>Zoom yourself <Keys keys={ZOOM_SHORTCUT} /></span>
+        {now?.kind !== 'camera' && <span>Zoom yourself <Keys keys={ZOOM_SHORTCUT} /></span>}
         <span class="hint-more">Said it wrong <Keys keys={MISTAKE_KEYS.mistake} /></span>
       </p>
     </section>

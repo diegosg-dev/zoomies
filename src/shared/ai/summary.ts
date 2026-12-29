@@ -30,6 +30,7 @@ const MOST_WORDS = 7
 const SAME_SEC = 0.05
 
 const VIEWS = { screen: 'Screen', face: 'Camera alone', side: 'Screen and camera side by side' } as const
+const MARKS = { box: 'Frame', arrow: 'Arrow', spotlight: 'Spotlight' } as const
 const NAMES: Record<string, string> = {
   title: 'Title', aspect: 'Shape', backdrop: 'Background', wallpaper: 'Wallpaper', color: 'Background colour', padding: 'Margin', corners: 'Round corners',
   pointer: 'Pointer', pointer_size: 'Pointer size', highlight_clicks: 'Clicks highlighted', camera: 'Camera', camera_size: 'Camera size', camera_corner: 'Camera corner',
@@ -44,6 +45,8 @@ const round = (v: number, to = 10): number => Math.round(v * to) / to
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 const long = (r: TimeRange): string => `${Math.max(0.1, round(r.end - r.start))} s`
 const count = (n: number, one: string, many = `${one}s`): string[] => (n === 0 ? [] : [`${n} ${n === 1 ? one : many}`])
+
+const line = (text: string): string => { const one = text.replace(/\s+/g, ' '); return one.length > 40 ? `${one.slice(0, 39)}…` : one }
 
 /** The words that are said in a part, as many as fit in a line. */
 function saidIn(words: CaptionWord[], r: TimeRange): string {
@@ -65,7 +68,7 @@ function changed<T>(a: readonly T[] = [], b: readonly T[] = [], key: (x: T) => s
 
 export function summaryOf(meta: RecordingMeta, silences: CutRange[], steps: readonly Step[]): WishSummary {
   const lines: SummaryLine[] = []
-  const n = { cuts: 0, back: 0, fast: 0, hidden: 0, zooms: 0, views: 0, top: 0, chapters: 0, captions: 0, settings: 0, answers: 0 }
+  const n = { cuts: 0, back: 0, fast: 0, hidden: 0, zooms: 0, views: 0, top: 0, texts: 0, marks: 0, loud: 0, chapters: 0, captions: 0, settings: 0, answers: 0 }
   const say = (at: number | null, text: string): void => void lines.push({ at, text })
   for (const [before, after] of steps) {
     const words = (after.captions ?? before.captions)?.segments.flatMap((s) => s.words ?? []) ?? []
@@ -118,6 +121,25 @@ export function summaryOf(meta: RecordingMeta, silences: CutRange[], steps: read
     for (const o of top.gone) say(o.start, `${o.kind === 'image' ? 'Picture' : 'Video'} on top removed`)
     for (const [, o] of top.different) say(o.start, `${o.kind === 'image' ? 'Picture' : 'Video'} on top changed`)
 
+    const texts = changed(before.texts, after.texts, (o) => o.id)
+    n.texts += texts.added.length + texts.gone.length + texts.different.length
+    for (const o of texts.added) say(o.start, `Text “${line(o.text)}” for ${long(o)}`)
+    for (const o of texts.gone) say(o.start, `Text “${line(o.text)}” removed`)
+    for (const [, o] of texts.different) say(o.start, `Text changed, “${line(o.text)}”`)
+    const marks = changed(before.marks, after.marks, (m) => m.id)
+    n.marks += marks.added.length + marks.gone.length + marks.different.length
+    for (const m of marks.added) say(m.start, `${MARKS[m.kind]} for ${long(m)}`)
+    for (const m of marks.gone) say(m.start, `${MARKS[m.kind]} removed`)
+    for (const [, m] of marks.different) say(m.start, `${MARKS[m.kind]} changed`)
+
+    const volumes = changed(before.volumes, after.volumes, (v) => round(v.start, 20))
+    n.loud += volumes.added.length + volumes.gone.length + volumes.different.length
+    for (const v of [...volumes.added, ...volumes.different.map(([, b]) => b)]) {
+      const how = ([['Microphone', v.mic], ['Computer', v.system]] as const).flatMap(([name, g]) => (g === undefined ? [] : [`${name} ${g === 0 ? 'silent' : `at ${Math.round(g * 100)}%`}`]))
+      say(v.start, `${how.join(', ')} for ${long(v)}`)
+    }
+    for (const v of volumes.gone) say(v.start, 'As loud as the rest again')
+
     // ---------- words ----------
     const chapters = changed(before.chapters, after.chapters, (c) => round(c.at, 20))
     n.chapters += chapters.added.length + chapters.gone.length + chapters.different.length
@@ -156,7 +178,7 @@ export function summaryOf(meta: RecordingMeta, silences: CutRange[], steps: read
   const [from, to] = steps.length === 1 ? [seconds(steps[0]![0]), seconds(steps[0]![1])] : [0, 0]
   return {
     counts: [
-      ...count(n.cuts, 'cut'), ...count(n.back, 'part brought back', 'parts brought back'), ...count(n.fast, 'change of speed', 'changes of speed'), ...count(n.hidden, 'hidden place'), ...count(n.zooms, 'zoom'), ...count(n.views, 'view'), ...count(n.top, 'picture on top', 'pictures on top'),
+      ...count(n.cuts, 'cut'), ...count(n.back, 'part brought back', 'parts brought back'), ...count(n.fast, 'change of speed', 'changes of speed'), ...count(n.hidden, 'hidden place'), ...count(n.zooms, 'zoom'), ...count(n.views, 'view'), ...count(n.top, 'picture on top', 'pictures on top'), ...count(n.texts, 'text'), ...count(n.marks, 'mark'), ...count(n.loud, 'change of loudness', 'changes of loudness'),
       ...count(n.chapters, 'chapter'), ...count(n.captions, 'caption'), ...count(n.settings, 'setting'), ...count(n.answers, 'comment answered', 'comments answered')
     ],
     length: Math.abs(from - to) >= 0.5 ? { from, to } : null,

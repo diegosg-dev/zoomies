@@ -36,6 +36,9 @@ function Choose({ session }: { session: EditorSession }) {
       <p class="export-facts tabular">
         {clock(duration)} · {size.width} × {size.height} · up to {megabytes((videoBitrate(size.width, size.height, fps) * duration) / 8)}
       </p>
+      <button type="button" class="link save-picture" disabled={session.looking.value === 'picture'} title="For a thumbnail or a post, as large as the video" onClick={() => void session.savePicture()}>
+        <Icon name="look" />{session.looking.value === 'picture' ? 'Saving the picture…' : `Only save a picture of ${clock(session.time.value.t, 1)}`}
+      </button>
       <footer>
         <span class="export-folder">
           <small>Saves to <button type="button" class="link" onClick={() => void api.pickExportsFolder().then((s) => (settings.value = s), failed('Could not change the folder.'))}>Change</button></small>

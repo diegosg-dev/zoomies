@@ -3,7 +3,7 @@ import { effectiveCuts, effectiveTimeline } from '../edit/cuts'
 import { zoomBlocks } from '../planner/projectEdits'
 import { recordedViews } from '../planner/viewPlanner'
 import type { RecordingMeta } from '../recording/io'
-import type { CameraMove, Chapter, HiddenArea, Overlay, Rect, SpeedRange, TimeRange, VideoComment, ViewRange, ZoomEdit } from '../recording/types'
+import type { CameraMove, Chapter, HiddenArea, Mark, Overlay, Rect, SpeedRange, TextOnTop, TimeRange, VideoComment, ViewRange, VolumeRange, ZoomEdit } from '../recording/types'
 
 /**
  * What the finished video looks like right now, for a program that can read
@@ -31,6 +31,12 @@ export interface Overview {
   cameraMoves: CameraMove[]
   /** pictures and videos on top, each as it stands in project.json */
   overlays: Overlay[]
+  /** words on top */
+  texts: TextOnTop[]
+  /** what points at places of the screen */
+  marks: Mark[]
+  /** where the sound is quieter or louder than in the rest */
+  volumes: VolumeRange[]
   chapters: Chapter[]
   /** what the user wants changed, and what was done about it */
   comments: VideoComment[]
@@ -99,6 +105,9 @@ export function overviewOf(meta: RecordingMeta, silences: CutRange[]): Overview 
       : null,
     cameraMoves: camera ? (project.cameraMoves ?? []).map((m) => ({ ...m, ...span(m) })) : [],
     overlays: (project.overlays ?? []).map((o) => ({ ...o, ...span(o) })),
+    texts: (project.texts ?? []).map((o) => ({ ...o, ...span(o) })),
+    marks: (project.marks ?? []).map((m) => ({ ...m, ...span(m) })),
+    volumes: (project.volumes ?? []).map((v) => ({ ...v, ...span(v) })),
     chapters: (project.chapters ?? []).map((c) => ({ at: sec(c.at), title: c.title })),
     comments: (project.comments ?? []).map(({ end, ...c }) => ({ ...c, start: sec(c.start), ...(end === undefined ? {} : { end: sec(end) }) })),
     mistakes: (project.mistakes ?? []).map(sec),

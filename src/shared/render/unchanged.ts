@@ -18,6 +18,10 @@ function clicking(f: SceneFrame): boolean {
   return f.t - last.t <= Math.max(PRESS_SEC, f.style.clickEffectSec)
 }
 
+/** Words and marks stand still on their place, so they differ only while they come and go. */
+const sameThings = (a: SceneFrame['texts'] | SceneFrame['marks'], b: SceneFrame['texts'] | SceneFrame['marks']): boolean =>
+  a === b || ((a?.length ?? 0) === (b?.length ?? 0) && (a ?? []).every((x, i) => x.id === b![i]!.id && x.alpha === b![i]!.alpha))
+
 /**
  * Whether two scenes of one video look the same, provided that the recorded
  * pictures in them are the same (the caller knows that). A screen that stands
@@ -63,6 +67,7 @@ export function looksSame(a: SceneFrame, b: SceneFrame): boolean {
       if (ou.id !== ov.id || ou.alpha !== ov.alpha || ou.picture !== ov.picture) return false
     }
   }
+  if (!sameThings(a.texts, b.texts) || !sameThings(a.marks, b.marks)) return false
   const p = a.caption
   const q = b.caption
   if (!p || !q) return !p === !q

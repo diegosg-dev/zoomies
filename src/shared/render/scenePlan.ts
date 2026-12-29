@@ -7,8 +7,8 @@ import { finished, plannedViews, type ViewStretch } from '../planner/viewPlanner
 import { bubbleAt, closenessAt, defaultWebcamBubbleOptions, GONE_WIDTH, planWebcamBubble, type BubblePath } from '../planner/webcamBubble'
 import { cameraAt, visibleRect, type CameraPath } from '../planner/zoomPlanner'
 import type { RecordingMeta } from '../recording/io'
-import type { CameraMove, Corner, Rect, ScreenSize, VideoAspect } from '../recording/types'
-import { overlayRect, overlaysAt, planOverlays, type PlannedOverlay, type ShownOverlay } from './overlays'
+import type { CameraMove, Corner, Mark, Rect, ScreenSize, TextOnTop, VideoAspect } from '../recording/types'
+import { overlayRect, overlaysAt, planned, planOverlays, shareAt, type Planned, type PlannedOverlay, type ShownOverlay } from './overlays'
 import { cursorPosFromTrack, cursorStateFromTrack, cursorTrackFor, defaultCursorOptions, type CursorState, type CursorTrack } from './cursor'
 import { layoutFrom, layoutRects, VIEW_MOVE_SEC, viewShares, type Layout, type LayoutRects } from './layout'
 import { hiddenAt } from './hide'
@@ -40,6 +40,8 @@ export interface ScenePlan {
   camera: { moves: CameraMove[]; cuts: number[]; moveSec: number }
   glasses: GlassPath[]
   overlays: PlannedOverlay[]
+  texts: Array<Planned<TextOnTop>>
+  marks: Array<Planned<Mark>>
   /** how long the shutter is open for every picture; 0 = no motion blur */
   shutterSec: number
   captions: boolean
@@ -323,11 +325,13 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
   }
   const { glasses } = memo
   const overlays = planOverlays(project.overlays ?? [], timeline, duration)
+  const texts = planned(project.texts ?? [], timeline, duration)
+  const marks = planned(project.marks ?? [], timeline, duration)
   const shutterSec = SHUTTER_SEC * (project.motion?.blur ?? 1)
   const cursorTrack = meta.manifest.cursorInVideo || project.cursor?.hidden
     ? null
     : cursorTrackFor(meta.events.events, DEFAULT_CURSOR_OPTS)
-  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, views, camera, glasses, overlays, shutterSec, captions, cursorTrack }
+  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, views, camera, glasses, overlays, texts, marks, shutterSec, captions, cursorTrack }
 }
 
 /** The moment of the finished video that shows moment t of the recording. */
@@ -395,6 +399,16 @@ function motionAt(plan: ScenePlan, t: number, at: number, cursor: CursorState | 
 /** What is on top at original-timeline time t; whoever draws the scene has to have these pictures ready. */
 export const shownOverlays = (plan: ScenePlan, t: number): ShownOverlay[] => (plan.overlays.length > 0 ? overlaysAt(plan.overlays, finishedTime(plan, t)) : [])
 
+/** Those that are seen at moment t of the finished video, and how much of them. */
+const seenAt = <T>(all: Array<Planned<T>>, t: number): Array<T & { alpha: number }> | null => {
+  if (all.length === 0) return null
+  const now = all.flatMap((p) => {
+    const alpha = shareAt(p, t)
+    return alpha > 0 ? [{ ...p.one, alpha }] : []
+  })
+  return now.length > 0 ? now : null
+}
+
 /** Describe the video frame at original-timeline time t, ready for drawScene. */
 export function sceneAt(
   plan: ScenePlan,
@@ -425,6 +439,8 @@ export function sceneAt(
         return own ? [{ id: overlay.id, picture: own, rect: overlayRect(overlay, plan.out), alpha, transparent: overlay.transparent === true, underCamera: overlay.camera === true }] : []
       })
     : null
+  const texts = seenAt(plan.texts, finT)
+  const marks = seenAt(plan.marks, finT)
   return {
     out: plan.out,
     screen: plan.screen,
@@ -441,6 +457,8 @@ export function sceneAt(
     webcam: webcam && bubble && (layout || bubble.w > GONE_WIDTH) ? { picture: webcam, rect: bubble, ...(near && near.closer > 1 ? { near } : {}) } : null,
     backdropImage,
     ...(hidden.length > 0 ? { hidden } : {}),
-    ...(overlays && overlays.length > 0 ? { overlays } : {})
+    ...(overlays && overlays.length > 0 ? { overlays } : {}),
+    ...(texts ? { texts } : {}),
+    ...(marks ? { marks } : {})
   }
 }

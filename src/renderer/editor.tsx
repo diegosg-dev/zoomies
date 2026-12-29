@@ -7,11 +7,12 @@ import { VIEWS } from '../shared/recording/types'
 import { wallpaperCss, wallpaperOf } from '../shared/render/wallpapers'
 import type { EditorSession } from './editorSession'
 import { Inspector } from './inspector'
-import { HideFrame } from './hide'
+import { PlaceFrame } from './hide'
 import { TopFrame } from './onTop'
 import { createPreviewPlayer } from './player'
 import { shortcutsOpen } from './shortcuts'
 import { api, exportOpen, messageOf, toast } from './store'
+import { TextFrame } from './textsAndMarks'
 import { Timeline } from './timeline'
 import { Icon, IconButton } from './ui'
 
@@ -30,6 +31,8 @@ export function removeSelected(s: EditorSession): void {
   if (chosen?.kind === 'range') s.cutOut(chosen.range)
   if (chosen?.kind === 'overlay' && s.selectedOverlay.value) s.deleteOverlay(s.selectedOverlay.value)
   if (chosen?.kind === 'hidden' && s.selectedHidden.value) s.deleteHidden(s.selectedHidden.value)
+  if (chosen?.kind === 'text' && s.selectedText.value) s.deleteText(s.selectedText.value)
+  if (chosen?.kind === 'mark' && s.selectedMark.value) s.deleteMark(s.selectedMark.value)
   if (chosen?.kind === 'speed' && s.selectedSpeed.value) s.setSpeed(s.selectedSpeed.value, null)
   if (chosen?.kind === 'view' && s.selectedView.value?.own) s.changeView(s.selectedView.value, null)
 }
@@ -62,9 +65,10 @@ function useShortcuts(s: EditorSession): void {
       else if (key === 'c') s.addChapter()
       else if (key === 'm') s.beginComment()
       else if (key === 'h') s.beginHiding()
+      else if (key === 't') s.addText()
       else if (s.views.value && (key === '1' || key === '2' || key === '3')) s.chooseView(VIEWS[Number(key) - 1]!)
       else if (key === 'delete' || key === 'backspace') removeSelected(s)
-      else if (key === 'escape') s.drawing.value ? (s.hiding.value = false) : (s.selection.value = null)
+      else if (key === 'escape') s.drawing.value ? (s.toDraw.value = null) : (s.selection.value = null)
       else return
       e.preventDefault()
     }
@@ -119,7 +123,8 @@ function Preview({ session }: { session: EditorSession }) {
         onClick={() => togglePlay(session)}
       />
       {ready && <TopFrame session={session} canvas={canvas} />}
-      {ready && <HideFrame session={session} canvas={canvas} />}
+      {ready && <TextFrame session={session} canvas={canvas} />}
+      {ready && <PlaceFrame session={session} canvas={canvas} />}
       {!ready && !problem && <p class="preview-note">Opening…</p>}
       {problem && <p class="preview-note"><Icon name="alert" /> {problem}</p>}
     </div>
@@ -158,8 +163,13 @@ function Transport({ session }: { session: EditorSession }) {
           </button>
         )}
         {chosen?.kind !== 'range' && (
-          <button type="button" class="tool" title="Make a place of the screen unreadable (H)" aria-pressed={session.drawing.value} onClick={() => session.beginHiding()}>
+          <button type="button" class="tool" title="Make a place of the screen unreadable (H)" aria-pressed={session.drawing.value === 'hide'} onClick={() => session.beginHiding()}>
             <Icon name="hide" />Hide
+          </button>
+        )}
+        {chosen?.kind !== 'range' && (
+          <button type="button" class="tool" title="Write something on the video (T)" onClick={() => session.addText()}>
+            <Icon name="text" />Text
           </button>
         )}
         {chosen?.kind === 'range' && (
@@ -201,7 +211,7 @@ function Transport({ session }: { session: EditorSession }) {
             <Icon name="trash" />Remove
           </button>
         )}
-        {session.selectedOverlay.value && (
+        {(session.selectedOverlay.value || session.selectedText.value || session.selectedMark.value) && (
           <button type="button" class="tool" title="Take it off the video (Delete)" onClick={() => removeSelected(session)}>
             <Icon name="trash" />Remove
           </button>

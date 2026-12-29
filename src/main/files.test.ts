@@ -20,6 +20,14 @@ describe('names of finished videos', () => {
 })
 
 describe('mergeSettings', () => {
+  it('keeps the part of the screen that is recorded, and only a real one', () => {
+    const part = { x: 0.1, y: 0.2, w: 0.5, h: 0.5 }
+    const saved = mergeSettings(base, { part })
+    expect(mergeSettings(saved, { countdown: 0 }).part).toEqual(part)
+    expect(mergeSettings(saved, { part: null }).part).toBeNull()
+    for (const bad of [{ ...part, x: -1 }, { ...part, w: 0 }, { ...part, h: 'a' }, 7]) expect(mergeSettings(base, { part: bad }).part).toBeNull()
+  })
+
   it('retains presenter preferences and ignores invalid sizes and switches', () => {
     const presenter = { size: 26, swap: true, materials: false, mirror: true }
     const saved = mergeSettings(base, { presenter })

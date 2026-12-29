@@ -7,9 +7,10 @@ import { MIN_SPEED_SEC, setSpeed } from '../shared/edit/speeds'
 import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
 import { freeSpan, MIN_ZOOM_SEC, type ZoomBlock } from '../shared/planner/projectEdits'
 import type { ViewStretch } from '../shared/planner/viewPlanner'
-import type { HiddenArea, Overlay, SceneView, SpeedRange, TimeRange } from '../shared/recording/types'
+import type { HiddenArea, SceneView, SpeedRange, TimeRange } from '../shared/recording/types'
 import type { EditorSession, Panel } from './editorSession'
-import { drag, Icon, IconButton } from './ui'
+import { MARK_NAMES } from './textsAndMarks'
+import { drag, Icon, IconButton, type IconName } from './ui'
 
 /**
  * The time line shows the whole recording, in recorded time. What is left out
@@ -183,7 +184,29 @@ function ViewPill({ session, view: v, scale }: { session: EditorSession; view: V
 
 const MIN_TOP_SEC = 0.5
 
-function TopPill({ session, overlay: o, scale, row, rows }: { session: EditorSession; overlay: Overlay; scale: Scale; row: number; rows: number }) {
+/** something on top of the video, whatever kind it is */
+interface Lying extends TimeRange {
+  id: string
+  name: string
+  icon: IconName
+  kind: 'overlay' | 'text' | 'mark'
+  change(to: TimeRange, key: string): void
+  select(): void
+}
+
+const lyingOn = (session: EditorSession): Lying[] => {
+  const { overlays = [], texts = [], marks = [] } = session.project.value
+  return [
+    ...overlays.map((o): Lying => ({
+      id: o.id, start: o.start, end: o.end, kind: 'overlay', name: o.kind === 'image' ? 'Picture' : 'Video', icon: o.kind === 'image' ? 'look' : 'camera',
+      change: (to, key) => session.changeOverlay(o, to, key), select: () => session.selectOverlay(o.id)
+    })),
+    ...texts.map((t): Lying => ({ id: t.id, start: t.start, end: t.end, kind: 'text', name: t.text, icon: 'text', change: (to, key) => session.changeText(t, to, key), select: () => session.selectText(t.id) })),
+    ...marks.map((m): Lying => ({ id: m.id, start: m.start, end: m.end, kind: 'mark', name: MARK_NAMES[m.kind][0], icon: MARK_NAMES[m.kind][1], change: (to, key) => session.changeMark(m, to, key), select: () => session.selectMark(m.id) }))
+  ]
+}
+
+function TopPill({ session, lying: o, scale, row, rows }: { session: EditorSession; lying: Lying; scale: Scale; row: number; rows: number }) {
   const begin = (e: PointerEvent, part: 'move' | 'start' | 'end'): void => {
     if (e.button !== 0) return
     e.stopPropagation()
@@ -194,42 +217,43 @@ function TopPill({ session, overlay: o, scale, row, rows }: { session: EditorSes
       const edge = part === 'end' ? o.end : o.start
       const by = snap(edge + dx / scale.px, [session.time.value.moment], SNAP_PX / scale.px) - edge
       const { start, end } = part === 'move' ? moveRange(o, by, whole) : resizeRange(o, part, by, whole, MIN_TOP_SEC)
-      session.changeOverlay(o, { start, end }, key)
+      o.change({ start, end }, key)
     }, (moved) => {
-      if (!moved) session.selectOverlay(o.id)
-      else session.selection.value = { kind: 'overlay', id: o.id }
+      if (!moved) o.select()
+      else session.selection.value = { kind: o.kind, id: o.id }
     })
   }
-  const name = o.kind === 'image' ? 'Picture' : 'Video'
+  const { name } = o
+  const chosen = session.selection.value
   const wide = (o.end - o.start) * scale.px
   return (
     <button
-      type="button" class="view-pill top-pill" aria-pressed={session.selectedOverlay.value?.id === o.id}
+      type="button" class="view-pill top-pill" aria-pressed={chosen?.kind === o.kind && chosen.id === o.id}
       style={{ ...box(scale, o), top: `${(row / rows) * 100}%`, bottom: `${(1 - (row + 1) / rows) * 100}%` }}
       aria-label={`${name} on top at ${clock(o.start)}`} title="Drag to move, pull an end to change its length"
-      onPointerDown={(e) => begin(e, 'move')} onClick={(e) => e.detail === 0 && session.selectOverlay(o.id)}
+      onPointerDown={(e) => begin(e, 'move')} onClick={(e) => e.detail === 0 && o.select()}
     >
       <i class="grip start" onPointerDown={(e) => begin(e, 'start')} />
-      {wide > 26 && rows < 3 && <Icon name={o.kind === 'image' ? 'look' : 'camera'} size={rows > 1 ? 11 : 14} />}
+      {wide > 26 && rows < 3 && <Icon name={o.icon} size={rows > 1 ? 11 : 14} />}
       {wide > 74 && rows === 1 && <span>{name}</span>}
       <i class="grip end" onPointerDown={(e) => begin(e, 'end')} />
     </button>
   )
 }
 
-/** Pictures and videos on top; those at the same time share the height. */
+/** Pictures, videos, texts and marks on top; those at the same time share the height. */
 function TopLane({ session, scale }: { session: EditorSession; scale: Scale }) {
-  const all = session.project.value.overlays!
+  const all = lyingOn(session)
   const ends: number[] = []
   const rows = new Map([...all].sort((a, b) => a.start - b.start).map((o) => {
     const free = ends.findIndex((e) => e <= o.start + 0.01)
     const row = free < 0 ? ends.length : free
     ends[row] = o.end
-    return [o.id, row]
+    return [o, row]
   }))
   return (
     <div class="tl-lane tops" aria-label="On top">
-      {all.map((o) => <TopPill key={o.id} session={session} overlay={o} scale={scale} row={rows.get(o.id)!} rows={ends.length} />)}
+      {all.map((o) => <TopPill key={`${o.kind}-${o.id}`} session={session} lying={o} scale={scale} row={rows.get(o)!} rows={ends.length} />)}
     </div>
   )
 }
@@ -396,6 +420,31 @@ function HiddenBars({ session, scale }: { session: EditorSession; scale: Scale }
   )
 }
 
+/** Where the sound is louder or quieter than in the rest. */
+const Volumes = ({ session, scale }: { session: EditorSession; scale: Scale }) => (
+  <>
+    {(session.project.value.volumes ?? []).map((v) => {
+      const wide = (v.end - v.start) * scale.px
+      const { micAudio, systemAudio } = session.load.media
+      const heard = [micAudio && (v.mic ?? 1), systemAudio && (v.system ?? 1)].filter((x) => typeof x === 'number')
+      const said = heard.every((x) => x === heard[0]) ? (heard[0] === 0 ? 'Silent' : `${Math.round((heard[0] ?? 1) * 100)}%`) : 'Changed'
+      return (
+        <button
+          type="button" key={v.start} class="tl-volume" style={box(scale, v)} aria-label={`Loudness ${said}, ${clock(v.start, 1)} to ${clock(v.end, 1)}`} title={`Loudness of this part: ${said}. Click to change it.`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => {
+            session.selection.value = { kind: 'range', range: { start: v.start, end: v.end } }
+            session.panel.value = 'audio'
+          }}
+        >
+          {wide > 20 && <Icon name={said === 'Silent' ? 'speakerOff' : 'speaker'} size={11} />}
+          {wide > 72 && <span class="tabular">{said}</span>}
+        </button>
+      )
+    })}
+  </>
+)
+
 function Trim({ session, scale }: { session: EditorSession; scale: Scale }) {
   const trim = session.trim.value
   const whole = { start: 0, end: session.duration }
@@ -458,7 +507,7 @@ function RowNames({ session, tops }: { session: EditorSession; tops: boolean }) 
       <span />
       {row('Zooms', 'zoom', 'Click an empty place in this row to add a zoom, or a zoom to change it')}
       {session.views.value && row('Camera', 'camera', 'Whether your face, the screen or both fill the picture')}
-      {tops && row('Media', 'top', 'Pictures and videos on top')}
+      {tops && row('On top', 'text', 'Texts, marks, pictures and videos on top')}
       {row('Sound', 'cuts', 'Drag over this row to mark a part, then cut it out')}
     </div>
   )
@@ -562,7 +611,8 @@ export function Timeline({ session }: { session: EditorSession }) {
   }
 
   const chosen = session.selection.value
-  const tops = (session.project.value.overlays?.length ?? 0) > 0
+  const { overlays, texts, marks } = session.project.value
+  const tops = [overlays, texts, marks].some((x) => x && x.length > 0)
   return (
     <section class="timeline" aria-label="Timeline">
       <RowNames session={session} tops={tops} />
@@ -581,6 +631,7 @@ export function Timeline({ session }: { session: EditorSession }) {
             <Cuts session={session} scale={scale} />
             <Speeds session={session} scale={scale} />
             <HiddenBars session={session} scale={scale} />
+            <Volumes session={session} scale={scale} />
             <Mistakes session={session} scale={scale} />
             {chosen?.kind === 'range' && <Marked session={session} scale={scale} range={chosen.range} />}
           </div>

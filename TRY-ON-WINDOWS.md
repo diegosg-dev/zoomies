@@ -9,6 +9,22 @@ Install it with `Zoomies-Setup-0.24.0.exe`, or unpack `Zoomies-0.24.0-win.zip` a
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
+## 0000. New things to record and edit (newer than 0.24.0, 10 minutes)
+
+Not in 0.24.0 yet: this needs a build of the branch `agent-tools-and-sources`. None of the recording below has run on Windows.
+
+1. **A part of a screen:** on the Record page choose a screen, press **Only a part**, draw a box and record ten seconds with a few clicks inside it.
+   *Expected:* the video shows exactly that part, sharp, and the pointer and the zooms are where you clicked. Try it once more on a second
+   screen, and on one with a scale other than 100%.
+2. **Only the camera:** choose **Only my camera** and record ten seconds while you talk.
+   *Expected:* you fill the video, lips and voice fit together, and the recorder bar has no zoom or view buttons.
+3. **Import:** Recorded, **Import a video**, take one from your phone. *Expected:* it opens in the editor the right way up, with sound, and your file is unchanged.
+4. **Text and marks:** press **T** and write something, then add an arrow and a spotlight in a place where the video zooms in.
+   *Expected:* the marks stay on their place while it zooms, and the exported video looks like the editor.
+5. **Loudness:** mark a part of the timeline and make it silent. *Expected:* it is silent in the exported video too, and the rest is as loud as before.
+6. Export, **Only save a picture of …**. *Expected:* a picture of the moment at the playhead.
+7. Say to Claude Code: "Search my recordings for … and put a title on that part." *Expected:* it finds the place and the title appears in the open editor.
+
 ## 000. Film loosely, let Claude finish it (new in 0.18.0, 10 minutes) — start here
 
 1. Camera and microphone on. Record three to five minutes the way you like: talk to the camera, show something, say a sentence

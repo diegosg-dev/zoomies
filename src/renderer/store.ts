@@ -1,7 +1,7 @@
 import { computed, effect, signal, untracked } from '@preact/signals'
 import { activeAssistant, ASSISTANT_NAME, type AssistantId } from '../shared/ai/assistant'
 import { FIRST_CUT } from '../shared/ai/standard'
-import type { CaptureSource } from '../shared/capture/capture'
+import { CAMERA_SOURCE, type CaptureSource } from '../shared/capture/source'
 import type { AppSettings, ExportOptions, ExportResult, LibraryItem, RecordingInfo, StreamStatus, ZoomiesApi } from '../shared/ipc'
 import type { UpdateStatus } from '../shared/update'
 import { noPlans, type PlanList } from '../shared/plans'
@@ -50,8 +50,12 @@ export const opening = signal<string | null>(null)
 export const windowActive = signal(document.visibilityState === 'visible')
 
 export const source = computed(
-  () => sources.value?.find((s) => s.id === recorder.value.sourceId) ?? sources.value?.[0] ?? null
+  () => (recorder.value.sourceId === CAMERA_SOURCE.id ? CAMERA_SOURCE : sources.value?.find((s) => s.id === recorder.value.sourceId) ?? sources.value?.[0] ?? null)
 )
+/** the part of the chosen screen that is recorded; null = all of it */
+export const part = computed(() => (source.value?.kind === 'screen' ? (settings.value?.part ?? null) : null))
+/** the next drag over the picture of the screen chooses that part */
+export const choosingPart = signal(false)
 
 // ---------- messages ----------
 
@@ -111,6 +115,25 @@ export async function openEditor(dir: string): Promise<void> {
   }
 }
 
+/** how far a video from somewhere else is, 0..1; null = none is being imported */
+export const importing = signal<number | null>(null)
+export async function importVideo(): Promise<void> {
+  if (importing.value !== null) return
+  importing.value = 0
+  try {
+    const dir = await api.importVideo()
+    await refreshLibrary()
+    if (!dir) return
+    // straight to it, unless the user went on to something else
+    if (!editor.value && recorder.value.phase === 'pick') await openEditor(dir)
+    else toast('info', 'The video is with your recordings.', { label: 'Open it', run: () => void showRecording({ dir }) })
+  } catch (e) {
+    failed('Could not import the video.')(e)
+  } finally {
+    importing.value = null
+  }
+}
+
 export async function closeEditor(): Promise<void> {
   const session = editor.value
   if (!session) return
@@ -149,6 +172,8 @@ function reportFocus(): void {
     void now.selectedZoom.value
     void now.selectedView.value
     void now.selectedOverlay.value
+    void now.selectedText.value
+    void now.selectedMark.value
     timer ??= window.setTimeout(() => {
       timer = null
       const cur = editor.peek()
@@ -208,9 +233,15 @@ export const remember = (change: Partial<AppSettings>): void => {
 }
 export const chooseSource = (id: string): void => {
   dispatch({ type: 'selectSource', id })
-  remember({ sourceId: id })
+  // a part belongs to the screen it was drawn on
+  remember({ sourceId: id, part: null })
+  choosingPart.value = false
+  // without the camera nothing would be left
+  if (id === CAMERA_SOURCE.id && !recorder.value.webcam) toggleInput('webcam')
 }
 export const toggleInput = (field: 'mic' | 'systemAudio' | 'webcam'): void => {
+  const screen = sources.value?.[0]
+  if (field === 'webcam' && recorder.value.webcam && source.value?.kind === 'camera' && screen) chooseSource(screen.id)
   dispatch({ type: 'toggle', field })
   remember({ [field]: recorder.value[field] })
 }
@@ -228,11 +259,12 @@ export async function startRecording(): Promise<void> {
   const from = source.value
   if (!from || recorder.value.phase === 'countdown' || recorder.value.phase === 'recording') return
   const { thumbnail: _t, icon: _i, ...plain } = from
-  const { mic, systemAudio, webcam } = recorder.value
+  const { mic, systemAudio } = recorder.value
+  const webcam = recorder.value.webcam || from.kind === 'camera'
   const chosenWebcam = webcams.value.find((d) => d.deviceId === webcamId.value) ?? null
   try {
     await api.startRecording({
-      source: plain, mic, systemAudio, webcam, autoZoom: settings.value?.autoZoom !== false, autoViews: settings.value?.autoViews !== false,
+      source: part.value ? { ...plain, part: part.value } : plain, mic, systemAudio, webcam, autoZoom: settings.value?.autoZoom !== false, autoViews: settings.value?.autoViews !== false,
       motion: settings.value?.motion ?? {},
       ...(micId.value ? { micId: micId.value } : {}),
       ...(webcamId.value ? { webcamId: webcamId.value, ...(chosenWebcam?.label ? { webcamLabel: chosenWebcam.label } : {}) } : {})
@@ -248,7 +280,7 @@ export const stream = signal<StreamStatus>({ phase: 'off' })
 
 export async function startStream(): Promise<void> {
   const from = source.value
-  if (!from || stream.value.phase !== 'off') return
+  if (!from || from.kind === 'camera' || part.value || stream.value.phase !== 'off') return
   const { thumbnail: _t, icon: _i, ...plain } = from
   await api.startStream(plain, recorder.value.webcam ? (webcamId.value ?? 'default') : null).catch(failed('The window for OBS did not open.'))
 }
@@ -349,6 +381,9 @@ export async function startExport(session: EditorSession, options: ExportOptions
 export async function boot(): Promise<void> {
   api.onRecorder(onRecorder)
   api.onStream(onStream)
+  api.onImportProgress((part) => {
+    if (importing.value !== null) importing.value = part
+  })
   api.onProjectChanged(({ dir, project, note }) => {
     const session = editor.value
     if (session?.dir !== dir) return

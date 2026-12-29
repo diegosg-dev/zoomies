@@ -39,6 +39,10 @@ export interface RecordingManifest {
   webcamOffsetSec?: number
   /** the camera was lost at this moment of the recording, long before its end */
   webcamEndSec?: number
+  /** made out of a video from somewhere else: nobody listened to the mouse */
+  imported?: boolean
+  /** only the camera was filmed: the screen video is an empty picture as long as the recording */
+  cameraOnly?: boolean
   /** the capture could not leave the mouse pointer out, so none is drawn on top */
   cursorInVideo?: boolean
   /** when much of the screen changed, by whatever cause: a video playing there moves no mouse */
@@ -201,6 +205,52 @@ export interface HiddenArea extends TimeRange {
   h: number
 }
 
+/** How words on top of the video look: on a dark label, bare, or on a card of their own that covers the picture. */
+export const TEXT_LOOKS = ['label', 'plain', 'card'] as const
+export type TextLook = (typeof TEXT_LOOKS)[number]
+/** letters */
+export const MOST_TEXT_ON_TOP = 200
+
+/** Words on top of the video for a while. Original time. */
+export interface TextOnTop extends TimeRange {
+  id: string
+  /** a new line stays one; longer lines are broken by themselves */
+  text: string
+  look: TextLook
+  /** its middle, as parts (0..1) of the finished picture; a card has its words in the middle */
+  x: number
+  y: number
+  /** 1 = normal */
+  size?: number
+}
+export const TEXT_AT = { x: 0.5, y: 0.14 }
+
+/** What points at a place of the screen: a frame around it, an arrow to it, or everything else gets darker. */
+export const MARK_KINDS = ['box', 'arrow', 'spotlight'] as const
+export type MarkKind = (typeof MARK_KINDS)[number]
+export const DEFAULT_MARK_COLOR = '#ff5a36'
+
+/** It belongs to a place of the recorded screen, so it moves and grows with every zoom. Original time. */
+export interface Mark extends TimeRange {
+  id: string
+  kind: MarkKind
+  /** the place it shows, in pixels of the recorded screen, from its top left corner */
+  x: number
+  y: number
+  w: number
+  h: number
+  /** absent = DEFAULT_MARK_COLOR; a spotlight has none */
+  color?: string
+}
+
+/** A stretch where the sound is quieter or louder than in the rest of the video. What is absent stays as there. Original time. */
+export interface VolumeRange extends TimeRange {
+  /** times the loudness of the whole video, 0 = silent */
+  mic?: number
+  system?: number
+}
+export const MOST_VOLUME = 2
+
 /** A stretch that goes by faster, without its sound: something is loading, and nobody speaks. Original time. */
 export interface SpeedRange extends TimeRange {
   /** 2 = twice as fast */
@@ -312,6 +362,12 @@ export interface ProjectFile {
   overlays?: Overlay[]
   /** what is blurred on the recorded screen */
   hidden?: HiddenArea[]
+  /** words on top; the later ones lie on top */
+  texts?: TextOnTop[]
+  /** what points at a place of the screen */
+  marks?: Mark[]
+  /** where the sound is quieter or louder; they never overlap */
+  volumes?: VolumeRange[]
   /** what goes by faster; they never overlap */
   speeds?: SpeedRange[]
   /** when the mistake key was pressed while recording, in original time; what was cut because of it is in `cuts` */

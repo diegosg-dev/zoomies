@@ -2,7 +2,7 @@ import { signal } from '@preact/signals'
 import { useState } from 'preact/hooks'
 import { clock } from '../shared/edit/timeAxis'
 import type { LibraryItem, RecordingInfo } from '../shared/ipc'
-import { api, dateOf, dayOf, failed, library, openEditor, opening, page, recoverable, refreshLibrary } from './store'
+import { api, dateOf, dayOf, failed, importing, importVideo, library, openEditor, opening, page, recoverable, refreshLibrary } from './store'
 import { Dialog, Icon, IconButton, Popover, Segmented } from './ui'
 
 function Card({ r, onDelete }: { r: LibraryItem; onDelete(): void }) {
@@ -14,6 +14,7 @@ function Card({ r, onDelete }: { r: LibraryItem; onDelete(): void }) {
     setDraft(null)
     if (title && title !== name) void api.rename(r.dir, title).then(refreshLibrary, failed('Could not rename the recording.'))
   }
+  const copy = (): void => void api.makeVersion(r.dir, `${name}, copy`).then(refreshLibrary, failed('Could not duplicate the recording.'))
   return (
     <article class="card" data-busy={opening.value === r.dir}>
       <button type="button" class="poster" aria-label={`Open ${name}`} onClick={() => void openEditor(r.dir)}>
@@ -43,6 +44,7 @@ function Card({ r, onDelete }: { r: LibraryItem; onDelete(): void }) {
           {(close) => (
             <>
               <button type="button" class="menu-item" onClick={() => { close(); setDraft(name) }}><Icon name="pencil" />Rename</button>
+              <button type="button" class="menu-item" title="The same recording with the same edits once more, to try something else with it" onClick={() => { close(); copy() }}><Icon name="copy" />Duplicate</button>
               <button type="button" class="menu-item" onClick={() => { close(); void api.openRecordingFolder(r.dir) }}><Icon name="folder" />Show files</button>
               <button type="button" class="menu-item danger" onClick={() => { close(); onDelete() }}><Icon name="trash" />Delete</button>
             </>
@@ -76,6 +78,11 @@ function Broken({ r }: { r: RecordingInfo }) {
   )
 }
 
+/** A video from a phone, a meeting or another recorder. */
+const ImportButton = () => (importing.value === null
+  ? <button type="button" class="button" title="Edit a video that was made somewhere else. Zoomies keeps a copy; your file stays as it is." onClick={() => void importVideo()}><Icon name="plus" />Import a video</button>
+  : <button type="button" class="button tabular" title="Stop importing" onClick={() => void api.stopImport()}><Icon name="x" />Importing, {Math.floor(importing.value * 100)}%</button>)
+
 type Show = 'all' | 'open' | 'exported'
 /** stays while a recording is looked at in between */
 const show = signal<Show>('all')
@@ -108,6 +115,7 @@ export function Library() {
             onKeyDown={(e) => { if (e.key === 'Escape') find.value = '' }}
           />
         )}
+        <ImportButton />
         {items.length > 0 && (
           <Segmented
             label="Which recordings" value={show.value} onChange={(v) => (show.value = v)}

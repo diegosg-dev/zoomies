@@ -1,7 +1,7 @@
 import { mergeRanges, subtractRange } from '../edit/cuts'
 import { zoomBlocks } from '../planner/projectEdits'
 import type { RecordingMeta } from '../recording/io'
-import type { ProjectFile, TimeRange } from '../recording/types'
+import type { ProjectFile, TimeRange, VolumeRange } from '../recording/types'
 import { settingsOf } from './settings'
 
 /** What an AI program left behind, to tell later what the user changed by hand. Kept in the recording's folder. */
@@ -36,6 +36,8 @@ const differences = (from: object, to: object): string => {
   const show = (v: unknown): string => (v === undefined ? 'nothing' : typeof v === 'number' ? String(sec(v)) : typeof v === 'string' ? v : JSON.stringify(v))
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !same(a[k], b[k])).map((k) => `${k} from ${show(a[k])} to ${show(b[k])}`).join(', ')
 }
+
+const loud = (v: VolumeRange): string => `voice ${sec(v.mic ?? 1)}, computer_sound ${sec(v.system ?? 1)}`
 
 /** What is different in the edits of a recording, in words, with times in seconds of the recording and the ids of get_recording. */
 export function changesBetween(meta: RecordingMeta, before: ProjectFile, after: ProjectFile): string[] {
@@ -78,6 +80,16 @@ export function changesBetween(meta: RecordingMeta, before: ProjectFile, after: 
     }),
     ...compare(before.overlays, after.overlays, (o) => o.id, {
       added: (o) => `added ${o.kind} ${o.id} on top (${span(o)})`, gone: (o) => `removed ${o.kind} ${o.id} from the top (${span(o)})`, changed: (a, b) => `changed ${b.kind} ${b.id} on top: ${differences(a, b)}`
+    }),
+    ...compare(before.texts, after.texts, (o) => o.id, {
+      added: (o) => `added text ${o.id} “${o.text}” (${span(o)})`, gone: (o) => `removed text ${o.id} “${o.text}”`, changed: (a, b) => `changed text ${b.id}: ${differences(a, b)}`
+    }),
+    ...compare(before.marks, after.marks, (m) => m.id, {
+      added: (m) => `added ${m.kind} ${m.id} (${span(m)}, at ${Math.round(m.x)}, ${Math.round(m.y)}, ${Math.round(m.w)} x ${Math.round(m.h)})`, gone: (m) => `removed ${m.kind} ${m.id}`,
+      changed: (a, b) => `changed ${b.kind} ${b.id}: ${differences(a, b)}`
+    }),
+    ...compare(before.volumes, after.volumes, (v) => `${sec(v.start)}`, {
+      added: (v) => `loudness for ${span(v)}: ${loud(v)}`, gone: (v) => `${span(v)} is as loud as the rest again`, changed: (_a, v) => `loudness for ${span(v)}: ${loud(v)}`
     }),
     ...compare(before.chapters, after.chapters, (c) => `${sec(c.at)}`, {
       added: (c) => `chapter “${c.title}” at ${sec(c.at)} s`, gone: (c) => `no chapter “${c.title}” at ${sec(c.at)} s any more`, changed: (a, b) => `renamed chapter “${a.title}” to “${b.title}”`

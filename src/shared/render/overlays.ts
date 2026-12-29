@@ -1,5 +1,5 @@
 import type { TimelineMap } from '../audio/silence'
-import type { Overlay, Rect, ScreenSize } from '../recording/types'
+import type { Overlay, Rect, ScreenSize, TimeRange } from '../recording/types'
 
 /**
  * Pictures and videos that the user puts on top of the video for a while. The
@@ -27,21 +27,35 @@ const FADE_SEC = 0.2
 /** less than this left of it by cuts would only flicker */
 const SHORTEST_SEC = 0.2
 
-export function planOverlays(overlays: Overlay[], timeline: TimelineMap | null, durationSec: number): PlannedOverlay[] {
-  const toNew = (t: number): number => Math.min(timeline?.durationNew ?? durationSec, timeline?.toNew(t) ?? t)
-  return overlays
-    .map((overlay) => ({ overlay, start: toNew(overlay.start), end: toNew(overlay.end) }))
-    .filter((o) => o.end - o.start >= SHORTEST_SEC)
+/** Anything that is seen for a while, with its times in seconds of the finished video. */
+export interface Planned<T> {
+  one: T
+  start: number
+  end: number
 }
 
+/** Without what is hardly seen any more after the cuts. */
+export function planned<T extends TimeRange>(all: readonly T[], timeline: TimelineMap | null, durationSec: number): Array<Planned<T>> {
+  const toNew = (t: number): number => Math.min(timeline?.durationNew ?? durationSec, timeline?.toNew(t) ?? t)
+  return all.map((one) => ({ one, start: toNew(one.start), end: toNew(one.end) })).filter((o) => o.end - o.start >= SHORTEST_SEC)
+}
+
+/** How much of something is seen at moment t while it comes and goes, 0..1; 0 = it is not there. */
+export function shareAt({ start, end }: TimeRange, t: number): number {
+  if (t < start || t >= end) return 0
+  const fade = Math.min(FADE_SEC, (end - start) / 3)
+  // already a little to be seen in its first picture
+  return Math.min(1, (t - start) / fade + 0.1, (end - t) / fade + 0.1)
+}
+
+export const planOverlays = (overlays: Overlay[], timeline: TimelineMap | null, durationSec: number): PlannedOverlay[] =>
+  planned(overlays, timeline, durationSec).map(({ one, start, end }) => ({ overlay: one, start, end }))
+
 /** What is on top at moment t of the finished video, the lowest first. */
-export function overlaysAt(planned: PlannedOverlay[], t: number): ShownOverlay[] {
-  return planned.flatMap(({ overlay, start, end }) => {
-    if (t < start || t >= end) return []
-    const fade = Math.min(FADE_SEC, (end - start) / 3)
-    // already a little to be seen in its first picture
-    const alpha = Math.min(1, (t - start) / fade + 0.1, (end - t) / fade + 0.1)
-    return [{ overlay, sec: t - start, alpha }]
+export function overlaysAt(all: PlannedOverlay[], t: number): ShownOverlay[] {
+  return all.flatMap((o) => {
+    const alpha = shareAt(o, t)
+    return alpha > 0 ? [{ overlay: o.overlay, sec: t - o.start, alpha }] : []
   })
 }
 

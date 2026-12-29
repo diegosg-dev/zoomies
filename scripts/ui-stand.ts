@@ -115,6 +115,8 @@ export async function serve(folder: string, port = 0): Promise<{ url: string; se
     rename: async (d: string, title: string) => { const f = join(dirOf(d), 'project.json'); write(f, { ...read<ProjectFile>(f), title }) },
     voice: () => null,
     findWaits: () => [],
+    savePicture: () => join(folder, 'videos', 'picture.jpg'),
+    makeVersion: () => join(recordings, 'rec-0-version-1'),
     plans: () => plans,
     changePlans: (ask: Parameters<typeof changePlans>[1]) => (plans = changePlans(plans, ask, null, () => `n${Date.now()}`).list),
     topics: () => topics,

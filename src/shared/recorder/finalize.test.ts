@@ -293,6 +293,37 @@ describe('a camera that was lost on the way', () => {
   }, 60000)
 })
 
+describe('a recording of the camera alone', () => {
+  const clip = (sec: number): void =>
+    ff('-f', 'lavfi', '-i', `color=red:s=320x180:r=30:d=${sec}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', join(dir, 'webcam.part.mkv'))
+  const info = (end?: number) => writeCaptureInfo(dir, {
+    version: 1, createdAt: '2026-01-01T00:00:00.000Z', startedAtMs: T0, scaleFactor: 1, fps: 30, cameraOnly: true, autoViews: true, ...(end ? { endAtMs: T0 + end * 1000 } : {}),
+    webcam: { file: 'webcam.part.mkv', startedAtMs: T0 }, mic: { file: 'mic.part.webm', startedAtMs: T0 }
+  })
+
+  it('has an empty screen as long as the recording, and shows only the face', async () => {
+    clip(12)
+    beep('mic.part.webm', 1, 12)
+    await info(11.5)
+    const meta = await finalizeCapture(dir, resolveFfmpegPath())
+    expect(meta.manifest).toMatchObject({ cameraOnly: true, durationSec: 11.5, webcamOffsetSec: 0, screen: { width: 1920, height: 1080 }, files: { webcam: 'webcam.mp4', micAudio: 'mic.wav' } })
+    expect(probeMediaInfo(resolveFfmpegPath(), join(dir, 'video.mp4')).durationSec).toBeGreaterThan(9)
+    expect(plannedViews({ ...meta, project: { ...meta.project, views: [{ start: 1, end: 9, view: 'screen' }] } }, null)).toEqual([{ start: 0, end: 11.5, view: 'face', own: false }])
+    expect(readdirSync(dir).filter((f) => f.includes('part') || f.includes('tmp'))).toEqual([])
+  }, 60000)
+
+  it('can be recovered after a crash, and says what is wrong when there is nothing', async () => {
+    clip(7)
+    beep('mic.part.webm', 1, 7)
+    await info()
+    expect((await finalizeCapture(dir, resolveFfmpegPath())).manifest.durationSec).toBeCloseTo(7, 0)
+    rmSync(dir, { recursive: true })
+    dir = mkdtempSync(join(tmpdir(), 'zoomies-finalize-'))
+    await info()
+    await expect(finalizeCapture(dir, resolveFfmpegPath())).rejects.toThrow('camera video')
+  }, 60000)
+})
+
 describe('zoomMoves', () => {
   it('is the time in which the camera goes in and out because the user said so', () => {
     const zooms = [{ fromMs: T0 + 5000, toMs: T0 + 30000, x: 0.5, y: 0.5 }, { fromMs: T0 + 59500, x: 0.5, y: 0.5 }]

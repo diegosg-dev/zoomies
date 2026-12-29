@@ -12,9 +12,10 @@ import type { LiveInput } from '../shared/planner/liveCamera'
 import { VIEWS, type ProjectFile, type SceneView, type TimeRange } from '../shared/recording/types'
 import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
 import { readRecordingMeta, RECORDING_FILES, type RecordingMeta } from '../shared/recording/io'
-import { sanitizeProject } from '../shared/recording/project'
+import { sanitizeCaptions, sanitizeProject } from '../shared/recording/project'
 import { shortOf } from '../shared/edit/short'
-import { makeShort } from './shorts'
+import { importVideo, IMPORT_TYPES } from './importVideo'
+import { makeShort, makeVersion } from './shorts'
 import { AI_FILES, requestFor } from '../shared/ai/guide'
 import { overviewOf } from '../shared/ai/overview'
 import { activeAssistant } from '../shared/ai/assistant'
@@ -29,7 +30,7 @@ import { captureEncoder } from './capture/screenRecorder'
 import { windowsApi } from './capture/windowsApi'
 import { Effort } from './effort'
 import { EngineClient, type RenderProgress } from './engineClient'
-import { cutsOf, exportFormat, exportVideo, soundsOf, waitsOf } from './exporter'
+import { cutsOf, exportFormat, exportVideo, levelsOf, savePicture, soundsOf, takePicture, waitsOf } from './exporter'
 import { adoptBackground, IMAGE_TYPES, library, makePoster, noteExport, replaceFile, savePoster } from './library'
 import { adoptMedia, OVERLAY_TYPES } from './adoptMedia'
 import { Styles } from './styles'
@@ -277,6 +278,15 @@ const stream = new StreamWindow({
   }
 })
 engine.onLevel = (value) => hud.level(value)
+/** A new recording gets the look that the user chose for all of them. */
+const dress = async (dir: string): Promise<void> => {
+  const { usualStyle } = settings.get()
+  if (!usualStyle) return
+  const { project } = await readRecordingMeta(dir)
+  const parts = await styles.for(usualStyle, dir)
+  // a speed chosen for this recording counts more
+  await projectFile.save(dir, applyStyle(project, project.motion ? { ...parts, motion: project.motion } : parts))
+}
 const recording = new RecordingController({
   session,
   hud: {
@@ -295,7 +305,7 @@ const recording = new RecordingController({
     async open(display, request, state) {
       filmed = request.source
       const other = screen.getAllDisplays().find((d) => d.id !== display.id)
-      if (other && settings.get().liveView && !stream.active) await liveView.open(other, () => capturable(request.source.id), { ...state, presenter: settings.get().presenter })
+      if (other && settings.get().liveView && !stream.active) await liveView.open(other, async () => (request.source.part ? null : capturable(request.source.id)), { ...state, presenter: settings.get().presenter })
       adjustEffort()
     },
     update: (s) => liveView.update({ ...s, presenter: settings.get().presenter }),
@@ -325,12 +335,7 @@ const recording = new RecordingController({
     } catch (e) {
       console.error('noting the recording for its plan:', e) // its look is still to come
     }
-    const { usualStyle } = settings.get()
-    if (!usualStyle) return
-    const { project } = await readRecordingMeta(dir)
-    const parts = await styles.for(usualStyle, dir)
-    // a speed chosen for this recording counts more
-    await projectFile.save(dir, applyStyle(project, project.motion ? { ...parts, motion: project.motion } : parts))
+    await dress(dir)
   },
   onEscape: (cb) => {
     if (cb) globalShortcut.register('Escape', cb)
@@ -566,6 +571,15 @@ app.whenReady().then(() => {
     const r = await recordingAt(dir)
     return makeShort(recordingsRoot, r.dir, r.meta, sanitizeProject(shortOf(r.meta.project, parts, String(title))))
   })
+  ipcMain.handle('project:version', async (_e, dir: string, title: unknown) => {
+    const r = await recordingAt(dir)
+    return makeVersion(recordingsRoot, r.dir, r.meta, String(title))
+  })
+  ipcMain.handle('project:picture', async (_e, dir: string, at: unknown) => {
+    const r = await recordingAt(dir)
+    const { jpeg } = await takePicture({ stills: (req) => engine.stills(req), media: mediaOf(r.dir, r.meta) }, r.meta, await cutsOf(resolveFfmpegPath(), r.dir, r.meta), Number(at))
+    return keepPicture(r.meta, Number(at), jpeg)
+  })
   ipcMain.handle('project:background', async (_e, dir: string) => {
     const r = await recordingAt(dir)
     const picked = await dialog.showOpenDialog(win!, {
@@ -620,6 +634,42 @@ app.whenReady().then(() => {
     return project
   })
 
+  const keepPicture = async ({ manifest, project }: RecordingMeta, at: number, jpeg: Uint8Array): Promise<string> => {
+    const path = await savePicture(settings.get().exportsFolder, { createdAt: manifest.createdAt, title: project.title, aspect: project.aspect }, at, jpeg)
+    exported.add(resolve(path))
+    return path
+  }
+  let importing = false
+  /** a recording out of a video from somewhere else */
+  const bringIn = async (path: string, title: string | undefined, onProgress: (part: number) => void, signal?: AbortSignal): Promise<string> => {
+    if (importing) throw new Error('Another video is still being imported.')
+    importing = true
+    try {
+      const dir = await importVideo(resolveFfmpegPath(), recordingsRoot, path, { ...(title ? { title } : {}), onProgress, ...(signal ? { signal } : {}) })
+      await dress(dir).catch((e) => console.error('the look of an imported video:', e))
+      return dir
+    } finally {
+      importing = false
+    }
+  }
+  let stopImport: AbortController | null = null
+  ipcMain.handle('recordings:import', async (e) => {
+    const picked = await dialog.showOpenDialog(win!, { title: 'Choose a video to edit', properties: ['openFile'], filters: [{ name: 'Videos', extensions: IMPORT_TYPES }] })
+    const from = picked.filePaths[0]
+    if (!from) return null
+    const why = notWhileFilming()
+    if (why) throw new Error(why)
+    const stop = (stopImport = new AbortController())
+    try {
+      return await bringIn(from, undefined, (part) => {
+        if (!e.sender.isDestroyed()) e.sender.send('recordings:import-progress', part)
+      }, stop.signal)
+    } catch (err) {
+      if (stop.signal.aborted) return null
+      throw err
+    }
+  })
+  ipcMain.handle('recordings:import-stop', () => stopImport?.abort())
   let exporting = false
   const makeVideo = async (dir: string, options: ExportOptions, onProgress: RenderProgress): Promise<ExportResult> => {
     if (exporting) throw new Error('Another export is still running.')
@@ -749,8 +799,13 @@ app.whenReady().then(() => {
     },
     silences: (dir, meta) => cutsOf(resolveFfmpegPath(), dir, meta),
     sounds: (dir, meta) => soundsOf(resolveFfmpegPath(), dir, meta),
+    levels: (dir, meta) => levelsOf(resolveFfmpegPath(), dir, meta),
+    said: async (dir) => sanitizeCaptions((JSON.parse(await readFile(join(dir, RECORDING_FILES.project), 'utf8')) as Partial<ProjectFile>).captions)?.segments ?? null,
     waits: (dir, meta) => waitsOf(resolveFfmpegPath(), dir, meta),
     makeShort: (dir, meta, project) => makeShort(recordingsRoot, dir, meta, project),
+    makeVersion: (dir, meta, title) => makeVersion(recordingsRoot, dir, meta, title),
+    importVideo: bringIn,
+    savePicture: keepPicture,
     change: (dir, act, note) => projectFile.change(dir, act, note),
     media: mediaOf,
     stills: (req) => engine.stills(req),
@@ -769,6 +824,19 @@ app.whenReady().then(() => {
     savePreferences: (preferences) => send('settings:changed', settings.save({ preferences })),
     styles: () => styles.names,
     style: (dir, name) => styles.for(name, dir),
+    usualStyle: () => settings.get().usualStyle,
+    async saveStyle(dir, meta, name) {
+      await styles.save(name, dir, meta.project)
+      send('settings:changed', settings.get())
+    },
+    setUsualStyle(name) {
+      styles.setUsual(name)
+      send('settings:changed', settings.get())
+    },
+    async removeStyle(name) {
+      await styles.remove(name)
+      send('settings:changed', settings.get())
+    },
     captionsDownloadBytes,
     captions: captionsFor,
     cancelExport: () => engine.cancelRender(),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { partOf } from './source'
 import { CAPTURE_ENCODERS, captureMethods, FIRST_FRAME, livePictureArgs, screenRecordArgs, statedStartMs, type ScreenTarget } from './screenArgs'
 
 const monitor: ScreenTarget = {
@@ -66,6 +67,38 @@ describe('captureMethods', () => {
   it('passes the position of a monitor left of the main one', () => {
     const gdi = captureMethods(monitor).find((m) => m.name === 'gdigrab')!
     expect(gdi.input.join(' ')).toContain('-offset_x -1920')
+  })
+})
+
+describe('only a part of a monitor', () => {
+  const part: ScreenTarget = { ...monitor, singleMonitor: true, within: monitor.area, area: { x: -1420, y: 200, w: 960, h: 540 } }
+
+  it('is cut out where the whole monitor is delivered, and asked for where that is possible', () => {
+    const [gfx, dda, gdi] = captureMethods(part)
+    for (const m of [gfx!, dda!]) expect(m.filter).toContain('hwdownload,format=bgra,crop=960:540:500:200')
+    expect(gdi!.input.join(' ')).toContain('-offset_x -1420 -offset_y 200 -video_size 960x540')
+    expect(gdi!.filter).not.toContain('crop')
+    expect(captureMethods({ platform: 'linux', fps: 30, area: part.area, within: monitor.area, display: ':1' })[0]!.input.join(' ')).toContain('-video_size 960x540')
+  })
+
+  it('is cut out of the shrunk monitor for live pictures', () => {
+    const live = livePictureArgs(part, { maxPixels: 480 * 270 })!
+    expect(live).toMatchObject({ width: 480, height: 270 })
+    expect(live.args.join(' ')).toContain('width=960:height=540:resize_mode=scale_aspect,hwdownload,format=bgra,crop=480:270:250:100,scale=')
+    expect(livePictureArgs(monitor)!.args.join(' ')).not.toContain('crop=')
+  })
+
+  it('has whole, even pixels inside of the monitor, and is never tiny', () => {
+    const whole = { x: -1920, y: 10, w: 1920, h: 1080 }
+    expect(partOf(whole, { x: 0.25, y: 0.5, w: 0.5, h: 0.25 })).toEqual({ x: -1440, y: 550, w: 960, h: 270 })
+    expect(partOf(whole, { x: 0.99, y: 0.99, w: 0.01, h: 0.01 })).toEqual({ x: -160, y: 930, w: 160, h: 160 })
+    expect(partOf(whole, { x: 0, y: 0, w: 1, h: 1 })).toEqual(whole)
+    for (let i = 0; i < 50; i++) {
+      const p = partOf({ x: 0, y: 0, w: 1366, h: 768 }, { x: i / 51, y: i / 77, w: 1 - i / 51, h: 0.013 * i })
+      expect([p.x % 2, p.y % 2, p.w % 2, p.h % 2]).toEqual([0, 0, 0, 0])
+      expect(p.x + p.w <= 1366 && p.y + p.h <= 768 && p.x >= 0 && p.y >= 0).toBe(true)
+    }
+    expect(() => partOf(whole, { x: NaN, y: 0, w: 1, h: 1 })).toThrow()
   })
 })
 

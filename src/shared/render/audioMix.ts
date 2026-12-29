@@ -6,19 +6,22 @@ const CHANNELS = 2
 const FADE_SAMPLES = Math.round(0.008 * MIX_RATE)
 
 const volume = (gain = 1): string => (gain === 1 ? '' : `volume=${gain.toFixed(3)},`)
+/** A changing loudness is worked out anew for this many samples: 5 ms, so that no step can be heard. */
+const FORMULA_SAMPLES = 240
+const changing = (formula: string | null | undefined): string => (formula ? `asetnsamples=n=${FORMULA_SAMPLES}:p=0,volume=volume='${formula}':eval=frame,` : '')
 
 /**
  * FFmpeg filter graph that mixes the separate audio tracks (inputs 0, 1, ...)
  * into one stereo track [aout] of exactly the recording's length, kept from
  * clipping. `gains` make tracks louder or quieter; one with a single channel needs √2 to stay as loud as it
- * was, because FFmpeg shares it out between the two loudspeakers. Silence is cut afterwards,
- * on the mixed samples.
+ * was, because FFmpeg shares it out between the two loudspeakers. `formulas` (edit/volumes.ts) make parts of a track
+ * louder or quieter. Silence is cut afterwards, on the mixed samples.
  */
-export function audioMixGraph(tracks: number, durationSec: number, gains: number[] = []): string {
+export function audioMixGraph(tracks: number, durationSec: number, gains: number[] = [], formulas: Array<string | null> = []): string {
   const end = durationSec.toFixed(4)
   const parts = Array.from(
     { length: tracks },
-    (_, i) => `[${i}:a]aresample=${MIX_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,${volume(gains[i])}apad=whole_dur=${end},atrim=end=${end}[t${i}]`
+    (_, i) => `[${i}:a]aresample=${MIX_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,${volume(gains[i])}${changing(formulas[i])}apad=whole_dur=${end},atrim=end=${end}[t${i}]`
   )
   const labels = Array.from({ length: tracks }, (_, i) => `[t${i}]`).join('')
   const mix = tracks > 1 ? `${labels}amix=inputs=${tracks}:duration=longest:normalize=0,` : labels

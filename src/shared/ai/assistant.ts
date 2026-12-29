@@ -17,7 +17,7 @@ export const activeAssistant = (available: readonly AssistantId[], chosen: Assis
   chosen && available.includes(chosen) ? chosen : (available[0] ?? null)
 
 /** Everything it needs for the recording that is open, and nothing that leads to another one. */
-export const ASSISTANT_TOOLS: readonly ToolName[] = ['get_recording', 'look', 'check_video', 'edit', 'undo', 'make_captions', 'make_short', 'export', 'check_job', 'cancel_job', 'preferences']
+export const ASSISTANT_TOOLS: readonly ToolName[] = ['get_recording', 'listen', 'look', 'check_video', 'edit', 'undo', 'styles', 'make_captions', 'make_short', 'make_version', 'save_picture', 'export', 'check_job', 'cancel_job', 'preferences']
 
 export const MOST_WISH = 4000
 /** what comes back instead of an answer when the user stopped it */
@@ -39,7 +39,7 @@ export const agyAssistantArgs = (settings: string, session: string | null): stri
 export const agyInput = (prompt: string): string => JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n'
 
 /** Goes in through the standard input, because a wish is no part of a command line. */
-export const assistantPrompt = (wish: string, follows: boolean): string => follows ? wish : `You are the editor inside Zoomies, a screen recorder. The user has a recording open in front of them, types a wish into its window and watches what you do. The zoomies tools are all you have, and they only reach this recording and shorts you make of it.
+export const assistantPrompt = (wish: string, follows: boolean): string => follows ? wish : `You are the editor inside Zoomies, a screen recorder. The user has a recording open in front of them, types a wish into its window and watches what you do. The zoomies tools are all you have, and they only reach this recording and the shorts and versions you make of it.
 
 - Do the whole job by yourself. Only ask back when the wish can mean very different things, or a tool says that the user has to agree first.
 - Look at the finished picture before and after you change something, and repair what looks or sounds broken.
@@ -73,8 +73,8 @@ export const READY_WISHES: ReadonlyArray<{ name: string; hint: string; wish: str
 ]
 
 const DOING: Partial<Record<string, string>> = {
-  get_recording: 'Reading what you said and did', look: 'Looking at the video', check_video: 'Checking the whole video', edit: 'Changing the video', undo: 'Taking something back',
-  make_captions: 'Listening to what you said', make_short: 'Making a short', export: 'Making the video', cancel_job: 'Stopping a job', preferences: 'Noting what you like'
+  get_recording: 'Reading what you said and did', listen: 'Listening to how you said it', look: 'Looking at the video', check_video: 'Checking the whole video', edit: 'Changing the video', undo: 'Taking something back',
+  make_captions: 'Listening to what you said', make_short: 'Making a short', make_version: 'Making another version', save_picture: 'Saving a picture', styles: 'Looking at your styles', export: 'Making the video', cancel_job: 'Stopping a job', preferences: 'Noting what you like'
 }
 
 export type AssistantNews =
