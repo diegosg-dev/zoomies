@@ -1408,3 +1408,9 @@ Made on the branch `app-screenshots`; merged and released the same day.
 - **Connect from Settings → AI programs:** adds a one-click **Connect** button for Antigravity (`agy mcp add -e ELECTRON_RUN_AS_NODE=1 zoomies -- ...`, shared across Antigravity CLI, App, and IDE) and maps Antigravity MCP client names to `Antigravity` in `src/shared/ai/mcp.ts`.
 - **Checked:** 821/821 tests (104 files), typecheck, and build on a clean `npm ci` (including unit and fake-CLI process tests for `agy` stream-json events, session resume/isolation, MCP config, settings, and error handling).
 - **Not checked:** running against a real `agy` installation on Windows (TRY-ON-WINDOWS.md 1d).
+
+## Release v0.23.4 — 2026-12-29 (Diego: "release this")
+
+- On the public releases page: installer, zip and `latest.yml`. Built on Linux with `CI=1` and the stand-in for `wine`, not signed.
+- **Checked:** 821/821 tests and typecheck on a clean `npm ci`; `latest.yml` sha512 and size; `app.asar` matches all 44 built files with no local path in it and includes the AGY code; zip CRC (113 entries) and required binaries; installer and embedded uninstaller NSIS CRC32 and embedded `app-64.7z`; and uploaded release asset sizes and SHA-256 digests match the local files.
+  **Not checked:** installing, updating, uninstalling, and running against a real `agy` CLI on Windows.
