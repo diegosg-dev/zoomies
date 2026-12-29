@@ -1,9 +1,10 @@
 import './styles.css'
+import { startApp } from './app'
 import { drawDog, letteringSvg, track } from './art'
 import { saleOf, shop } from './config'
 import { startDemo } from './demo'
 import { startDive } from './dive'
-import { findInstaller, type Installer } from './download'
+import { findInstaller, isWindows, type Installer } from './download'
 import { startEdit } from './edit'
 import { startLive } from './live'
 import { startWaitlist } from './waitlistClient'
@@ -11,40 +12,72 @@ import { startWaitlist } from './waitlistClient'
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 document.documentElement.classList.add('js')
 
-/* ---------- the shop: the page is written for "not out yet", this opens it ---------- */
+/* ---------- the shop: the page is written for "download it", this changes it when that is not so ---------- */
+const buttons = [...document.querySelectorAll<HTMLAnchorElement>('[data-buy]')]
+const say = (id: string, text: string): void => { document.querySelector(id)!.textContent = text }
 const sale = saleOf(shop)
 if (sale.open) {
-  for (const a of document.querySelectorAll<HTMLAnchorElement>('[data-buy]')) {
+  for (const a of buttons) {
     a.href = sale.url
     a.textContent = `Buy for ${sale.price}`
   }
-  document.querySelector('#tag-price')!.textContent = sale.price
-  document.querySelector('#tag-note')!.textContent = 'per year'
-  document.querySelector('#price-title')!.textContent = 'One price, all of it.'
-  document.querySelector('#price-text')!.textContent = shop.terms
+  say('#tag-price', sale.price)
+  say('#tag-note', 'per year')
+  say('#price-title', 'One price, all of it.')
+  say('#price-text', shop.terms)
 } else {
+  if (!isWindows(navigator.userAgent)) elsewhere()
   void findInstaller().then((found) => {
-    if (found) offer(found)
-    else if (shop.waitlist) document.querySelector<HTMLElement>('#waitlist')!.hidden = false
+    if (found) describe(found)
+    else if (found === null) notOut()
   })
 }
 
-/** An installer lies on the server: every button that said "when" now downloads it. */
-function offer({ version, href, size }: Installer): void {
-  for (const a of document.querySelectorAll<HTMLAnchorElement>('[data-buy]')) {
-    a.href = href
-    a.textContent = a.classList.contains('small') ? 'Download' : 'Download for Windows'
+function describe({ version, href, size }: Installer): void {
+  for (const a of buttons) if (a.getAttribute('href') === './download') a.href = href
+  say('#price-version', `Version ${version}${size ? `, ${size}` : ''}, for Windows 11 and recent Windows 10.`)
+  if (size) say('[data-size]', `, ${size}`)
+}
+
+/** On a phone or a Mac the installer is of no use: the buttons lead to the tag, and there the page can be sent on. */
+function elsewhere(): void {
+  for (const a of buttons) {
+    if (a.closest('#price')) a.classList.add('plain')
+    else {
+      a.href = '#price'
+      a.textContent = a.classList.contains('small') ? 'Get it' : 'Get it for Windows'
+    }
   }
-  // in the first picture, getting it now comes before trying it
-  const [first, second] = document.querySelectorAll<HTMLAnchorElement>('.hero .button')
-  first!.classList.add('plain')
-  second!.classList.remove('plain')
-  second!.after(first!)
-  document.querySelector('#price-title')!.textContent = 'Off the leash.'
-  document.querySelector('#price-text')!.textContent =
-    `Version ${version}${size ? `, ${size}` : ''}. Windows may say it doesn’t know the publisher: choose “More info”, then “Run anyway”. We’re planning a simple annual license, and the price will go on this tag.`
-  document.querySelector('#tag-price')!.textContent = 'Fetch!'
-  document.querySelector('#tag-note')!.textContent = 'price comes later'
+  const send = document.querySelector<HTMLButtonElement>('#send')!
+  const url = new URL('./', location.href).href
+  send.hidden = false
+  send.classList.remove('plain')
+  send.parentElement!.prepend(send)
+  const canShare = typeof navigator.share === 'function'
+  if (!canShare) send.textContent = 'Copy the link for my PC'
+  send.addEventListener('click', () => {
+    if (canShare) return void navigator.share({ title: 'Zoomies', url }).catch(() => {})
+    // without https there is no clipboard, then the address itself has to do
+    void Promise.resolve(navigator.clipboard?.writeText(url)).then(
+      () => say('#send-status', navigator.clipboard ? 'Copied. Open it on your PC.' : `Open ${url} on your PC.`),
+      () => say('#send-status', `Open ${url} on your PC.`)
+    )
+  })
+}
+
+/** No installer anywhere. */
+function notOut(): void {
+  for (const a of buttons) {
+    a.href = a.closest('#price, footer') ? '#try' : '#price'
+    a.textContent = a.closest('#price, footer') ? 'Try the zoom meanwhile' : a.classList.contains('small') ? 'Get it' : 'When can I get it?'
+    a.classList.remove('plain')
+  }
+  for (const el of document.querySelectorAll<HTMLElement>('[data-out], #send')) el.hidden = true
+  say('#price-title', 'Not out just yet.')
+  say('#price-text', 'Zoomies is still being tested on real Windows PCs. We’re planning a simple annual license. The price goes on this tag the day it’s ready.')
+  say('#tag-price', 'Soon')
+  say('#tag-note', 'good dog, wait')
+  if (shop.waitlist) document.querySelector<HTMLElement>('#waitlist')!.hidden = false
 }
 if (shop.supportEmail) {
   const a = document.querySelector<HTMLAnchorElement>('#support')!
@@ -110,6 +143,7 @@ redraw()
 window.addEventListener('resize', redraw)
 
 startDive(document.querySelector<HTMLElement>('#top')!, calm)
+startApp(document.querySelector<HTMLElement>('#app')!, calm)
 startDemo(document.querySelector<HTMLElement>('#try')!, calm)
 startEdit(document.querySelector<HTMLElement>('#edit')!, calm)
 startLive(document.querySelector<HTMLElement>('#live')!, calm)

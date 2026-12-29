@@ -2,7 +2,8 @@
  * What happens between the user's screen and the window for OBS. The camera,
  * the steering, the second of delay and the place of the face are the app's own.
  */
-import { DESK } from './desktop'
+import { DESK, windowAt } from './desktop'
+import { partsOf } from './engine/planner/frames'
 import { ZoomSteering } from './engine/planner/steering'
 import type { AimAction } from './engine/ipc'
 import type { CameraState } from './engine/planner/zoomPlanner'
@@ -56,6 +57,10 @@ export class Live {
   }
   down(p: Spot): void {
     this.move(p)
+    const window = windowAt(p)
+    const areas = window ? [window] : []
+    this.steering.input({ type: 'window', areas: partsOf(areas, DESK) })
+    this.director.push([{ t: this.now, type: 'window', areas }])
     this.clicks.push({ t: this.now, type: 'click', ...p, button: 'left' })
     this.steering.input({ type: 'click', x: p.x / DESK.width, y: p.y / DESK.height })
     this.director.push([{ t: this.now, type: 'down', ...p, button: 'left' }])

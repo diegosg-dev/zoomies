@@ -11,7 +11,7 @@ FROM node:24-alpine
 WORKDIR /app
 RUN mkdir -p /data && chown node:node /data
 COPY --from=builder --chown=node:node /site/dist ./dist
-COPY --chown=node:node site/server.mjs site/waitlist.mjs site/download.mjs site/package.json ./
+COPY --chown=node:node site/server.mjs site/waitlist.mjs site/download.mjs site/releases.mjs site/package.json ./
 ENV NODE_ENV=production PORT=8080 WAITLIST_FILE=/data/waitlist.ndjson DOWNLOAD_DIR=/data/download
 USER node
 EXPOSE 8080

@@ -4,18 +4,21 @@ import { createServer } from 'node:http'
 import { dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import { downloadFor } from './download.mjs'
+import { DOWNLOAD_DIR, downloadFor } from './download.mjs'
+import { createReleases, releaseFrom } from './releases.mjs'
 import { handleWaitlistPost } from './waitlist.mjs'
 
 const ROOT = dirname(fileURLToPath(import.meta.url))
 const DIST = resolve(ROOT, 'dist')
 const PORT = Number(process.env.PORT || 8080)
+const releases = createReleases()
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -61,6 +64,36 @@ function resolveStaticPath(urlPath) {
   return candidate
 }
 
+function redirect(res, to) {
+  res.statusCode = 302
+  res.setHeader('Location', to)
+  res.setHeader('Cache-Control', 'no-cache')
+  res.end()
+}
+
+/** What lies on the server itself comes first, then the newest release on GitHub. True: answered. */
+async function answerDownload(pathname, method, res) {
+  const own = releaseFrom(await readFile(join(DOWNLOAD_DIR, 'latest.yml'), 'utf8').catch(() => ''))
+  if (pathname === '/download' || pathname === '/download/') {
+    const release = own ?? (await releases.latest())
+    redirect(res, release ? `/download/${release.file}` : '/#price')
+    return true
+  }
+  if (own || !pathname.startsWith('/download/')) return false
+  const release = await releases.latest()
+  if (!release) return false
+  if (pathname === `/download/${release.file}`) {
+    redirect(res, releases.urlOf(release))
+    return true
+  }
+  if (pathname !== '/download/latest.yml') return false
+  res.statusCode = 200
+  res.setHeader('Content-Type', 'text/yaml; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-cache')
+  res.end(method === 'HEAD' ? undefined : release.yml)
+  return true
+}
+
 const server = createServer(async (req, res) => {
   setSecurityHeaders(res)
   const method = req.method ?? 'GET'
@@ -85,6 +118,7 @@ const server = createServer(async (req, res) => {
     return
   }
 
+  if (await answerDownload(url.pathname, method, res)) return
   const download = downloadFor(url.pathname)
   if (!download && url.pathname.startsWith('/download/')) {
     res.statusCode = 404
@@ -160,6 +194,8 @@ const server = createServer(async (req, res) => {
   createReadStream(filePath).pipe(res)
 })
 
+// so that the first visitor does not wait for GitHub
+void releases.latest()
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Zoomies site listening on :${PORT}`)
 })

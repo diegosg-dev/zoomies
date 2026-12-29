@@ -18,11 +18,13 @@ test('the running server: download, part of a download, nothing there, waitlist 
   const dir = await mkdtemp(join(tmpdir(), 'zoomies-download-'))
   const files = join(dir, 'download')
   const port = 18000 + (process.pid % 2000)
-  const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: String(port), DOWNLOAD_DIR: files, WAITLIST: '', WAITLIST_FILE: join(dir, 'waitlist.ndjson') }, stdio: ['ignore', 'pipe', 'inherit'] })
+  const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: String(port), DOWNLOAD_DIR: files, RELEASES: 'off', WAITLIST: '', WAITLIST_FILE: join(dir, 'waitlist.ndjson') }, stdio: ['ignore', 'pipe', 'inherit'] })
   const at = (path, init) => fetch(`http://127.0.0.1:${port}${path}`, init)
   try {
     await new Promise((ok, no) => { server.stdout.once('data', ok); server.once('exit', () => no(new Error('server ended'))) })
     assert.equal((await at('/download/latest.yml')).status, 404)
+    const to = async () => (await at('/download', { redirect: 'manual' })).headers.get('location')
+    assert.equal(await to(), '/#price')
 
     await mkdir(files)
     await writeFile(join(files, 'latest.yml'), 'version: 9.9.9\npath: Zoomies-Setup-9.9.9.exe\n')
@@ -31,6 +33,7 @@ test('the running server: download, part of a download, nothing there, waitlist 
     const yml = await at('/download/latest.yml')
     assert.equal(yml.status, 200)
     assert.equal(yml.headers.get('cache-control'), 'no-cache')
+    assert.equal(await to(), '/download/Zoomies-Setup-9.9.9.exe')
     const exe = await at('/download/Zoomies-Setup-9.9.9.exe')
     assert.equal(await exe.text(), '0123456789')
     assert.equal(exe.headers.get('content-disposition'), 'attachment; filename="Zoomies-Setup-9.9.9.exe"')

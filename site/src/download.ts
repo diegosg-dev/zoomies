@@ -15,11 +15,16 @@ export function installerFrom(yml: string): Installer | null {
   return { version, href: `./download/${file}`, size: bytes > 0 ? `${Math.round(bytes / 1048576)} MB` : null }
 }
 
-export async function findInstaller(): Promise<Installer | null> {
+/** null: there is none. undefined: nobody knows, because the server did not answer. */
+export async function findInstaller(): Promise<Installer | null | undefined> {
   try {
     const res = await fetch('./download/latest.yml')
-    return res.ok ? installerFrom(await res.text()) : null
+    if (res.ok) return installerFrom(await res.text())
+    return res.status === 404 ? null : undefined
   } catch {
-    return null
+    return undefined
   }
 }
+
+/** Phones and other computers get a way to take the page to their PC instead of 150 MB they cannot open. */
+export const isWindows = (userAgent: string): boolean => /Windows NT/.test(userAgent)

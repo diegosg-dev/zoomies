@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Zoomies: the Windows screen recorder that finishes the video for you</title>
-<meta name="description" content="Press stop. That’s the video. Zoomies zooms in where you click, cuts the pauses and adds the background. Change anything yourself, or tell an AI program. Works live, too.">
+<meta name="description" content="Press stop. That’s the video. Zoomies zooms in where you click, cuts the pauses and adds the background. Change anything yourself, or tell an AI. For Windows 10 and 11.">
+<link rel="canonical" href="https://zoomies.sgdev.es/">
 <meta name="theme-color" content="#ff5b2e">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Zoomies">
@@ -19,6 +20,9 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="preload" href="./src/fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Zoomies","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11","url":"https://zoomies.sgdev.es/","image":"https://zoomies.sgdev.es/share.png","description":"The Windows screen recorder that finishes the video for you: it zooms in where you click, cuts the pauses and adds captions, webcam and background."}
+</script>
 <script type="module" src="./src/main.ts"></script>
 </head>
 <body>
@@ -28,10 +32,10 @@
   <nav aria-label="Main">
     <a class="logo" href="#top" aria-label="Zoomies, to the top" data-wordmark>Zoomies</a>
     <a href="#edit">Edit with AI</a>
+    <a class="wide" href="#app">The app</a>
     <a class="wide" href="#try">Try it</a>
     <a class="wide" href="#live">Go live</a>
-    <a class="wide" href="#questions">Questions</a>
-    <a class="button small" href="#price" data-buy>Get it</a>
+    <a class="button small" href="./download" data-buy>Download</a>
   </nav>
 </header>
 
@@ -43,7 +47,8 @@
       <h1>Press stop. That’s the video.</h1>
       <div>
         <p>The Windows screen recorder that zooms, cuts and captions for you. Want something changed? Tell an AI, or do it yourself.</p>
-        <p class="actions"><a class="button" href="#edit">See it work</a> <a class="button plain" href="#price" data-buy>When can I get it?</a></p>
+        <p class="actions"><a class="button" href="./download" data-buy>Download for Windows</a> <a class="button plain" href="#edit">See it work</a></p>
+        <p class="fine" data-out>For Windows 10 and 11<span data-size></span>. No account.</p>
       </div>
     </div>
     <div class="words" data-stop="1">
@@ -60,7 +65,7 @@
 <section id="edit" class="band edit">
   <div class="intro">
     <h2>Want it different? Just say so.</h2>
-    <p>Tell an AI program like Claude Code what bothers you. It makes the edit, checks the picture, and you can undo it.</p>
+    <p>Press “Edit with AI” and type what bothers you. The Claude Code on your PC makes the edit and checks the picture. One press undoes it.</p>
   </div>
   <div class="bench">
     <div class="talk">
@@ -85,6 +90,36 @@
       </div>
       <p class="note">Or do it by hand: click a striped cut to bring it back, or a zoom to switch it off. The conversation is an example written for this page, the changes to the video are real.</p>
     </div>
+  </div>
+</section>
+
+<section id="app" class="band app">
+  <div class="intro">
+    <h2>The real app, for once.</h2>
+    <p>Everything else on this page is drawn. This is the editor in Zoomies, and four chores it takes off you.</p>
+  </div>
+  <div class="tricks">
+    <div class="trick mistake">
+      <h3>Said it wrong?</h3>
+      <p>Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> while recording and say it again. The bad try is cut out.</p>
+      <figure><img src="./app/mistake.webp" width="2720" height="1666" loading="lazy" decoding="async" alt="The timeline of the editor. The first words are greyed out up to the place where the mistake key was pressed."></figure>
+    </div>
+    <div class="trick waiting">
+      <h3>Long install?</h3>
+      <p>One press finds where you only waited, and plays it up to 16 times faster.</p>
+      <figure><img src="./app/waiting.webp" width="2720" height="1666" loading="lazy" decoding="async" alt="The panel Cuts with the button Speed up waiting. In the timeline, ten seconds of an install go by four times as fast."></figure>
+    </div>
+    <div class="trick hide">
+      <h3>A secret on screen?</h3>
+      <p>Draw a box over it. Nobody can read it any more, not even zoomed in. It stays put when a page scrolls, so box the new spot too.</p>
+      <figure><img src="./app/hide.webp" width="2720" height="1666" loading="lazy" decoding="async" alt="The finished video shows a window called Your key. Where the key was, there is only a blur."></figure>
+    </div>
+    <div class="trick short">
+      <h3>One good minute?</h3>
+      <p>Mark it and press “Make a short”. It comes out upright, captions and all. The long video stays.</p>
+      <figure><img src="./app/short.webp" width="2720" height="1666" loading="lazy" decoding="async" alt="The same recording as an upright video, with large captions and the webcam in the corner."></figure>
+    </div>
+    <button id="app-zoom" class="button ball" type="button" hidden>Show all of it</button>
   </div>
 </section>
 
@@ -134,19 +169,19 @@
   <ul>
     <li><b>No cloud, no account</b>Everything is made on your PC and stays there.</li>
     <li><b>No tracking</b>Not in the app, and not on this page.</li>
-    <li><b>AI only if you ask</b>It sees nothing until you let it in, and it can’t record, delete, or touch your original.</li>
+    <li><b>AI only if you ask</b>It sees nothing until you let it in, and it can’t record, delete a recording, or touch your original.</li>
   </ul>
 </section>
 
 <section id="price" class="band price">
   <div>
-    <h2 id="price-title">Not out just yet.</h2>
-    <p id="price-text">Zoomies is still being tested on real Windows PCs. We’re planning a simple annual license. The price goes on this tag the day it’s ready.</p>
-    <ul>
-      <li>Everything on this page</li>
-      <li>For Windows 11 and recent Windows 10</li>
-      <li>No account, no cloud, no watermark</li>
-    </ul>
+    <h2 id="price-title">Off the leash.</h2>
+    <p id="price-text">This is an early version, still being tested on real Windows PCs. We’re planning a simple annual license, and the price will go on this tag.</p>
+    <ol id="steps" data-out>
+      <li><b>Download the installer</b><span id="price-version">For Windows 11 and recent Windows 10.</span></li>
+      <li><b>Windows will warn you</b>It doesn’t know us yet. Choose “More info”, then “Run anyway”.</li>
+      <li><b>Press Record</b>No account, no cloud, no watermark.</li>
+    </ol>
     <form id="waitlist" class="waitlist" action="/api/waitlist" method="post" novalidate hidden>
       <label class="sr-only" for="waitlist-email">Email address</label>
       <div class="waitlist-row">
@@ -156,7 +191,8 @@
       <p class="waitlist-note">No tracking; email used only to let you know when Zoomies is ready.</p>
       <p id="waitlist-status" class="waitlist-status" role="status" aria-live="polite"></p>
     </form>
-    <p id="price-actions" class="actions"><a class="button dark" href="#try" data-buy>Try the zoom meanwhile</a></p>
+    <p class="actions"><a class="button" href="./download" data-buy>Download for Windows</a> <button id="send" class="button plain" type="button" hidden>Send it to my PC</button></p>
+    <p id="send-status" role="status"></p>
   </div>
   <div class="tag">
     <svg viewBox="0 0 520 470" aria-hidden="true">
@@ -166,7 +202,7 @@
       <use href="#bone" style="fill:#fff" x="-8" y="-14"/>
       <path d="M136 166c-38-34-104-10-104 44 0 26 14 44 34 54-20 10-34 28-34 54 0 54 66 78 104 44 8-8 16-10 26-10h196c10 0 18 2 26 10 38 34 104 10 104-44 0-26-14-44-34-54 20-10 34-28 34-54 0-54-66-78-104-44-8 8-16 10-26 10H162c-10 0-18-2-26-10z" fill="#fff"/>
     </svg>
-    <p><strong id="tag-price">Soon</strong><span id="tag-note">good dog, wait</span></p>
+    <p><strong id="tag-price">Fetch!</strong><span id="tag-note">price comes later</span></p>
   </div>
 </section>
 
@@ -174,11 +210,12 @@
   <h2>Questions people ask</h2>
   <div>
     <details open><summary>Do I really not have to edit?</summary><p>That’s the idea: the video that opens after you press stop should be good enough to upload. If something bothers you, <a href="#edit">change it</a>. Your original recording is never altered.</p></details>
-    <details><summary>I said something wrong. Do I start over?</summary><p>No. Say the sentence again and carry on. Once you’ve asked for captions, Zoomies finds sentences you started twice and keeps the last try. You can bring the others back. And if everything went wrong, the recorder bar has a button to start over.</p></details>
+    <details><summary>Windows warns me about the installer. Is that normal?</summary><p>For now, yes. The installer isn’t signed yet, so Windows says it doesn’t know the publisher. Choose “More info”, then “Run anyway”, but only for the one you got from this page.</p></details>
+    <details><summary>I said something wrong. Do I start over?</summary><p>No. Press Ctrl+Alt+M and say it again: the bad try is cut out, back to the pause before it. If you forget the keys, just repeat the sentence. Once you’ve asked for captions, Zoomies finds what you said twice and keeps the last try. You can bring all of it back.</p></details>
     <details><summary>Can I stream with Zoomies alone?</summary><p>No, you need OBS, which is free. Press Go live in Zoomies, add the window that opens to OBS, and delay your sound there by one second. The picture runs a second late, so that it can zoom before you click.</p></details>
-    <details><summary>Do I need an AI program?</summary><p>No. Zoomies zooms, cuts and captions without one, and everything can be changed by hand. If you have one, press “Edit with AI” in Zoomies, paste into Claude Code and say what you want. Other programs work too if they support MCP, the usual way to connect AI programs to tools.</p></details>
-    <details><summary>What does the AI get to see?</summary><p>Nothing until you let it in. After that it can read your recordings: what was said, where you clicked, and pictures from the video. What it reads goes to the company that makes it, like anything else you show it.</p></details>
-    <details><summary>Does it need the internet?</summary><p>Not for recording, editing or exporting. The first time you ask for captions it downloads a speech model of about 190 MB, and then captions work offline too. Streaming and AI programs do need it.</p></details>
+    <details><summary>Do I need an AI program?</summary><p>No. Zoomies zooms, cuts and captions without one, and everything can be changed by hand. If you have Claude Code, press “Edit with AI” in Zoomies and type what you want. It counts towards your own Claude limits. Other programs can be connected in Settings if they support MCP, the usual way to connect AI programs to tools.</p></details>
+    <details><summary>What does the AI get to see?</summary><p>Nothing until you ask. “Edit with AI” shows it the video you have open: what was said, where you clicked, and pictures from it. A program you connect in Settings can read all your recordings. What it reads goes to the company that makes it, like anything else you show it.</p></details>
+    <details><summary>Does it need the internet?</summary><p>Not for recording, editing or exporting. The first time you ask for captions it downloads a speech model of about 190 MB, and then captions work offline too. Streaming and AI programs do need it, and Zoomies looks for a new version when it starts.</p></details>
     <details><summary>Does it run on a Mac?</summary><p>No. Zoomies is made for Windows 11 and recent versions of Windows 10, and only for those.</p></details>
   </div>
 </section>
@@ -186,9 +223,9 @@
 
 <footer class="band">
   <h2>Sit. Stay. Record.</h2>
-  <p class="actions"><a class="button dark" href="#try">Record something now</a></p>
+  <p class="actions"><a class="button" href="./download" data-buy>Download for Windows</a></p>
   <canvas id="longest" aria-hidden="true"></canvas>
-  <p class="small-print"><span>Zoomies, a screen recorder for Windows.</span> <a id="support" hidden>Get help</a> <a href="#top">Back to the top</a></p>
+  <p class="small-print"><span>Zoomies, a screen recorder for Windows.</span> <a href="#questions">Questions</a> <a id="support" hidden>Get help</a> <a href="#top">Back to the top</a></p>
 </footer>
 </body>
 </html>

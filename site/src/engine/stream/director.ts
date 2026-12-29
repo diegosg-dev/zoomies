@@ -1,4 +1,5 @@
 import { LiveCamera, type HeldZoom } from '../planner/liveCamera'
+import { partsOf } from '../planner/frames'
 import type { ZoomSpeed, Rect, ScreenSize } from '../recording/types'
 import type { CursorState } from '../render/cursor'
 
@@ -8,8 +9,10 @@ export type StreamInput =
   | { t: number; type: 'down' | 'up'; x: number; y: number; button: string }
   /** the pointer went off the filmed picture */
   | { t: number; type: 'leave' }
-  /** typing or scrolling */
-  | { t: number; type: 'active' }
+  /** the window the user works in, then the field in it where that is known */
+  | { t: number; type: 'window'; areas: Rect[] }
+  | { t: number; type: 'typing' }
+  | { t: number; type: 'scroll' }
   /** a zoom by hand, until the next one; null = none */
   | { t: number; type: 'hold'; zoom: HeldZoom | null }
 
@@ -27,6 +30,8 @@ interface Spot {
   on: boolean
 }
 
+const EMPTY_CLICKS: CursorState['clicks'] = []
+
 export interface StreamPicture {
   view: Rect
   cursor: CursorState
@@ -40,9 +45,13 @@ export interface StreamPicture {
 export class StreamDirector {
   private readonly camera = new LiveCamera()
   private ahead: StreamInput[] = []
+  private aheadHead = 0
   private track: Spot[] = []
+  private trackHead = 0
   private clicks: CursorState['clicks'] = []
+  private clicksHead = 0
   private pressed = new Set<string>()
+  private readonly scratchSpot: Spot = { t: 0, x: 0, y: 0, on: true }
 
   constructor(private readonly screen: ScreenSize, how: { auto: boolean; speed: ZoomSpeed }) {
     this.camera.auto = how.auto
@@ -54,7 +63,7 @@ export class StreamDirector {
       this.ahead.push(e)
       if (e.type === 'move' || e.type === 'down') this.track.push({ t: e.t, x: e.x, y: e.y, on: true })
       if (e.type === 'leave') {
-        const last = this.track.at(-1)
+        const last = this.track.length > this.trackHead ? this.track[this.track.length - 1] : undefined
         if (last) this.track.push({ ...last, t: e.t, on: false })
       } else if (e.type === 'down') this.clicks.push({ t: e.t, x: e.x, y: e.y, button: e.button })
     }
@@ -62,7 +71,16 @@ export class StreamDirector {
 
   step(t: number): StreamPicture {
     const now = t + CAMERA_LEAD_SEC
-    while (this.ahead[0] && this.ahead[0].t <= now) this.lead(this.ahead.shift()!)
+    while (this.aheadHead < this.ahead.length && this.ahead[this.aheadHead]!.t <= now) {
+      this.lead(this.ahead[this.aheadHead++]!)
+    }
+    if (this.aheadHead === this.ahead.length) {
+      this.ahead.length = 0
+      this.aheadHead = 0
+    } else if (this.aheadHead > 128) {
+      this.ahead.splice(0, this.aheadHead)
+      this.aheadHead = 0
+    }
     // a drag keeps the zoom for as long as it lasts
     if (this.pressed.size > 0) this.camera.input({ type: 'active' }, now)
     const { cx, cy, zoom } = this.camera.step(now)
@@ -74,9 +92,10 @@ export class StreamDirector {
   }
 
   private lead(e: StreamInput): void {
-    if (e.type === 'hold') return this.camera.hold(e.zoom)
-    if (e.type === 'active') return this.camera.input(e, e.t)
+    if (e.type === 'hold') return this.camera.hold(e.zoom, e.t)
+    if (e.type === 'typing' || e.type === 'scroll') return this.camera.input({ type: e.type === 'scroll' ? 'scroll' : 'active' }, e.t)
     if (e.type === 'leave') return
+    if (e.type === 'window') return this.camera.input({ type: 'window', areas: partsOf(e.areas, this.screen) }, e.t)
     const at = { x: e.x / this.screen.width, y: e.y / this.screen.height }
     if (e.type === 'up') this.pressed.delete(e.button)
     else {
@@ -85,46 +104,71 @@ export class StreamDirector {
     }
   }
 
-  private spotAt(t: number): Spot | null {
+  private spotAt(t: number, out: Spot): boolean {
     const tr = this.track
-    if (tr.length === 0 || t < tr[0]!.t) return null
-    let lo = 0
-    let hi = tr.length
+    const base = this.trackHead
+    const len = tr.length
+    if (base >= len || t < tr[base]!.t) return false
+    let lo = base
+    let hi = len
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1
       if (tr[mid]!.t <= t) lo = mid
       else hi = mid
     }
     const a = tr[lo]!
-    const b = tr[lo + 1]
+    const b = lo + 1 < len ? tr[lo + 1] : undefined
     // after a longer gap the mouse had been standing still
-    if (!b || !a.on || !b.on || b.t - a.t > 0.1) return a
+    if (!b || !a.on || !b.on || b.t - a.t > 0.1) {
+      out.t = a.t
+      out.x = a.x
+      out.y = a.y
+      out.on = a.on
+      return true
+    }
     const u = (t - a.t) / (b.t - a.t)
-    return { t, x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, on: true }
+    out.t = t
+    out.x = a.x + (b.x - a.x) * u
+    out.y = a.y + (b.y - a.y) * u
+    out.on = true
+    return true
   }
 
   /** Averaged around t, not before it: smooth without trailing the real pointer. */
   private cursorAt(t: number): CursorState {
-    const clicks = this.clicks.filter((c) => c.t <= t)
-    const now = this.spotAt(t)
-    if (!now) return { x: 0, y: 0, visible: false, clicks }
+    let clickEnd = this.clicksHead
+    const clicksLen = this.clicks.length
+    while (clickEnd < clicksLen && this.clicks[clickEnd]!.t <= t) clickEnd++
+    const clicks = clickEnd === this.clicksHead ? EMPTY_CLICKS : this.clicks.slice(this.clicksHead, clickEnd)
+    const p = this.scratchSpot
+    if (!this.spotAt(t, p)) return { x: 0, y: 0, visible: false, clicks }
+    const visible = p.on
     let x = 0
     let y = 0
     let n = 0
     for (let i = -4; i <= 4; i++) {
-      const p = this.spotAt(t + (i / 4) * CURSOR_SMOOTH_SEC)
-      if (!p) continue
+      if (!this.spotAt(t + (i / 4) * CURSOR_SMOOTH_SEC, p)) continue
       x += p.x
       y += p.y
       n++
     }
-    return { x: x / n, y: y / n, visible: now.on, clicks }
+    return { x: x / n, y: y / n, visible, clicks }
   }
 
   private forgetBefore(t: number): void {
-    this.clicks = this.clicks.filter((c) => c.t >= t)
-    let drop = 0
-    while (drop + 1 < this.track.length && this.track[drop + 1]!.t < t) drop++
-    if (drop > 0) this.track.splice(0, drop)
+    while (this.clicksHead < this.clicks.length && this.clicks[this.clicksHead]!.t < t) this.clicksHead++
+    if (this.clicksHead === this.clicks.length) {
+      this.clicks.length = 0
+      this.clicksHead = 0
+    } else if (this.clicksHead > 64) {
+      this.clicks.splice(0, this.clicksHead)
+      this.clicksHead = 0
+    }
+    const len = this.track.length
+    while (this.trackHead + 1 < len && this.track[this.trackHead + 1]!.t < t) this.trackHead++
+    if (this.trackHead > 128) {
+      this.track.splice(0, this.trackHead)
+      this.trackHead = 0
+    }
   }
 }

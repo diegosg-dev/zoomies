@@ -5,8 +5,8 @@ import {
 } from './changes'
 import { saleOf, shop } from './config'
 import { INSANE, planTake, summary } from './demo'
-import { installerFrom } from './download'
-import { THROW, deskAt, dogAt, exampleRecording } from './desktop'
+import { installerFrom, isWindows } from './download'
+import { THROW, deskAt, dogAt, exampleRecording, windowAt } from './desktop'
 import { cameraAt, visibleRect } from './engine/planner/zoomPlanner'
 import { CUES } from './live'
 import { Live, type OnAir } from './onair'
@@ -35,6 +35,11 @@ describe('the download', () => {
   it('is not offered for anything else a server may answer', () => {
     for (const bad of ['', '<!doctype html>', 'version: 0.21.0\npath: https://evil.example/x.exe', yml.replace('path: Zoomies-Setup-0.21.0', 'path: Zoomies-Setup-0.20.0')]) expect(installerFrom(bad)).toBeNull()
   })
+})
+
+it('knows where the installer is of use', () => {
+  expect(isWindows('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0')).toBe(true)
+  for (const other of ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'Mozilla/5.0 (Linux; Android 15)', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)']) expect(isWindows(other)).toBe(false)
 })
 
 describe('the endless zoom', () => {
@@ -184,6 +189,15 @@ describe('live', () => {
     expect(run(l, 0.2).zoom).toBeCloseTo(1, 1)
     expect(run(l, 0.8).zoom).toBeGreaterThan(1.6)
     expect(run(l, 9).zoom).toBeCloseTo(1, 1)
+  })
+  it('shows all of the window that was clicked', () => {
+    const l = new Live()
+    run(l, 2)
+    l.down({ x: 1420, y: 640 })
+    l.up({ x: 1420, y: 640 })
+    const { view } = run(l, 3)
+    const w = windowAt({ x: 1420, y: 640 })!
+    expect([view.x <= w.x, view.y <= w.y, view.x + view.w >= w.x + w.w, view.y + view.h >= w.y + w.h]).toEqual([true, true, true, true])
   })
   it('shows the area that was drawn until it is let go', () => {
     const l = new Live()

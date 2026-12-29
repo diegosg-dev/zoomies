@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run && node --test waitlist.test.mjs download.test.mjs",
+    "test": "vitest run && node --test waitlist.test.mjs download.test.mjs releases.test.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "start": "node server.mjs",

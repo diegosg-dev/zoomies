@@ -28,6 +28,11 @@ export interface Desk {
 
 const inside = (p: Pt, r: { x: number; y: number; w: number; h: number }): boolean =>
   p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h
+/** The window of the pretend PC at this place. On Windows the app is told this too, and zooms so that all of it is seen. */
+export const windowAt = (p: Pt): { x: number; y: number; w: number; h: number } | null => {
+  const r = [PAINT, SWITCH, FETCH].find((x) => inside(p, x))
+  return r ? { x: r.x, y: r.y, w: r.w, h: r.h } : null
+}
 const switchRow = (i: number): { x: number; y: number; w: number; h: number } => ({ x: SWITCH.x + 20, y: SWITCH.y + 62 + i * 62, w: SWITCH.w - 40, h: 56 })
 const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v))
 const ease = (u: number): number => u * u * (3 - 2 * u)
