@@ -1453,3 +1453,10 @@ Made on the branch `agent-tools-and-sources`; merged and released the same day a
   and the silenced part is silent.
   **Not checked:** the app itself, which cannot start here (`libgtk-3.so.0` is missing), so also not `check:hide`, `check:ask` and `check:export`; recording a part of a screen
   or only the camera on Windows, and the file windows for import and pictures (TRY-ON-WINDOWS.md, 0000).
+
+## Release v0.25.0 — 2026-12-29 (Diego: "merge and release")
+
+- On the public releases page: installer, zip and `latest.yml`. Built on Linux with `CI=1` and the stand-in for `wine`, not signed.
+- **Checked:** 860/860 tests and typecheck on a clean `npm ci`; `check:ui` on the released build; `app.asar` matches all 44 built files with no local path in it; the installer's `app-64.7z` and the zip hold the packed app
+  (zip without `elevate.exe`, as always); NSIS CRC32 of installer and uninstaller; `latest.yml` sha512 and size; uploaded sizes and SHA-256 digests match the local files; the public update address answers with 0.25.0.
+  **Not checked:** the app itself, recording a part of a screen or only the camera, and installing, updating and uninstalling on Windows (TRY-ON-WINDOWS.md, 0000).
