@@ -21,6 +21,10 @@ interface Deps {
   first?: boolean
   /** lighter resolution & frame rate for the idle start-screen preview */
   preview?: boolean
+  /** one picture is enough */
+  once?: boolean
+  /** nothing is captured any more */
+  onStopped?(): void
 }
 
 /**
@@ -34,6 +38,8 @@ export class LivePictures {
   private timers: NodeJS.Timeout[] = []
   private stopped = false
   private waiting = 0
+  /** it ended by itself, and the window knows */
+  ended = false
 
   constructor(private readonly deps: Deps) {
     void this.run()
@@ -49,6 +55,7 @@ export class LivePictures {
     this.timers.forEach(clearInterval)
     this.proc?.kill()
     this.proc = null
+    this.deps.onStopped?.()
   }
 
   private send(p: LivePicture): void {
@@ -58,6 +65,7 @@ export class LivePictures {
 
   /** nothing more comes */
   private finish(why: 'gone' | 'unavailable'): void {
+    this.ended = true
     this.send(why)
     this.stop()
   }
@@ -95,6 +103,7 @@ export class LivePictures {
         if (this.waiting >= MOST_WAITING) continue
         this.waiting++
         this.send({ width, height, data })
+        if (this.deps.once) return this.stop()
       }
     })
     const over = (): void => {

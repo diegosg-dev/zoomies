@@ -106,6 +106,12 @@ app is not signed: "More info", "Run anyway".
 
 If recording does not start, the message says why; please copy it.
 
+## 1b. Screenshots of Zoomies (after 0.23.1, 2 minutes)
+
+1. Take a screenshot with **Win+Shift+S** on Record, Planned, Recorded and in the editor. *Expected:* Zoomies is in each of them.
+2. On Record, choose the entire screen. *Expected:* the preview is a still picture without Zoomies in it, and is taken again when you come back from another program.
+3. Record the entire screen for a few seconds, once with the countdown and once with it off. *Expected:* Zoomies and its recorder bar are nowhere in the video.
+
 ## 2. Directing the zoom while you record (0.8.0)
 
 On the filmed screen, also with only one screen:

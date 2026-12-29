@@ -34,6 +34,7 @@ import { adoptMedia, OVERLAY_TYPES } from './adoptMedia'
 import { Styles } from './styles'
 import { nextPlan, type PlanChange } from '../shared/plans'
 import { VideoPlans } from './plans'
+import { holdWhile, isOn, Shield } from './shield'
 import { TopicList } from './topics'
 import { parseTopics } from '../shared/recorder/topics'
 import { applyStyle } from '../shared/recording/styles'
@@ -178,6 +179,50 @@ const stopPictures = (of: Electron.WebContents): void => {
   pictures.get(of)?.stop()
   pictures.delete(of)
 }
+/** keeps the main window out of recordings, streams and the preview; at any other time the user can take screenshots of it */
+const shield = new Shield((on) => {
+  if (win && !win.isDestroyed()) win.setContentProtection(on)
+})
+const shieldRecording = holdWhile(shield)
+const shieldStream = holdWhile(shield)
+/** Zoomies would see itself in a picture of this source, and in that picture again, without end. */
+const showsUs = (id: string): boolean => {
+  const display = screen.getAllDisplays().find((d) => `screen:${d.id}` === id)
+  return !!win && !!display && isOn(win.getBounds(), display.bounds)
+}
+/** what the start screen shows. `still`: Zoomies is on that screen, so it hides for one picture instead of all the time */
+let preview: { id: string; still: boolean; at: number } | null = null
+const STILL_FOR_MS = 2000
+const showPreview = (id: string): void => {
+  if (!win) return
+  const to = win.webContents
+  stopPictures(to)
+  const still = showsUs(id)
+  preview = { id, still, at: Date.now() }
+  const hidden = still ? shield.hold() : null
+  const source = { id, kind: id.startsWith('screen:') ? 'screen' as const : 'window' as const }
+  let area: ((hwnd: string) => unknown) | null = null
+  if (process.platform === 'win32') void windowsApi().then((api) => (area = api.windowArea))
+  pictures.set(to, new LivePictures({
+    ffmpeg: resolveFfmpegPath,
+    target: async () => {
+      await hidden?.settled
+      return (await resolveTarget(source)).target
+    },
+    visible: ({ hwnd }) => !hwnd || !area || area(hwnd) !== null,
+    to,
+    preview: true,
+    once: still,
+    onStopped: hidden?.release
+  }))
+}
+/** The user came back, or moved Zoomies to another screen. */
+const renewPreview = (): void => {
+  // after an end the window asks again by itself, or gets single pictures
+  if (!win || win.isMinimized() || !preview || pictures.get(win.webContents)?.ended) return
+  const still = showsUs(preview.id)
+  if (still !== preview.still || (still && Date.now() - preview.at > STILL_FOR_MS)) showPreview(preview.id)
+}
 let filmed: RecordingRequest['source'] | null = null
 const aim = new Aim(page, (a) => (stream.active ? stream.aimed(a) : recording.aimed(a)), () => stream.camera ?? recording.camera)
 const views: readonly string[] = VIEWS
@@ -221,6 +266,7 @@ const stream = new StreamWindow({
   aim: aiming,
   onStatus: (s) => {
     adjustEffort()
+    shieldStream(s.phase !== 'off')
     if (s.phase === 'off') recording.leaderGone()
     // no export is possible while live, and the hidden window for it takes memory; a recording opens it again
     if (s.phase === 'on') engine.rest()
@@ -288,6 +334,9 @@ const recording = new RecordingController({
     else globalShortcut.unregister('Escape')
   },
   report: (action) => {
+    // 'begin' comes before anything is captured, the others once nothing is any more
+    if (action.type === 'begin') shieldRecording(true)
+    else if (action.type === 'stopped' || action.type === 'fail' || action.type === 'reset') shieldRecording(false)
     adjustEffort()
     if (stream.active && (action.type === 'stopped' || action.type === 'fail')) engine.rest()
     win?.webContents.send('record:event', action)
@@ -341,14 +390,14 @@ const createWindow = (): void => {
     }
   })
   win.setMenu(null)
-  // keeps Zoomies itself out of the recording (Windows 10 version 2004 and later)
-  win.setContentProtection(true)
   // titles would otherwise follow the page and break leaving Zoomies out of the source list
   win.on('page-title-updated', (e) => e.preventDefault())
   win.once('ready-to-show', () => win?.show())
   win.on('focus', () => {
     if (session.recording) returnedAt = Date.now()
+    renewPreview()
   })
+  win.on('moved', renewPreview)
   win.on('blur', () => (returnedAt = null))
   win.on('closed', () => {
     win = null
@@ -377,12 +426,15 @@ app.whenReady().then(() => {
     return { dir: safe, meta: await readRecordingMeta(safe) }
   }
 
-  ipcMain.handle('sources:list', (_e, pictures: unknown) => backend.listSources(pictures === true))
+  ipcMain.handle('sources:list', (_e, pictures: unknown) => (pictures === true ? shield.during(() => backend.listSources(true)) : backend.listSources(false)))
   ipcMain.on('pictures:watch', (e, id: unknown) => {
     const { sender } = e
+    if (sender === win?.webContents) {
+      if (typeof id === 'string') showPreview(id)
+      return
+    }
     stopPictures(sender)
-    const source = liveView.owns(sender) ? filmed
-      : sender === win?.webContents && typeof id === 'string' ? { id, kind: id.startsWith('screen:') ? 'screen' as const : 'window' as const } : null
+    const source = liveView.owns(sender) ? filmed : null
     if (!source) return
     let area: ((hwnd: string) => unknown) | null = null
     if (process.platform === 'win32') void windowsApi().then((api) => (area = api.windowArea))
@@ -391,14 +443,16 @@ app.whenReady().then(() => {
       target: async () => (await resolveTarget(source)).target,
       visible: ({ hwnd }) => !hwnd || !area || area(hwnd) !== null,
       to: sender,
-      first: liveView.owns(sender),
-      preview: !liveView.owns(sender)
+      first: true
     }))
     sender.once('destroyed', () => stopPictures(sender))
   })
   ipcMain.on('pictures:seen', (e) => pictures.get(e.sender)?.seen())
-  ipcMain.on('pictures:stop', (e) => stopPictures(e.sender))
-  ipcMain.handle('sources:picture', (_e, id: string) => sourcePicture(id))
+  ipcMain.on('pictures:stop', (e) => {
+    if (e.sender === win?.webContents) preview = null
+    stopPictures(e.sender)
+  })
+  ipcMain.handle('sources:picture', (_e, id: string) => (showsUs(id) ? shield.during(() => sourcePicture(id)) : sourcePicture(id)))
   /** an export would take the power the stream needs */
   const notWhileStreaming = (): void => {
     if (stream.active) throw new Error('Close the window for OBS first.')

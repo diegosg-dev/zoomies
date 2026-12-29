@@ -34,6 +34,9 @@ look and your camera, 1 second behind. OBS shows it as a Window Capture and does
 and the stream can be edited afterwards. 
 Hold Ctrl+Alt and use the mouse (wheel, drag, click) to direct the zoom yourself, live or recording.
 
+**Screenshots of Zoomies** work like those of any other program. Only while you record or are live, Zoomies hides from everything that captures
+the screen, so that it is never in your video.
+
 **Went wrong? Press Ctrl+Alt+M** while recording, or the arrow in the recorder bar, and say it again. The bad attempt is cut out, back
 to the pause before it. The timeline shows where you pressed it, and a double-click on the cut brings it back.
 

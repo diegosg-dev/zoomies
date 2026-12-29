@@ -78,6 +78,19 @@ describe('RecordingController', () => {
     expect(t.c.running).toBe(true)
   })
 
+  it('says that it begins before anything is captured, and that it is over only afterwards', async () => {
+    // Zoomies hides from captures between the two
+    const t = setup({ countdown: 0 })
+    let before: string[] = []
+    t.session.start.mockImplementationOnce(async () => { before = t.types(); return (t.session.activeDir = 'rec-1') })
+    await t.c.start(request)
+    expect(before).toEqual(['reset', 'begin'])
+    t.session.stop.mockImplementationOnce(async () => { before = t.types(); t.session.activeDir = null })
+    await t.c.stop()
+    expect(before.at(-1)).toBe('stopRequested')
+    expect(t.types().at(-1)).toBe('stopped')
+  })
+
   it('starts at once when the countdown is off', async () => {
     const t = setup({ countdown: 0 })
     await t.c.start(request)
