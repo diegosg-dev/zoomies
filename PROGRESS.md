@@ -1339,7 +1339,7 @@ Made on the server (Linux, no graphics card, no Windows). The open steps before 
 
 ## Hide, speed up waiting, and shorts — 2026-12-29 (Diego: "the blur and 2 and 3") — version 0.23.0
 
-On the branch `blur-speed-shorts`, from 0.22.0. Not merged and not released.
+Made on the branch `blur-speed-shorts`; merged and released the same day.
 
 - **Hide:** boxes over the recorded screen (`hidden` in `project.json`), drawn with H. Of each only a few averaged colours are left, at most eight along the longer side, painted over the place first,
   so nothing can be calculated back. It is taken out of the picture before anything is drawn from it: zoom, magnifying glass, motion blur, blurred background, shorts, and the pictures AI programs get, also raw ones.
@@ -1352,3 +1352,9 @@ On the branch `blur-speed-shorts`, from 0.22.0. Not merged and not released.
 - **Checked:** 798/798 tests, typecheck, build. `check:picture`: the graphics card's drawing hides the same as the canvas. In the real app on Linux with the new `check:hide`: a box drawn with the mouse, 28.5 s of waiting in
   1.8 s that the preview plays through with the right picture before, in and after it, a short, and the exported file, in which nothing can be read there and the sound goes on after the wait where it should. `check:export` and `check:ask` as before.
 - **Not checked:** anything on Windows or with a graphics card, how smooth the preview is at 16 times with a large real recording, how well waiting is found in real recordings, and which parts the real Claude picks for shorts.
+
+## Release v0.23.0 — 2026-12-29 (Diego: "merge and release")
+
+- On the releases page of the private repository: installer, zip and `latest.yml`. Made the same way as 0.22.0: on Linux with `CI=1` and the stand-in for `wine`. Not signed.
+- **Checked:** 798/798 tests and typecheck on a clean `npm ci`; the checksums inside installer and uninstaller, all packed files, the packed app is the same as the build, `latest.yml` fits, and the uploaded files are the ones made here.
+  **Not checked:** installing, updating, uninstalling and starting it on Windows.

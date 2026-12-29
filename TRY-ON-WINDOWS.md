@@ -4,8 +4,8 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Download 0.22.0 from the releases page of the repository on GitHub (signed in, because it is private).
-Install it with `Zoomies-Setup-0.22.0.exe`, or unpack `Zoomies-0.22.0-win.zip` and
+Download 0.23.0 from the releases page of the repository on GitHub (signed in, because it is private).
+Install it with `Zoomies-Setup-0.23.0.exe`, or unpack `Zoomies-0.23.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -179,7 +179,7 @@ Measured with other people's voices on Linux. Whether yours sounds good only you
 
 ## 3f. New in 0.23.0: hide, speed up, shorts (10 minutes)
 
-Needs a version that is built from 0.23.0; 0.22.0 does not have it.
+Needs 0.23.0.
 
 - Film a page with a made-up key on it, and wait for something for half a minute (an install, a build). Then talk on.
 - In the editor press **H** and draw a box over the key. *Expected:* it cannot be read, also while the video zooms in there, and not in the exported file.
