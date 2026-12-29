@@ -1380,3 +1380,9 @@ Made on the branch `app-screenshots`; merged and released the same day.
   taken again when you come back to Zoomies or move it. A screenshot in just that moment (usually under a second) still leaves Zoomies out. Windows, and screens Zoomies is not on, are shown running as before.
 - **Checked:** 806/806 tests, typecheck, build. In the real app on Linux, with every call written down: not hidden on the pages, hidden before the capture starts, visible again after the stop, and the recording is there. `check:hide` as before.
 - **Not checked:** anything on Windows, where this matters: a real screenshot, that the finished recording has no Zoomies in it, and the still preview (TRY-ON-WINDOWS.md 1b).
+
+## Release v0.23.2 — 2026-12-29 (Diego: "merge and release")
+
+- On the public releases page: installer, zip and `latest.yml`. Made the same way as 0.23.0: on Linux with `CI=1` and the stand-in for `wine`. Not signed. The first release an installed 0.23.1 can find by itself (roadmap 5.2c).
+- **Checked:** 806/806 tests and typecheck; the checksums inside installer and uninstaller, installer and zip hold the packed app, which is the same as the build and has no local path in it, and the uploaded files are the ones made here.
+  **Not checked:** installing, updating, uninstalling and starting it on Windows.
