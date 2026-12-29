@@ -1,6 +1,6 @@
 {
   "name": "zoomies",
-  "version": "0.23.0",
+  "version": "0.23.1",
   "private": true,
   "description": "Zoomies: a screen recorder that finishes the video for you.",
   "main": "out/main/index.js",
@@ -91,6 +91,10 @@
       {
         "from": "LICENSES.md",
         "to": "LICENSES.md"
+      },
+      {
+        "from": "LICENSE.md",
+        "to": "LICENSE.md"
       }
     ],
     "copyright": "Copyright © 2026 Zoomies",
@@ -106,7 +110,7 @@
       "deleteAppDataOnUninstall": false
     }
   },
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE.md",
   "devDependencies": {
     "@fontsource-variable/mona-sans": "5.3.1",
     "@fontsource/inter": "5.3.2",

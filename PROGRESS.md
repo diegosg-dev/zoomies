@@ -3,7 +3,7 @@
 Nightly job file: kept on the server (with `COMMON.md`).
 Repo: this folder. Remote added 2026-12-23 at Diego's explicit request
 ("init a repo push to main", overriding the local-only rule for this push):
-`origin` = https://github.com/diegosg-dev/zoomies (PRIVATE). All history was
+`origin` = https://github.com/diegosg-dev/zoomies (public since 2026-12-29). All history was
 rewritten to the account noreply email (234304475+diegosg-dev@users.noreply.github.com)
 because GitHub blocked the push under email-privacy restrictions; commit hashes
 changed accordingly. Repo-local `user.email` is set to the noreply address so
@@ -1358,3 +1358,14 @@ Made on the branch `blur-speed-shorts`; merged and released the same day.
 - On the releases page of the private repository: installer, zip and `latest.yml`. Made the same way as 0.22.0: on Linux with `CI=1` and the stand-in for `wine`. Not signed.
 - **Checked:** 798/798 tests and typecheck on a clean `npm ci`; the checksums inside installer and uninstaller, all packed files, the packed app is the same as the build, `latest.yml` fits, and the uploaded files are the ones made here.
   **Not checked:** installing, updating, uninstalling and starting it on Windows.
+
+## Public repository, own license, updates that arrive — 2026-12-29 (Diego: "update button is not working", "make the repo public with an insane license") — version 0.23.1
+
+- **Cause:** released copies had no place to look for updates: no folder of their own, and a private repository. "Check now" could only fail.
+- **Fixed:** with nothing chosen and no build folder, Zoomies looks at the public GitHub releases (`RELEASES`). 0.22.0 and 0.23.0 do not know it: 0.23.1 has to be installed by hand once.
+- **`LICENSE.md`:** reading and running the official app is allowed, nothing else; videos belong to who makes them; the parts of others keep their own licenses. `package.json` said MIT by mistake.
+  Not looked at by a lawyer.
+- **Before going public** the history of all branches and tags was searched for keys, passwords, private mail addresses and recordings: none found.
+- **Going private again** stops updates for every installed copy, see roadmap 5.2b.
+- **Checked:** 798/798 tests and typecheck on a clean `npm ci`; the checksums inside installer and uninstaller, all packed files, the packed app is the same as the build and has no local path in it.
+  Built on Linux with `CI=1` and the stand-in for `wine`, not signed. **Not checked:** anything on Windows, so also not a real update with the button there.

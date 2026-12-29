@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-25)
 
-Work goes on in **`main`** (0.23.0): Zoomies with the timeline editor, OBS live window,
+Work goes on in **`main`** (0.23.1): Zoomies with the timeline editor, OBS live window,
 face-and-screen views, speed improvements, and AI program tools. All older lines
 (`redesign-0.4`, `zoomies`, `zoomies-agent`, and the pre-redesign `main`) have been retired.
 
@@ -206,11 +206,12 @@ controllable live". So the editor has a place to ask for changes, done by the us
   a pet app (97095617). Not looked up: the trademark registers themselves and the domain.
 - [x] **5.2 An installer** (2026-12-24): no questions, no administrator, start menu entry,
   updates over an open copy, uninstalls without touching recordings. `npm run check:install`.
-- [ ] **5.2b Hand it out. Diego.** The repository is private, so nobody else can download from it.
-  Recommended: a separate public repository with only the installer and a page, so the code
-  and the log stay private.
-- [ ] **5.2c Updates by itself**, once 5.2b has a place to look for them. On the computer that builds it this works
-  since 0.15.1 (it looks in its own `dist`). For others, set the public address as default; build with `CI=1` so no local path is inside.
+- [x] **5.2b Hand it out** (2026-12-29, Diego: "make the repo public with an insane license"): the repository itself is public,
+  under `LICENSE.md`, which allows reading and running the official app and nothing else.
+  Diego wants it private again at some point. **Before that**, the installers need a public place of their own
+  and a release that looks there (`RELEASES` in `src/main/updater.ts`), or every installed copy stops finding updates.
+- [ ] **5.2c Updates by itself:** since 0.23.1 a released copy looks at the public releases. A copy built on a computer still
+  looks in its own `dist` first. *Done when* an installed 0.23.1 has updated itself to the next version on Windows.
 - [ ] **5.3 Signing. Diego**, costs money. Without it Windows warns about an unknown publisher.
 - [ ] **5.4 First five minutes:** what a new user sees before the first recording.
   *Done when* someone who has never seen it gets a finished video without help.

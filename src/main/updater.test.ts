@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatLatestYml, type UpdateStatus } from '../shared/update'
-import { Updater, updateSourceOr } from './updater'
+import { RELEASES, Updater, updateSourceOr } from './updater'
 
 const dirs: string[] = []
 const makeDir = (): string => {
@@ -20,12 +20,12 @@ afterEach(() => {
 const sha512Base64 = (buf: Buffer): string => createHash('sha512').update(buf).digest('base64')
 
 describe('updateSourceOr', () => {
-  it('uses the build folder by itself, but never over a choice or when it is missing', () => {
+  it('uses the build folder by itself, but never over a choice, and the public releases when it is missing', () => {
     const built = makeDir()
     expect(updateSourceOr(null, built)).toBe(built)
     expect(updateSourceOr('diegosg-dev/zoomies-releases', built)).toBe('diegosg-dev/zoomies-releases')
-    expect(updateSourceOr(null, join(built, 'gone'))).toBeNull()
-    expect(updateSourceOr(null, null)).toBeNull()
+    expect(updateSourceOr(null, join(built, 'gone'))).toBe(RELEASES)
+    expect(updateSourceOr(null, null)).toBe(RELEASES)
   })
 })
 

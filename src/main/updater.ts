@@ -25,9 +25,12 @@ export function resolveLocalAsset(dir: string, assetPath: string): string {
   return target
 }
 
-/** Where to look: the user's choice first, else the folder this app was built into, if this computer has it. */
-export function updateSourceOr(chosen: string | null, buildFolder: string | null): string | null {
-  return chosen ?? (buildFolder && existsSync(buildFolder) ? buildFolder : null)
+/** The public releases of Zoomies. Must stay readable without signing in, or updates stop. */
+export const RELEASES = 'diegosg-dev/zoomies'
+
+/** Where to look: the user's choice first, else the folder this app was built into, if this computer has it, else the public releases. */
+export function updateSourceOr(chosen: string | null, buildFolder: string | null): string {
+  return chosen ?? (buildFolder && existsSync(buildFolder) ? buildFolder : RELEASES)
 }
 
 export interface UpdaterOptions {
