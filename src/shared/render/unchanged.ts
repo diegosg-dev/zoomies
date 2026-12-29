@@ -49,6 +49,8 @@ export function looksSame(a: SceneFrame, b: SceneFrame): boolean {
   if (Math.abs((a.webcam?.near?.closer ?? 1) - (b.webcam?.near?.closer ?? 1)) * b.out.width > 0.5) return false
   if (!a.layout !== !b.layout) return false
   if (a.layout && b.layout && (moved(a.layout.screen, b.layout.screen, 1, 1) || moved(a.layout.webcam, b.layout.webcam, 1, 1))) return false
+  const [g, h] = [a.hidden ?? [], b.hidden ?? []]
+  if (g.length !== h.length || g.some((r, i) => r.x !== h[i]!.x || r.y !== h[i]!.y || r.w !== h[i]!.w || r.h !== h[i]!.h)) return false
   const u = a.overlays
   const v = b.overlays
   if (u || v) {

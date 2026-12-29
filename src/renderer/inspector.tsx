@@ -8,7 +8,7 @@ import { clock } from '../shared/edit/timeAxis'
 import { GLASS_SIZE } from '../shared/planner/magnifier'
 import type { ZoomBlock } from '../shared/planner/projectEdits'
 import {
-  ASPECTS, CORNERS, VIEWS, DEFAULT_BACKGROUND_COLOR, MOST_CLOSER, MOST_EARLIER_SEC, NORMAL_STAY_SEC, type BackgroundStyle, type CameraMove, type CaptionSegment, type Corner, type MotionSettings,
+  ASPECTS, CORNERS, VIEWS, DEFAULT_BACKGROUND_COLOR, MOST_CLOSER, MOST_EARLIER_SEC, NORMAL_STAY_SEC, SPEED_RATES, type BackgroundStyle, type CameraMove, type CaptionSegment, type Corner, type MotionSettings,
   type ProjectFile, type TimeRange, type VideoAspect
 } from '../shared/recording/types'
 import { gradientOf, hexToRgb } from '../shared/render/style'
@@ -20,6 +20,7 @@ import { api, failed, remember, settings, toast } from './store'
 import { VIEW_NAMES } from './timeline'
 import { Ask } from './askPanel'
 import { Chapters } from './chaptersPanel'
+import { Hide } from './hide'
 import { OnTop } from './onTop'
 import { SavedStyles } from './savedStyles'
 import { Brackets, drag, Group, Icon, Segmented, Slider, Switch, type IconName } from './ui'
@@ -31,6 +32,7 @@ const TABS: Array<{ id: Panel; name: string; icon: IconName }> = [
   { id: 'cursor', name: 'Pointer', icon: 'cursor' },
   { id: 'camera', name: 'Camera', icon: 'camera' },
   { id: 'top', name: 'On top', icon: 'layers' },
+  { id: 'hide', name: 'Hide', icon: 'hide' },
   { id: 'captions', name: 'Captions', icon: 'captions' },
   { id: 'chapters', name: 'Chapters', icon: 'chapters' },
   { id: 'audio', name: 'Sound', icon: 'speaker' }
@@ -410,8 +412,9 @@ function Camera({ session }: P) {
 }
 
 function Sound({ session }: P) {
-  const { project, load, duration, voice } = session
-  const { audio, cutSilences } = project.value
+  const { project, load, duration, voice, looking } = session
+  const { audio, cutSilences, speeds = [] } = project.value
+  const fast = session.selectedSpeed.value
   const { micAudio, systemAudio } = load.media
   const quiet = load.cuts.reduce((a, c) => a + c.end - c.start, 0)
   const set = (change: NonNullable<ProjectFile['audio']>): void => session.edit((p) => ({ ...p, audio: { ...p.audio, ...change } }), `sound-${Object.keys(change).join()}`)
@@ -426,6 +429,26 @@ function Sound({ session }: P) {
           hint={quiet >= 0.5 ? `${load.cuts.length} found, ${clock(quiet)} of ${clock(duration)}` : 'None found in this recording'}
           onChange={(on) => session.edit((p) => ({ ...p, cutSilences: on }))}
         />
+      </Group>
+      <Group title="Waiting">
+        {fast ? (
+          <>
+            <p class="fine">{clock(fast.start, 1)} to {clock(fast.end, 1)}: {clock(fast.end - fast.start, 1)} in {((fast.end - fast.start) / fast.rate).toFixed(1)} s, without sound</p>
+            <Segmented
+              label="Speed of this part" value={fast.rate} onChange={(rate) => session.setSpeed(fast, rate)}
+              options={SPEED_RATES.map((r) => ({ value: r as number, label: `${r}×` }))}
+            />
+            <button type="button" class="button" onClick={() => session.setSpeed(fast, null)}><Icon name="restore" />Normal speed</button>
+          </>
+        ) : (
+          <>
+            <p class="fine">Installing, loading, building: viewers see it, but it is over in a few seconds. Or mark any part in the timeline and press Speed up.</p>
+            <button type="button" class="button wide" disabled={looking.value === 'waits'} onClick={() => void session.speedUpWaits()}>
+              <Icon name="faster" />{looking.value === 'waits' ? 'Looking for it…' : 'Speed up waiting'}
+            </button>
+            {speeds.length > 0 && <button type="button" class="button wide" onClick={() => session.edit(({ speeds: _, ...p }) => p)}><Icon name="restore" />All at normal speed</button>}
+          </>
+        )}
       </Group>
       {micAudio && (
         <Group title="Your voice">
@@ -551,7 +574,7 @@ function Captions({ session }: P) {
   )
 }
 
-const PANEL: Record<Panel, (p: P) => ComponentChildren> = { ask: Ask, look: Look, zoom: Zoom, cursor: Pointer, camera: Camera, top: OnTop, captions: Captions, chapters: Chapters, audio: Sound }
+const PANEL: Record<Panel, (p: P) => ComponentChildren> = { ask: Ask, look: Look, zoom: Zoom, cursor: Pointer, camera: Camera, top: OnTop, hide: Hide, captions: Captions, chapters: Chapters, audio: Sound }
 
 export function Inspector({ session }: P) {
   const now = session.panel.value

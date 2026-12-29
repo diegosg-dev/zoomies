@@ -177,6 +177,16 @@ Measured with other people's voices on Linux. Whether yours sounds good only you
 3. **Make captions** on something you said fast. *Expected:* each word lights up when you say it. Old captions need **Listen again**.
    If you speak English with an accent and the captions come out in another language, tell me which.
 
+## 3f. New in 0.23.0: hide, speed up, shorts (10 minutes)
+
+Needs a version that is built from 0.23.0; 0.22.0 does not have it.
+
+- Film a page with a made-up key on it, and wait for something for half a minute (an install, a build). Then talk on.
+- In the editor press **H** and draw a box over the key. *Expected:* it cannot be read, also while the video zooms in there, and not in the exported file.
+- Sound, "Speed up waiting". *Expected:* only the waiting goes by faster, the preview stays smooth, and your voice is on time after it.
+- Mark a good part in the timeline, "Make a short", "Open it". *Expected:* a vertical video of that part; the long one is unchanged.
+- "Edit with AI", "Make shorts". *Expected:* one to three shorts under Recorded that make sense by themselves.
+
 ## 4. Other things to record
 
 - One window instead of the screen; move and resize it while recording.

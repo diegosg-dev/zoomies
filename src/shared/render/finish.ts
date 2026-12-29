@@ -150,7 +150,7 @@ export async function finishExport(o: FinishOptions): Promise<{ srtPath: string 
   }
 
   if (!o.captions) return { srtPath: null }
-  const srt = captionsToSrt(captionsInVideo(meta.project.captions?.segments ?? [], o.timeline?.cuts ?? []), o.timeline?.toNew)
+  const srt = captionsToSrt(captionsInVideo(meta.project.captions?.segments ?? [], o.timeline?.unheard ?? []), o.timeline?.toNew)
   if (srt.length === 0) return { srtPath: null }
   const srtPath = o.outPath.replace(/\.mp4$/i, '') + '.srt'
   await writeFile(srtPath, srt, 'utf8')

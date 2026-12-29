@@ -14,7 +14,7 @@ import type { EditorFocus, ExportResult, LibraryItem } from '../../shared/ipc'
 import { changePlans, noPlans, planFilmed, type PlanList } from '../../shared/plans'
 import type { RecordingMeta } from '../../shared/recording/io'
 import { sanitizeProject } from '../../shared/recording/project'
-import { defaultProjectFile, type ProjectFile } from '../../shared/recording/types'
+import { defaultProjectFile, type ProjectFile, type TimeRange } from '../../shared/recording/types'
 import { AgentPipe } from './pipe'
 import { AgentService, type AgentHost, type UndoStep } from './service'
 import { claudeArgs, commandFile, findClaude, mcpConfig } from './setup'
@@ -25,6 +25,8 @@ let notes: string[]
 let told: string[]
 let asked: StillsRequest[]
 let host: AgentHost
+let waits: TimeRange[] = []
+let shorts: ProjectFile[] = []
 let finish: (r: ExportResult) => void
 let wanted: unknown = null
 let focus: EditorFocus | null
@@ -61,6 +63,8 @@ beforeEach(() => {
   likes = []
   left = 'null'
   told = []
+  waits = []
+  shorts = []
   asked = []
   focus = null
   steps = '[]'
@@ -79,6 +83,11 @@ beforeEach(() => {
     show: async () => undefined,
     silences: async () => [{ start: 5, end: 8 }],
     sounds: async () => null,
+    waits: async () => waits,
+    makeShort: async (dir, _meta, short) => {
+      shorts.push(short)
+      return `${dir}-short-${shorts.length}`
+    },
     change: async (_dir, act, note) => {
       project = sanitizeProject(act(project))
       notes.push(note)
@@ -352,6 +361,29 @@ describe('AgentService', () => {
     await call('make_captions')
     expect(await said(call('cancel_job'))).toBe('Stopped: the captions of rec-1.')
     expect(project.captions).toBeUndefined()
+  })
+
+  it('makes a short that leaves the long video alone, and can work on it', async () => {
+    const made = await said(call('make_short', { title: ' Best part ', parts: [{ start: 1, end: 5 }, { start: 8, end: 11 }] }))
+    expect(made).toContain('Made rec-1-short-1, 7 s long')
+    expect(shorts[0]).toMatchObject({ title: 'Best part', aspect: '9:16', trim: { start: 1, end: 11 } })
+    expect(project).toEqual(defaultProjectFile())
+    expect(told.at(-1)).toContain('made a short: Best part')
+    await expect(call('make_short', { title: 'x', parts: [{ start: 1, end: 2 }] })).rejects.toThrow('3 to 180 s')
+    await expect(call('make_short', { title: ' ', parts: [{ start: 9, end: 2 }] })).rejects.toThrow(/parts\[0\][\s\S]*title/)
+    expect(shorts).toHaveLength(1)
+  })
+
+  it('finds waiting, speeds it up, and shows it with what is hidden', async () => {
+    waits = [{ start: 9, end: 13 }]
+    expect(await said(call('check_video'))).toContain('9 s, waiting: 9 s to 13 s: nobody speaks')
+    await call('edit', { speeds: [{ start: 9, end: 13, rate: 4 }], hide: [{ x: 1, y: 2, w: 30, h: 40, start: 0, end: 4 }] })
+    const now = JSON.parse(await said(call('get_recording'))) as Record<string, unknown>
+    expect([now.speeds, now.hidden]).toEqual([[{ start: 9, end: 13, rate: 4 }], [{ id: 'hide-1', start: 0, end: 4, x: 1, y: 2, w: 30, h: 40 }]])
+    await call('look', { at: [2] })
+    expect(asked.at(-1)!.speeds).toEqual([{ start: 9, end: 13, rate: 4 }])
+    await call('undo')
+    expect(project).toEqual(defaultProjectFile())
   })
 
   it('refuses what is not in the list before anything happens', async () => {

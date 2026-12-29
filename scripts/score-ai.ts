@@ -66,7 +66,7 @@ async function stills(task: AiTask, req: StillsRequest): Promise<Uint8Array[]> {
   f.arc(320, 180, 110, 0, 7)
   f.fill()
   const webcam = !req.raw && meta.manifest.files.webcam && meta.project.webcamBubble?.enabled !== false ? canvasPicture(face) : null
-  const plan = planScene(meta, { out, aspect: req.aspect, webcam, timeline: req.cuts.length > 0 ? makeTimelineMap(req.cuts, meta.manifest.durationSec) : null })
+  const plan = planScene(meta, { out, aspect: req.aspect, webcam, timeline: req.cuts.length + req.speeds.length > 0 ? makeTimelineMap(req.cuts, meta.manifest.durationSec, req.speeds) : null })
   const kit = nodeKit()
   // of a video on top only its first picture is shown here
   const onTop = new Map<string, Picture>()
@@ -107,7 +107,7 @@ function hostOf(task: AiTask): AgentHost {
       if (name !== task.name) throw new Error(`There is no recording "${name}".`)
       return { dir, meta: await readRecordingMeta(dir) }
     },
-    show: async () => undefined, silences: async () => task.silences, sounds: async () => task.sounds ?? null,
+    show: async () => undefined, silences: async () => task.silences, sounds: async () => task.sounds ?? null, waits: async () => [], makeShort: none,
     change: async (_dir, act) => {
       const { manifest, events, project } = await readRecordingMeta(dir)
       const after = sanitizeProject(act(project))

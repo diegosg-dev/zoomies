@@ -1,10 +1,13 @@
 import { useComputed } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { SHORTEST_SHORT_SEC } from '../shared/edit/short'
+import { MIN_SPEED_SEC, rateFor } from '../shared/edit/speeds'
 import { clock } from '../shared/edit/timeAxis'
 import { VIEWS } from '../shared/recording/types'
 import { wallpaperCss, wallpaperOf } from '../shared/render/wallpapers'
 import type { EditorSession } from './editorSession'
 import { Inspector } from './inspector'
+import { HideFrame } from './hide'
 import { TopFrame } from './onTop'
 import { createPreviewPlayer } from './player'
 import { api, exportOpen, messageOf, toast } from './store'
@@ -25,6 +28,8 @@ export function removeSelected(s: EditorSession): void {
   if (chosen?.kind === 'zoom' && s.selectedZoom.value) s.deleteZoom(s.selectedZoom.value)
   if (chosen?.kind === 'range') s.cutOut(chosen.range)
   if (chosen?.kind === 'overlay' && s.selectedOverlay.value) s.deleteOverlay(s.selectedOverlay.value)
+  if (chosen?.kind === 'hidden' && s.selectedHidden.value) s.deleteHidden(s.selectedHidden.value)
+  if (chosen?.kind === 'speed' && s.selectedSpeed.value) s.setSpeed(s.selectedSpeed.value, null)
   if (chosen?.kind === 'view' && s.selectedView.value?.own) s.changeView(s.selectedView.value, null)
 }
 
@@ -53,9 +58,10 @@ function useShortcuts(s: EditorSession): void {
       else if (key === 'z') s.addZoom(s.time.value.moment)
       else if (key === 'c') s.addChapter()
       else if (key === 'm') s.beginComment()
+      else if (key === 'h') s.beginHiding()
       else if (s.views.value && (key === '1' || key === '2' || key === '3')) s.chooseView(VIEWS[Number(key) - 1]!)
       else if (key === 'delete' || key === 'backspace') removeSelected(s)
-      else if (key === 'escape') s.selection.value = null
+      else if (key === 'escape') s.drawing.value ? (s.hiding.value = false) : (s.selection.value = null)
       else return
       e.preventDefault()
     }
@@ -110,6 +116,7 @@ function Preview({ session }: { session: EditorSession }) {
         onClick={() => togglePlay(session)}
       />
       {ready && <TopFrame session={session} canvas={canvas} />}
+      {ready && <HideFrame session={session} canvas={canvas} />}
       {!ready && !problem && <p class="preview-note">Opening…</p>}
       {problem && <p class="preview-note"><Icon name="alert" /> {problem}</p>}
     </div>
@@ -131,19 +138,48 @@ const Timecode = ({ session }: { session: EditorSession }) => {
 function Transport({ session }: { session: EditorSession }) {
   const playing = session.playing.value
   const chosen = session.selection.value
-  const saved = session.duration - session.finishedDuration.value
+  const cut = session.cuts.value.reduce((a, c) => a + c.end - c.start, 0)
+  const faster = session.duration - session.finishedDuration.value - cut
   return (
     <div class="transport">
       <div class="transport-side">
-        <button type="button" class="tool" title="Add a zoom at the playhead (Z)" onClick={() => session.addZoom(session.time.value.moment)}>
-          <Icon name="zoom" />Add zoom
-        </button>
+        {/* a marked part has more buttons of its own */}
+        {chosen?.kind !== 'range' && (
+          <button type="button" class="tool" title="Add a zoom at the playhead (Z)" onClick={() => session.addZoom(session.time.value.moment)}>
+            <Icon name="zoom" />Add zoom
+          </button>
+        )}
         <button type="button" class="tool" title="Write down what should change here, for Claude (M)" onClick={() => session.beginComment()}>
           <Icon name="comment" />Comment
         </button>
+        {chosen?.kind !== 'range' && (
+          <button type="button" class="tool" title="Make a place of the screen unreadable (H)" aria-pressed={session.drawing.value} onClick={() => session.beginHiding()}>
+            <Icon name="hide" />Hide
+          </button>
+        )}
         {chosen?.kind === 'range' && (
           <button type="button" class="tool strong" title="Cut out the marked part (Delete)" onClick={() => session.cutOut(chosen.range)}>
             <Icon name="scissors" />Cut out {clock(chosen.range.end - chosen.range.start, 1)}
+          </button>
+        )}
+        {chosen?.kind === 'range' && chosen.range.end - chosen.range.start >= MIN_SPEED_SEC && (
+          <button type="button" class="tool" title="Let the marked part go by faster, without sound" onClick={() => { session.setSpeed(chosen.range, rateFor(chosen.range.end - chosen.range.start)); session.panel.value = 'audio' }}>
+            <Icon name="faster" />Speed up
+          </button>
+        )}
+        {chosen?.kind === 'range' && chosen.range.end - chosen.range.start >= SHORTEST_SHORT_SEC && (
+          <button type="button" class="tool" title="A vertical video of its own out of the marked part; this one stays as it is" disabled={session.looking.value === 'short'} onClick={() => void session.makeShort(chosen.range)}>
+            <Icon name="export" />Make a short
+          </button>
+        )}
+        {session.selectedHidden.value && (
+          <button type="button" class="tool" title="Show this place again (Delete)" onClick={() => removeSelected(session)}>
+            <Icon name="trash" />Show again
+          </button>
+        )}
+        {session.selectedSpeed.value && (
+          <button type="button" class="tool" title="As it was recorded, with sound (Delete)" onClick={() => removeSelected(session)}>
+            <Icon name="restore" />Normal speed
           </button>
         )}
         {chosen?.kind === 'cut' && (
@@ -170,7 +206,8 @@ function Transport({ session }: { session: EditorSession }) {
         <Timecode session={session} />
       </div>
       <div class="transport-side end">
-        {saved >= 0.5 && <span class="saved tabular"><Icon name="scissors" size={14} />{clock(saved)} cut out</span>}
+        {chosen?.kind !== 'range' && cut >= 0.5 && <span class="saved tabular"><Icon name="scissors" size={14} />{clock(cut)} cut out</span>}
+        {chosen?.kind !== 'range' && faster >= 0.5 && <span class="saved tabular" title="Saved by what goes by faster"><Icon name="faster" size={14} />{clock(faster)} faster</span>}
       </div>
     </div>
   )

@@ -1,6 +1,6 @@
 import type { RecordingMeta } from '../recording/io'
 import type { ProjectFile, RecordedEvent, ZoomEdit } from '../recording/types'
-import type { TimelineMap } from '../audio/silence'
+import { lengthOf, type TimelineMap } from '../audio/silence'
 import { planSections } from './sections'
 import {
   buildPathFromSegments,
@@ -277,11 +277,11 @@ export function finishedPointer(events: RecordedEvent[], { kept, durationNew }: 
   for (const e of events) {
     if (!('x' in e) && e.type !== 'window') continue
     while (i < kept.length && e.t > kept[i]!.end) {
-      before += kept[i]!.end - kept[i]!.start
+      before += lengthOf(kept[i]!)
       i++
     }
     const k = kept[i]
-    out.push({ ...e, t: k ? before + Math.max(0, e.t - k.start) : durationNew })
+    out.push({ ...e, t: k ? before + Math.max(0, e.t - k.start) / (k.rate ?? 1) : durationNew })
   }
   return out
 }

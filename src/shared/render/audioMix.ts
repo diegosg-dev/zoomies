@@ -1,4 +1,4 @@
-import type { TimelineMap } from '../audio/silence'
+import { lengthOf, type KeptRange, type TimelineMap } from '../audio/silence'
 
 export const MIX_RATE = 48000
 const CHANNELS = 2
@@ -29,7 +29,8 @@ export function audioMixGraph(tracks: number, durationSec: number, gains: number
  * Cuts ranges out of a stream of interleaved 16-bit stereo samples. Works
  * chunk by chunk, so memory use does not depend on the length of the
  * recording, and cuts on the exact sample. (An FFmpeg graph with one branch
- * per kept range needs time proportional to length x number of cuts.)
+ * per kept range needs time proportional to length x number of cuts.) What goes
+ * by faster is silent, for exactly as long as it takes in the video.
  */
 const EMPTY_BUF = Buffer.alloc(0)
 
@@ -37,19 +38,27 @@ export class PcmCutter {
   private pos = 0
   private range = 0
   private carry: Buffer = EMPTY_BUF
-  private readonly kept: Array<{ from: number; to: number; fadeIn: boolean; fadeOut: boolean; fade: number }>
+  private readonly kept: Array<{ from: number; to: number; fadeIn: boolean; fadeOut: boolean; fade: number; silent: number | null }>
+  /** samples of the silent part that is being made */
+  private made = 0
 
   constructor(timeline: TimelineMap | null) {
-    const kept = timeline?.kept ?? [{ start: 0, end: Infinity }]
+    const kept: KeptRange[] = timeline?.kept ?? [{ start: 0, end: Infinity }]
+    /** where this part ends in the finished sound: exact, and in whole samples */
+    let [exact, whole] = [0, 0]
     this.kept = kept.map((k, i) => {
       const from = Math.round(k.start * MIX_RATE)
       const to = Math.round(k.end * MIX_RATE)
+      exact += lengthOf(k) * MIX_RATE
+      const silent = k.rate ? Math.max(0, Math.round(exact) - whole) : null
+      whole += silent ?? to - from
       return {
         from,
         to,
         fadeIn: i > 0,
         fadeOut: i < kept.length - 1,
-        fade: Math.min(FADE_SAMPLES, Math.floor((to - from) / 4))
+        fade: Math.min(FADE_SAMPLES, Math.floor((to - from) / 4)),
+        silent
       }
     })
   }
@@ -64,7 +73,7 @@ export class PcmCutter {
     // Fast path: whole chunk falls inside a single kept range with no fade needed -> zero-copy
     if (this.range < this.kept.length) {
       const k = this.kept[this.range]!
-      if (this.pos >= k.from && end <= k.to && (!k.fadeIn || this.pos >= k.from + k.fade) && (!k.fadeOut || end <= k.to - k.fade)) {
+      if (k.silent === null && this.pos >= k.from && end <= k.to && (!k.fadeIn || this.pos >= k.from + k.fade) && (!k.fadeOut || end <= k.to - k.fade)) {
         this.pos = end
         if (end === k.to) this.range++
         return usedBytes === data.length ? data : data.subarray(0, usedBytes)
@@ -75,7 +84,11 @@ export class PcmCutter {
       const k = this.kept[this.range]!
       const from = Math.max(k.from, this.pos)
       const to = Math.min(k.to, end)
-      if (from < to) {
+      if (k.silent !== null) {
+        const until = to >= k.to ? k.silent : from < to ? Math.floor(((to - k.from) / (k.to - k.from)) * k.silent) : this.made
+        if (until > this.made) out.push(Buffer.alloc((until - this.made) * frameBytes))
+        this.made = to >= k.to ? 0 : until
+      } else if (from < to) {
         const slice = data.subarray((from - this.pos) * frameBytes, (to - this.pos) * frameBytes)
         const needFade = (k.fadeIn && from < k.from + k.fade) || (k.fadeOut && to > k.to - k.fade)
         if (needFade) {

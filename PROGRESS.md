@@ -1336,3 +1336,19 @@ Made on the server (Linux, no graphics card, no Windows). The open steps before 
 - **Checked:** 771/771 tests and typecheck on a clean `npm ci`; the checksums inside installer and uninstaller, all packed files, the packed app is the same as the build, `latest.yml` fits.
   **Not checked:** installing, updating, uninstalling and starting it on Windows (`npm run check:install` there).
 - An installed Zoomies does not find this release by itself: the repository is private (roadmap 5.2b, 5.2c).
+
+## Hide, speed up waiting, and shorts — 2026-12-29 (Diego: "the blur and 2 and 3") — version 0.23.0
+
+On the branch `blur-speed-shorts`, from 0.22.0. Not merged and not released.
+
+- **Hide:** boxes over the recorded screen (`hidden` in `project.json`), drawn with H. Of each only a few averaged colours are left, at most eight along the longer side, painted over the place first,
+  so nothing can be calculated back. It is taken out of the picture before anything is drawn from it: zoom, magnifying glass, motion blur, blurred background, shorts, and the pictures AI programs get, also raw ones.
+  A new box holds for the whole recording unless a part is marked: forgetting to end it is safe. It does not follow scrolling, and `video.mp4` in the recording's folder still has everything.
+- **Speed up waiting:** `speeds` in `project.json`, 2 to 16 times, silent. A wait is at least 4 s without speech, computer sound, clicks, typing, scrolling or a moving pointer, as far as it is still in the video. Pauses
+  inside of a faster part are not cut out. Nothing goes by faster by itself; it takes a press or a wish.
+- **Shorts:** a short is a recording of its own, `<recording>-short-1`, with the same times. The large files are shared on the disk (hard links, or copies where that does not work), so either can be deleted.
+  "Make it a short" in Edit with AI, which turned the long video into one, is now "Make shorts", which leaves it alone.
+- **AI programs:** `speeds`, `hide` and `unhide` in `edit`, the new tool `make_short`, and waiting in `check_video`. In Edit with AI, Claude reaches the open recording and shorts of it, nothing else.
+- **Checked:** 798/798 tests, typecheck, build. `check:picture`: the graphics card's drawing hides the same as the canvas. In the real app on Linux with the new `check:hide`: a box drawn with the mouse, 28.5 s of waiting in
+  1.8 s that the preview plays through with the right picture before, in and after it, a short, and the exported file, in which nothing can be read there and the sound goes on after the wait where it should. `check:export` and `check:ask` as before.
+- **Not checked:** anything on Windows or with a graphics card, how smooth the preview is at 16 times with a large real recording, how well waiting is found in real recordings, and which parts the real Claude picks for shorts.

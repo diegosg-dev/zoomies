@@ -4,6 +4,7 @@ import { GLASS_SIZE, type GlassState } from '../planner/magnifier'
 import type { CursorState } from './cursor'
 import { partFor, type Closeness } from '../planner/webcamBubble'
 import type { Layout } from './layout'
+import { hiding } from './hide'
 import { inside } from './overlays'
 import { sweep, type ComposeClick, type ComposeInput, type Optics, type Shot, type Texture } from './optics'
 import { drawWallpaper, wallpaperOf } from './wallpapers'
@@ -72,6 +73,8 @@ export class SceneKit {
     for (const l of this.back.values()) releaseLayer(l)
     for (const l of this.kept.values()) releaseLayer(l)
     for (const l of this.scratch.values()) releaseLayer(l)
+    for (const { layer } of this.hidden.values()) releaseLayer(layer)
+    this.hidden.clear()
     this.back.clear()
     this.kept.clear()
     this.scratch.clear()
@@ -137,6 +140,20 @@ export class SceneKit {
     this.back.delete(key)
   }
 
+  private readonly hidden = new Map<string, { layer: Layer; w: number; h: number }>()
+  /**
+   * For hiding places of the screen: the `screen` without them, and two smaller ones on the way there. Of their own,
+   * because scenes are drawn from it into the others.
+   */
+  hiddenLayer(which: 'screen' | 'one' | 'other', w: number, h: number): Layer {
+    let has = this.hidden.get(which)
+    if (has?.w !== w || has.h !== h) {
+      releaseLayer(has?.layer)
+      this.hidden.set(which, has = { layer: this.createLayer(w, h), w, h })
+    }
+    return has.layer
+  }
+
   /** small scratch canvas, reused between frames */
   scratchLayer(w: number, h: number): Layer {
     const key = `${w}x${h}`
@@ -187,6 +204,8 @@ export interface SceneFrame {
   /** original-timeline time, for click effects */
   t: number
   picture: Picture
+  /** places of the screen that nobody may read */
+  hidden?: Rect[]
   cursor: CursorState | null
   caption: CaptionOverlay | null
   /** rect in fractions of the content area */
@@ -810,6 +829,20 @@ function drawScreen(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, c: Rect): void {
   drawGlass(ctx, kit, f, c)
 }
 
+/**
+ * Everything is drawn from this picture: the screen, its blurred copy behind it, a zoom, the magnifying glass. So what is
+ * hidden is taken out of it here, once, and cannot come through anywhere.
+ */
+const withoutHidden = (kit: SceneKit, f: SceneFrame): SceneFrame =>
+  f.hidden && f.hidden.length > 0 ? { ...f, picture: hiding(kit, f.picture, f.screen, f.hidden), hidden: undefined } : f
+
+/** Where the recorded screen is in the finished picture, in its pixels; null = only the camera is seen. */
+export function screenPlace(f: SceneFrame): Rect | null {
+  const { layout, view } = f
+  if (layout?.covered) return null
+  return layout?.screen ?? contentRect(f.out, view.w / view.h, f.style.paddingPx * f.uiScale)
+}
+
 /** Nothing under it can be seen. */
 const hides = (o: SceneOverlay): boolean => o.rect === null && !o.transparent && o.alpha >= 1
 
@@ -853,7 +886,8 @@ function drawOverlay(ctx: Ctx2D, kit: SceneKit, f: SceneFrame, o: SceneOverlay):
  * or null when the frame needs the 2D canvas path (no GPU, magnifying glass,
  * overlays on top, or mid-transition layout).
  */
-export function composeScene(kit: SceneKit, f: SceneFrame): HTMLCanvasElement | OffscreenCanvas | null {
+export function composeScene(kit: SceneKit, scene: SceneFrame): HTMLCanvasElement | OffscreenCanvas | null {
+  const f = withoutHidden(kit, scene)
   const { optics } = kit
   if (!optics || f.glass || (f.overlays && f.overlays.length > 0)) return null
   const { style, view, uiScale: k, layout } = f
@@ -1003,7 +1037,8 @@ export function composeScene(kit: SceneKit, f: SceneFrame): HTMLCanvasElement | 
 }
 
 /** Draw one finished video frame. */
-export function drawScene(ctx: Ctx2D, kit: SceneKit, f: SceneFrame): void {
+export function drawScene(ctx: Ctx2D, kit: SceneKit, scene: SceneFrame): void {
+  const f = withoutHidden(kit, scene)
   const composed = composeScene(kit, f)
   if (composed) {
     ctx.drawImage(composed, 0, 0)

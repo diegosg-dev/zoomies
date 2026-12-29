@@ -4,6 +4,7 @@ import { cameraStart } from '../shared/recording/types'
 import { loadBackdrop } from '../shared/render/backdropImage'
 import { browserKit } from '../shared/render/browserKit'
 import { loadCaptionFont } from '../shared/render/captionFont'
+import { hiddenAt, hiding } from '../shared/render/hide'
 import { drawScene, type SceneKit } from '../shared/render/scene'
 import { planScene, sceneAt } from '../shared/render/scenePlan'
 import { openOverlays, type OpenOverlays } from './overlays'
@@ -33,7 +34,7 @@ export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
     const webcam = !raw && media.webcam && project.webcamBubble?.enabled !== false ? await open(media.webcam) : null
     const { image, backdrop } = project.background
     const picture = image && backdrop === 'image' ? await loadBackdrop(media.folder, image) : null
-    const timeline = req.cuts.length > 0 ? makeTimelineMap(req.cuts, manifest.durationSec) : null
+    const timeline = req.cuts.length + req.speeds.length > 0 ? makeTimelineMap(req.cuts, manifest.durationSec, req.speeds) : null
     const plan = planScene(meta, { out, aspect: req.aspect, webcam, timeline })
     onTop = raw ? null : await openOverlays(plan, media.folder, req.software)
     kit = browserKit(req.software)
@@ -52,7 +53,8 @@ export async function stills(req: StillsRequest): Promise<Uint8Array[]> {
       for (const [i, t] of req.at.entries()) {
         await Promise.all([screenFrames.next(), webcamFrames?.next(), tops?.next(t)])
         if (!screenFrames.ready()) throw new Error('the recorded video has no picture there')
-        if (raw) screenFrames.picture.draw(ctx, 0, 0, screen.width, screen.height, 0, 0, out.width, out.height)
+        // whoever asked for the bare recording may be another program: what is hidden stays hidden
+        if (raw) hiding(kit, screenFrames.picture, manifest.screen, hiddenAt(project.hidden, t)).draw(ctx, 0, 0, screen.width, screen.height, 0, 0, out.width, out.height)
         else drawScene(ctx, kit, sceneAt(plan, t, screenFrames.picture, webcamFrames?.ready() ? webcamFrames.picture : null, picture, tops?.picture))
         if (onSheet) {
           const x = (i % req.columns!) * (out.width + GAP)

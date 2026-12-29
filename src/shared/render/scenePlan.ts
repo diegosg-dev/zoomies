@@ -11,6 +11,7 @@ import type { CameraMove, Corner, Rect, ScreenSize, VideoAspect } from '../recor
 import { overlayRect, overlaysAt, planOverlays, type PlannedOverlay, type ShownOverlay } from './overlays'
 import { cursorPosFromTrack, cursorStateFromTrack, cursorTrackFor, defaultCursorOptions, type CursorState, type CursorTrack } from './cursor'
 import { layoutFrom, layoutRects, VIEW_MOVE_SEC, viewShares, type Layout, type LayoutRects } from './layout'
+import { hiddenAt } from './hide'
 import { contentRect, type Picture, type SceneFrame } from './scene'
 import { defaultRenderStyle, styleFromProject, type RenderStyle } from './style'
 
@@ -151,11 +152,11 @@ interface PlanMemo {
 const planMemos = new WeakMap<RecordingMeta['events']['events'], PlanMemo>()
 const timelineKeys = new WeakMap<TimelineMap, string>()
 
-const timelineKeyOf = (timeline: TimelineMap | null): string => {
+export const timelineKeyOf = (timeline: TimelineMap | null): string => {
   if (!timeline) return ''
   let key = timelineKeys.get(timeline)
   if (key === undefined) {
-    key = timeline.cuts.map((c) => `${c.start}:${c.end}`).join('|')
+    key = [...timeline.cuts, ...timeline.speeds].map((c) => `${c.start}:${c.end}${'rate' in c ? `x${c.rate}` : ''}`).join('|')
     timelineKeys.set(timeline, key)
   }
   return key
@@ -409,6 +410,7 @@ export function sceneAt(
   if (t > (meta.manifest.webcamEndSec ?? Infinity)) webcam = null // or its last picture would stay
   const clickWindow = Math.max(0.25, plan.style.clickEffectSec)
   const cursor = plan.cursorTrack ? cursorStateFromTrack(plan.cursorTrack, t, clickWindow) : null
+  const hidden = hiddenAt(meta.project.hidden, t)
   const finT = finishedTime(plan, t)
   const layout = webcam ? layoutAt(plan, finT) : null
   const { camera } = plan
@@ -435,9 +437,10 @@ export function sceneAt(
     t,
     picture,
     cursor,
-    caption: plan.captions && captions ? captionStateAt(plan.timeline ? { ...captions, segments: captionsInVideo(captions.segments, plan.timeline.cuts) } : captions, t, true) : null,
+    caption: plan.captions && captions ? captionStateAt(plan.timeline ? { ...captions, segments: captionsInVideo(captions.segments, plan.timeline.unheard) } : captions, t, true) : null,
     webcam: webcam && bubble && (layout || bubble.w > GONE_WIDTH) ? { picture: webcam, rect: bubble, ...(near && near.closer > 1 ? { near } : {}) } : null,
     backdropImage,
+    ...(hidden.length > 0 ? { hidden } : {}),
     ...(overlays && overlays.length > 0 ? { overlays } : {})
   }
 }

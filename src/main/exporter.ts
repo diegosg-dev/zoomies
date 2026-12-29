@@ -3,7 +3,8 @@ import { mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { measureLoudness } from '../shared/audio/decode'
 import { pausesIn, soundsBetween, type CutRange } from '../shared/audio/silence'
-import { CUT_GRID_FPS, effectiveTimeline } from '../shared/edit/cuts'
+import { CUT_GRID_FPS, effectiveCuts, effectiveTimeline } from '../shared/edit/cuts'
+import { waitsIn } from '../shared/edit/speeds'
 import { chapterLines, finishedChapters } from '../shared/edit/chapters'
 import type { ExportOptions, ExportResult, RecordingMedia } from '../shared/ipc'
 import { readRecordingMeta, type RecordingMeta } from '../shared/recording/io'
@@ -70,6 +71,17 @@ export function soundsOf(ffmpeg: string, dir: string, { manifest }: RecordingMet
   return heard.sounds
 }
 
+/** When the user only waited for something, as far as that is in the video and has its own speed. */
+export async function waitsOf(ffmpeg: string, dir: string, meta: RecordingMeta): Promise<TimeRange[]> {
+  const { manifest: { durationSec, files }, project, events } = meta
+  const mic = await soundsOf(ffmpeg, dir, meta)
+  // a video that plays on the computer is there to be heard
+  const computer = files.systemAudio
+    ? soundsBetween(pausesIn(await measureLoudness(ffmpeg, join(dir, files.systemAudio), LISTEN_RATE), durationSec), durationSec) : null
+  const cuts = effectiveCuts(await cutsOf(ffmpeg, dir, meta), project, durationSec)
+  return waitsIn(events.events, mic || computer ? [...(mic ?? []), ...(computer ?? [])] : null, [...cuts, ...(project.speeds ?? [])], durationSec)
+}
+
 const SHAPE_NAMES: Record<VideoAspect, string> = { '16:9': '', '9:16': ' vertical', '1:1': ' square', '4:5': ' portrait' }
 
 /** Leave out what Windows does not allow in file names. */
@@ -124,7 +136,7 @@ export async function exportVideo(job: ExportJob): Promise<ExportResult> {
   const outPath = exportPath(job.folder, { createdAt: manifest.createdAt, title: project.title, aspect })
   // next to the recording, so an interrupted export leaves nothing among the user's videos
   const picture = join(job.dir, 'export.tmp.mp4')
-  const request = { meta, media: job.media, cuts: timeline?.cuts ?? [], out: { width, height }, fps, steady: job.options.steady === true, aspect }
+  const request = { meta, media: job.media, cuts: timeline?.cuts ?? [], speeds: timeline?.speeds ?? [], out: { width, height }, fps, steady: job.options.steady === true, aspect }
   const soundPath = join(job.dir, 'export.tmp.m4a')
   const giveUp = new AbortController()
   // made while the picture is being made

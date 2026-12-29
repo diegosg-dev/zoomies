@@ -84,6 +84,8 @@ const SCENES: Record<string, SceneFrame> = {
   'blur behind, no margin, square': scene({ paddingPx: 0, cornerRadiusPx: 0 }),
   'blur behind, close': scene({}, { view: near(3) }),
   'blur behind, moving': scene({}, moved(2.5, 25)),
+  'something hidden': scene(plain, { hidden: [{ x: 370, y: 100, w: 260, h: 170 }, { x: 60, y: 60, w: 900, h: 36 }] }),
+  'something hidden, close, blur behind': scene({}, { view: near(2.5, 500, 100), hidden: [{ x: 680, y: 120, w: 260, h: 170 }] }),
   'pointer, click and caption': scene({}, { cursor: { x: 900, y: 500, visible: true, clicks: [{ t: 1.85, x: 900, y: 500, button: 'left' }] }, caption }),
   'fast pointer': scene({}, { cursor: { x: 900, y: 500, visible: true, clicks: [] }, trail: { from: { x: 760, y: 420 }, to: { x: 1040, y: 640 } } }),
   'camera in the corner': scene({}, { webcam: { picture: face, rect: bubble }, cursor: { x: 900, y: 500, visible: true, clicks: [] }, caption }),

@@ -159,7 +159,7 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
   await loadCaptionFont()
   const { meta, media, out, fps } = req
   const duration = meta.manifest.durationSec
-  const timeline = req.cuts.length > 0 ? makeTimelineMap(req.cuts, duration) : null
+  const timeline = req.cuts.length + req.speeds.length > 0 ? makeTimelineMap(req.cuts, duration, req.speeds) : null
   const total = Math.max(1, Math.round((timeline?.durationNew ?? duration) * fps))
   const sourceTime = (j: number): number => (timeline ? timeline.toOld(j / fps) : j / fps)
   // aim at the middle of the frame, so rounding cannot select the one before

@@ -40,6 +40,8 @@ describe('the editor and Claude Code', () => {
   it('keeps the tools to the recording they were given for', () => {
     expect(keptTo('rec-1', 'look', { at: [3] })).toEqual({ at: [3], recording: 'rec-1' })
     expect(keptTo('rec-1', 'edit', { recording: 'rec-1' })).toEqual({ recording: 'rec-1' })
+    expect(keptTo('rec-1', 'look', { recording: 'rec-1-short-2' })).toEqual({ recording: 'rec-1-short-2' })
+    for (const other of ['rec-1-short-', 'rec-1-short-2/../x', 'rec-10', 'rec-10-short-1']) expect(() => keptTo('rec-1', 'edit', { recording: other })).toThrow('Only the recording')
     expect(() => keptTo('rec-1', 'edit', { recording: 'rec-2' })).toThrow('Only the recording rec-1')
     expect(keptTo('rec-1', 'check_job', {})).toEqual({})
   })

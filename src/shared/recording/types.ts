@@ -191,6 +191,24 @@ export interface Overlay extends TimeRange {
   camera?: boolean
 }
 
+/** A place of the recorded screen that nobody may read. It is blurred before anything else is drawn. Original time. */
+export interface HiddenArea extends TimeRange {
+  id: string
+  /** pixels of the recorded screen, from its top left corner */
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** A stretch that goes by faster, without its sound: something is loading, and nobody speaks. Original time. */
+export interface SpeedRange extends TimeRange {
+  /** 2 = twice as fast */
+  rate: number
+}
+export const SPEED_RATES = [2, 4, 8, 16] as const
+export const MOST_RATE = 16
+
 export interface WebcamStyle {
   enabled: boolean
   /** 1 = normal */
@@ -292,6 +310,10 @@ export interface ProjectFile {
   title?: string
   /** the later ones lie on top */
   overlays?: Overlay[]
+  /** what is blurred on the recorded screen */
+  hidden?: HiddenArea[]
+  /** what goes by faster; they never overlap */
+  speeds?: SpeedRange[]
   /** when the mistake key was pressed while recording, in original time; what was cut because of it is in `cuts` */
   mistakes?: number[]
   /** in order of time; written into the video, and ready for its description */

@@ -219,39 +219,76 @@ function silencesIn(meter: LoudnessMeter, durationSec: number, opts: SilenceOpti
   return cuts
 }
 
+/** A part of the recording that is in the video. */
+export interface KeptRange extends CutRange {
+  /** how many times faster it goes by, without its sound; absent = as it was */
+  rate?: number
+}
+
+/** how long it takes in the finished video */
+export const lengthOf = (k: KeptRange): number => (k.end - k.start) / (k.rate ?? 1)
+
 export interface TimelineMap {
   cuts: CutRange[]
-  /** ranges of original time that are kept, contiguous and covering [0, durationSec] minus cuts */
-  kept: Array<{ start: number; end: number }>
+  /** stretches that go by faster, as they were given */
+  speeds: Array<CutRange & { rate: number }>
+  /** ranges of original time that are kept, contiguous and covering [0, durationSec] minus cuts; a new one begins where the speed changes */
+  kept: KeptRange[]
+  /** where nothing of the recording is heard: cut out, or going by faster. Sorted, not overlapping. */
+  unheard: CutRange[]
   durationNew: number
   timeSaved: number
   toOld(tNew: number): number
   toNew(tOld: number): number
 }
 
-/** Build the old<->new time mapping for a set of cuts. */
-export function makeTimelineMap(cuts: CutRange[], durationSec: number): TimelineMap {
+/** Build the old<->new time mapping for a set of cuts, and of stretches that go by faster (`speeds` do not overlap). */
+export function makeTimelineMap(cuts: CutRange[], durationSec: number, speeds: ReadonlyArray<CutRange & { rate: number }> = []): TimelineMap {
   const sorted = [...cuts].sort((a, b) => a.start - b.start)
-  const timeSaved = sorted.reduce((a, c) => a + Math.max(0, c.end - c.start), 0)
-  const durationNew = Math.max(0, durationSec - timeSaved)
-
-  const kept: Array<{ start: number; end: number }> = []
+  const fast = [...speeds].sort((a, b) => a.start - b.start)
+  const whole: CutRange[] = []
   let cursor = 0
   for (const c of sorted) {
-    if (c.start > cursor) kept.push({ start: cursor, end: Math.min(c.start, durationSec) })
+    if (c.start > cursor) whole.push({ start: cursor, end: Math.min(c.start, durationSec) })
     cursor = Math.max(cursor, c.end)
   }
-  if (cursor < durationSec) kept.push({ start: cursor, end: durationSec })
+  if (cursor < durationSec) whole.push({ start: cursor, end: durationSec })
+  const kept: KeptRange[] = fast.length === 0 ? whole : whole.flatMap((k) => {
+    const parts: KeptRange[] = []
+    let at = k.start
+    for (const s of fast) {
+      const [from, to] = [Math.max(at, s.start), Math.min(k.end, s.end)]
+      if (to - from < 1e-6) continue
+      if (from - at > 1e-6) parts.push({ start: at, end: from })
+      parts.push({ start: from, end: to, rate: s.rate })
+      at = to
+    }
+    if (k.end - at > 1e-6) parts.push({ start: at, end: k.end })
+    return parts
+  })
+  const cutSec = sorted.reduce((a, c) => a + Math.max(0, c.end - c.start), 0)
+  const durationNew = fast.length === 0 ? Math.max(0, durationSec - cutSec) : kept.reduce((a, k) => a + lengthOf(k), 0)
+  const timeSaved = fast.length === 0 ? cutSec : durationSec - durationNew
+  const unheard: CutRange[] = fast.length === 0 ? sorted : []
+  if (fast.length > 0) {
+    for (const r of [...sorted, ...kept.filter((k) => k.rate)].sort((a, b) => a.start - b.start)) {
+      const last = unheard[unheard.length - 1]
+      if (last && r.start <= last.end + 1e-6) last.end = Math.max(last.end, r.end)
+      else unheard.push({ start: r.start, end: r.end })
+    }
+  }
 
   const kCount = kept.length
   const kStarts = new Float64Array(kCount)
   const kEnds = new Float64Array(kCount)
   const kAcc = new Float64Array(kCount + 1)
+  const kRates = new Float64Array(kCount)
   for (let i = 0; i < kCount; i++) {
     const k = kept[i]!
     kStarts[i] = k.start
     kEnds[i] = k.end
-    kAcc[i + 1] = kAcc[i]! + (k.end - k.start)
+    kRates[i] = k.rate ?? 1
+    kAcc[i + 1] = kAcc[i]! + lengthOf(k)
   }
 
   const toOld = (tNew: number): number => {
@@ -265,7 +302,7 @@ export function makeTimelineMap(cuts: CutRange[], durationSec: number): Timeline
       if (tNew <= kAcc[mid + 1]!) hi = mid
       else lo = mid + 1
     }
-    return kStarts[lo]! + Math.max(0, tNew - kAcc[lo]!)
+    return kStarts[lo]! + Math.max(0, tNew - kAcc[lo]!) * kRates[lo]!
   }
   const toNew = (tOld: number): number => {
     if (kCount === 0) return durationNew
@@ -279,9 +316,9 @@ export function makeTimelineMap(cuts: CutRange[], durationSec: number): Timeline
       else lo = mid + 1
     }
     if (tOld < kStarts[lo]!) return kAcc[lo]! // inside a cut: where the two sides meet
-    return kAcc[lo]! + (tOld - kStarts[lo]!)
+    return kAcc[lo]! + (tOld - kStarts[lo]!) / kRates[lo]!
   }
-  return { cuts: sorted, kept, durationNew, timeSaved, toOld, toNew }
+  return { cuts: sorted, speeds: fast, kept, unheard, durationNew, timeSaved, toOld, toNew }
 }
 
 /** Convert float samples (-1..1, e.g. from WebAudio decodeAudioData) to s16. */
@@ -408,17 +445,17 @@ export function segmentsToSchedule(
   durationSec: number,
   fromTNew: number
 ): ScheduledSegment[] {
-  const kept = timeline ? timeline.kept : [{ start: 0, end: durationSec }]
+  const kept: KeptRange[] = timeline ? timeline.kept : [{ start: 0, end: durationSec }]
   const durationNew = timeline ? timeline.durationNew : durationSec
   const from = Math.max(0, Math.min(fromTNew, durationNew))
   const out: ScheduledSegment[] = []
   let acc = 0
   for (const k of kept) {
-    const len = k.end - k.start
+    const len = lengthOf(k)
     const n0 = acc
     const n1 = acc + len
     acc = n1
-    if (n1 <= from) continue
+    if (n1 <= from || k.rate) continue // what goes by faster is not heard
     const skip = Math.max(0, from - n0)
     out.push({
       atSec: Math.max(0, n0 - from),

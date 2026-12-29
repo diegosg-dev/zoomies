@@ -9,10 +9,12 @@ import type { CaptureSource } from '../shared/capture/capture'
 import { resolveFfmpegPath } from '../shared/ffmpeg'
 import { MISTAKE_KEYS, TOPIC_KEYS, VIEW_KEYS, ZOOM_KEYS, type TopicKey, type CaptionProgress, type EditorFocus, type ExportOptions, type ExportResult, type LiveState, type RecordingMedia, type ViewKey, type ZoomKey } from '../shared/ipc'
 import type { LiveInput } from '../shared/planner/liveCamera'
-import { VIEWS, type ProjectFile, type SceneView } from '../shared/recording/types'
+import { VIEWS, type ProjectFile, type SceneView, type TimeRange } from '../shared/recording/types'
 import { findRecoverableRecordings, RecorderSession, recoverRecording } from '../shared/recorder/session'
 import { readRecordingMeta, RECORDING_FILES, type RecordingMeta } from '../shared/recording/io'
 import { sanitizeProject } from '../shared/recording/project'
+import { shortOf } from '../shared/edit/short'
+import { makeShort } from './shorts'
 import { AI_FILES, requestFor } from '../shared/ai/guide'
 import { overviewOf } from '../shared/ai/overview'
 import { Assistant } from './agent/assistant'
@@ -26,7 +28,7 @@ import { captureEncoder } from './capture/screenRecorder'
 import { windowsApi } from './capture/windowsApi'
 import { Effort } from './effort'
 import { EngineClient, type RenderProgress } from './engineClient'
-import { cutsOf, exportFormat, exportVideo, soundsOf } from './exporter'
+import { cutsOf, exportFormat, exportVideo, soundsOf, waitsOf } from './exporter'
 import { adoptBackground, IMAGE_TYPES, library, makePoster, noteExport, replaceFile, savePoster } from './library'
 import { adoptMedia, OVERLAY_TYPES } from './adoptMedia'
 import { Styles } from './styles'
@@ -499,6 +501,14 @@ app.whenReady().then(() => {
     await projectFile.save(r.dir, clean)
     return clean
   })
+  ipcMain.handle('project:waits', async (_e, dir: string) => {
+    const r = await recordingAt(dir)
+    return waitsOf(resolveFfmpegPath(), r.dir, r.meta)
+  })
+  ipcMain.handle('project:short', async (_e, dir: string, parts: TimeRange[], title: unknown) => {
+    const r = await recordingAt(dir)
+    return makeShort(recordingsRoot, r.dir, r.meta, sanitizeProject(shortOf(r.meta.project, parts, String(title))))
+  })
   ipcMain.handle('project:background', async (_e, dir: string) => {
     const r = await recordingAt(dir)
     const picked = await dialog.showOpenDialog(win!, {
@@ -682,6 +692,8 @@ app.whenReady().then(() => {
     },
     silences: (dir, meta) => cutsOf(resolveFfmpegPath(), dir, meta),
     sounds: (dir, meta) => soundsOf(resolveFfmpegPath(), dir, meta),
+    waits: (dir, meta) => waitsOf(resolveFfmpegPath(), dir, meta),
+    makeShort: (dir, meta, project) => makeShort(recordingsRoot, dir, meta, project),
     change: (dir, act, note) => projectFile.change(dir, act, note),
     media: mediaOf,
     stills: (req) => engine.stills(req),

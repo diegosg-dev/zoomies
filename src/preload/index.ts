@@ -51,6 +51,8 @@ const api: ZoomiesApi = {
   connectClaude: call('agent:connect-claude'),
   copyAgentSetup: call('agent:copy-setup'),
   saveProject: call('project:save'),
+  findWaits: call('project:waits'),
+  makeShort: call('project:short'),
   pickBackground: call('project:background'),
   pickOverlay: call('project:overlay'),
   saveStyle: call('styles:save'),

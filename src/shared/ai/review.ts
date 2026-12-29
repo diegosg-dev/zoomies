@@ -17,7 +17,7 @@ import { badCuts } from './badCuts'
 export interface Finding {
   /** seconds of the recording */
   at: number
-  kind: 'mistake key' | 'said twice' | 'word cut' | 'cut' | 'sound without words' | 'long pause' | 'out of the picture' | 'camera in the way' | 'camera' | 'beginning' | 'end' | 'chapters'
+  kind: 'mistake key' | 'said twice' | 'word cut' | 'cut' | 'sound without words' | 'long pause' | 'waiting' | 'out of the picture' | 'camera in the way' | 'camera' | 'beginning' | 'end' | 'chapters'
   what: string
 }
 
@@ -61,11 +61,13 @@ function minus(from: TimeRange[], out: TimeRange[]): TimeRange[] {
   return left
 }
 
-export function reviewOf(meta: RecordingMeta, silences: CutRange[], sounds: Sounds = null, part: { from?: number; to?: number } = {}): Review {
+export function reviewOf(meta: RecordingMeta, silences: CutRange[], sounds: Sounds = null, part: { from?: number; to?: number } = {}, waits: TimeRange[] = []): Review {
   const { manifest, project, events: { events } } = meta
   const { durationSec, shown = [] } = manifest
   const timeline = effectiveTimeline(silences, project, durationSec)
-  const kept = timeline?.kept ?? [{ start: 0, end: durationSec }]
+  // what goes by faster is seen but not heard
+  const kept = (timeline?.kept ?? [{ start: 0, end: durationSec }]).filter((k) => !('rate' in k))
+  const fast = timeline?.speeds ?? []
   const cuts = timeline?.cuts ?? []
   const inVideo = (at: number): boolean => {
     let lo = 0
@@ -104,26 +106,28 @@ export function reviewOf(meta: RecordingMeta, silences: CutRange[], sounds: Soun
 
   if (sounds && words.length > 0) {
     const spoken = words.map((w) => ({ start: w.startSec - WORD_ROOM, end: w.endSec + WORD_ROOM }))
-    for (const s of minus(minus(sounds, spoken), cuts)) {
+    for (const s of minus(minus(sounds, spoken), timeline?.unheard ?? [])) {
       if (s.end - s.start >= SOUND_SEC) say(s.start, 'sound without words', `${span(s)}: something is heard that is no word: a cough, a laugh, an "um", a false start, or a noise`)
     }
   }
   for (let i = 0; i + 1 < heard.length; i++) {
     const gap = { start: heard[i]!.endSec, end: heard[i + 1]!.startSec }
-    const left = minus(minus([gap], cuts), shown).reduce((n, r) => n + r.end - r.start, 0)
+    const left = minus(minus([gap], timeline?.unheard ?? []), shown).reduce((n, r) => n + r.end - r.start, 0)
     if (left >= PAUSE_SEC) say(gap.start, 'long pause', `nobody speaks for ${t(left)} of the finished video from here, and nothing is shown`)
   }
 
+  for (const w of waits) say(w.start, 'waiting', `${span(w)}: nobody speaks, clicks or types for ${t(w.end - w.start)}; cut it, or if viewers should see it, let it go by faster with speeds`)
+
   const [first, last] = [heard[0], heard.at(-1)]
   const toNew = (at: number): number => timeline?.toNew(at) ?? at
-  if (first && toNew(first.startSec) > 2) say(kept[0]!.start, 'beginning', `it takes ${t(toNew(first.startSec))} until the first word`)
+  if (first && toNew(first.startSec) > 2) say(timeline?.kept[0]?.start ?? 0, 'beginning', `it takes ${t(toNew(first.startSec))} until the first word`)
   if (last && (timeline?.durationNew ?? durationSec) - toNew(last.endSec) > 4) say(last.endSec, 'end', `the video goes on for ${t((timeline?.durationNew ?? durationSec) - toNew(last.endSec))} after the last word`)
 
   // ---------- can viewers see what is done? ----------
   const camera = manifest.files.webcam !== null && project.webcamBubble?.enabled !== false
   const plan = planScene(meta, { out: appOutputSize(manifest.screen, project.aspect ?? '16:9'), aspect: project.aspect, webcam: camera ? { width: 1280, height: 720 } : null, timeline })
   for (const e of events) {
-    if (e.type !== 'click' || !inVideo(e.t) || e.x < 0 || e.y < 0 || e.x > manifest.screen.width || e.y > manifest.screen.height) continue
+    if (e.type !== 'click' || !(inVideo(e.t) || fast.some((s) => e.t >= s.start && e.t <= s.end && !cuts.some((c) => e.t > c.start && e.t < c.end))) || e.x < 0 || e.y < 0 || e.x > manifest.screen.width || e.y > manifest.screen.height) continue
     const at = toNew(e.t)
     const who = plan.views?.stretches.find((v) => v.start <= at && at < v.end)?.view ?? 'screen'
     if (who === 'face') {

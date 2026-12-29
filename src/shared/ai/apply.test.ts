@@ -139,6 +139,23 @@ describe('applyEdit', () => {
     expect(refused({ views: [{ start: 0, end: 10, view: 'face' }], look: { camera_size: 1.5 } }, meta({}, false))).toMatch(/views: this recording has no camera[\s\S]*look: this recording has no camera/)
   })
 
+  it('lets waiting go by faster, and says what is no longer heard', () => {
+    const { project, summary, warnings } = edit({ speeds: [{ start: 30, end: 40, rate: 8 }] })
+    expect([project.speeds, summary, warnings]).toEqual([[{ start: 30, end: 40, rate: 8 }], '1 part faster', []])
+    expect(edit({ speeds: [{ start: 0.5, end: 3, rate: 4 }] }, meta({ captions })).warnings.join()).toContain('nobody hears what is said there: "Hello their"')
+    expect(edit({ speeds: [{ start: 0, end: 60, rate: 1 }] }, meta(project)).project.speeds).toBeUndefined()
+    expect(refused({ speeds: [{ start: 3, end: 3.2, rate: 4 }] })).toContain('at least 0.5 s')
+  })
+
+  it('hides places of the screen, all the time if nothing else is said', () => {
+    const { project, summary } = edit({ hide: [{ x: 1800, y: 20, w: 500, h: 40 }, { x: 10, y: 10, w: 90, h: 20, start: 5, end: 9 }] })
+    expect(summary).toBe('2 places hidden')
+    expect(project.hidden).toEqual([{ id: 'hide-1', start: 0, end: 60, x: 1800, y: 20, w: 120, h: 40 }, { id: 'hide-2', start: 5, end: 9, x: 10, y: 10, w: 90, h: 20 }])
+    const next = edit({ hide: [{ id: 'hide-2', x: 20, y: 10, w: 90, h: 20 }], unhide: ['hide-1'] }, meta(project)).project
+    expect(next.hidden).toEqual([{ id: 'hide-2', start: 5, end: 9, x: 20, y: 10, w: 90, h: 20 }])
+    expect(refused({ hide: [{ x: 5000, y: 0, w: 5, h: 5 }], unhide: ['nope'] })).toMatch(/no hidden place "nope"[\s\S]*outside of the screen/)
+  })
+
   it('sets look and behavior, and shows a chosen wallpaper or color', () => {
     const { project } = edit({
       look: { title: 'New', aspect: '9:16', wallpaper: 'lagoon', padding: 10, corners: 4, pointer: false, pointer_size: 1.5, highlight_clicks: false, camera_corner: 'tl', camera_shape: 'circle', camera_size: 1.4, camera_mirror: true },

@@ -1,8 +1,9 @@
 import { LANGUAGES } from '../captions/languages'
-import { ASPECTS, BACKDROPS, CORNERS, MOST_CLOSER, MOST_COMMENT, MOST_EARLIER_SEC, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from '../recording/types'
+import { ASPECTS, BACKDROPS, CORNERS, MOST_CLOSER, MOST_COMMENT, MOST_EARLIER_SEC, MOST_RATE, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from '../recording/types'
 import { WALLPAPERS } from '../render/wallpapers'
 import { MOST_PLAN_IDEA, MOST_PLAN_TITLE, PLAN_STATES } from '../plans'
 import { MOST_PREFERENCE } from './preferences'
+import { LONGEST_SHORT_SEC } from '../edit/short'
 import type { Schema } from './schema'
 
 /**
@@ -18,7 +19,7 @@ export interface Tool {
   annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }
 }
 
-export const TOOL_NAMES = ['list_recordings', 'open_recording', 'get_recording', 'look', 'check_video', 'edit', 'undo', 'make_captions', 'export', 'check_job', 'cancel_job', 'video_plans', 'plan_videos', 'topics', 'preferences'] as const
+export const TOOL_NAMES = ['list_recordings', 'open_recording', 'get_recording', 'look', 'check_video', 'edit', 'undo', 'make_captions', 'make_short', 'export', 'check_job', 'cancel_job', 'video_plans', 'plan_videos', 'topics', 'preferences'] as const
 export type ToolName = (typeof TOOL_NAMES)[number]
 
 /** more pictures at once would fill the memory of the program that asked */
@@ -80,6 +81,18 @@ export const EDIT_FIELDS: Record<string, Schema> = {
     'Change zooms from get_recording, also those Zoomies made by itself. Only what is given changes.'
   ),
   remove_zooms: list({ type: 'string' }, 'Ids of zooms to remove. One that Zoomies made by itself is switched off and can come back.'),
+  speeds: list(
+    object({ ...span, rate: number(1, MOST_RATE, 'how many times faster, usually 4 to 8; 1 = as recorded again') }, ['start', 'end', 'rate']),
+    'Parts that go by faster, for waiting: installing, loading, building. They have no sound and no pause is cut out of them, so begin after the last word and end before the next. check_video finds waiting.'
+  ),
+  hide: list(
+    object({
+      id: { type: 'string', description: 'one that is there already, to change it' }, ...span,
+      x: sec('left edge, pixels of the recorded screen'), y: sec('top edge'), w: number(1, 20000, 'width'), h: number(1, 20000, 'height')
+    }, ['x', 'y', 'w', 'h']),
+    'Places of the screen nobody may read: addresses, keys, names. They are blurred beyond recognition in every picture and export. A place stays where it is and does not follow scrolling: give one for each position, a little larger than the text. Without start and end it is hidden in the whole recording, which is safest; look with raw does not show what is hidden either.'
+  ),
+  unhide: list({ type: 'string' }, 'Ids of hidden places to show again. Only when the user asked for it.'),
   views: list(
     object({ ...span, view: choice([...VIEWS, 'auto'], 'face = only the camera, side = both next to each other, screen = the screen with the small camera, auto = leave it to Zoomies') }, ['start', 'end', 'view']),
     'Who fills the picture when. Only for recordings with a camera.'
@@ -212,6 +225,14 @@ export const TOOLS: readonly Tool[] = [
     inputSchema: object({ recording, download: flag('allow the one-time download of the speech model, after asking the user'), language: choice(LANGUAGES.map((l) => l.id), 'what is spoken; without it the choice of the user counts. Use it when the words came out in a wrong language.') })
   },
   {
+    name: 'make_short', title: 'Make a short', annotations: writes,
+    description: `Make a vertical video of its own out of parts of a recording. The recording and its long video stay as they are; the short is a new recording with the same times, zooms, hidden places and captions, and every tool takes its name. Read what is said first. A good one makes sense by itself, begins with a sentence that catches people, does not end in the middle of one, and is 30 to 60 seconds long (at most ${LONGEST_SHORT_SEC}). Afterwards look at it, and move zooms where the narrow picture misses something.`,
+    inputSchema: object({
+      recording, title: { type: 'string', maxLength: 120, description: 'what viewers read, in the language of the video' },
+      parts: { ...list(range, 'What is in it, in seconds of the recording. Usually one part, or a few that belong together; they stay in the order of the recording.'), maxItems: 20 }
+    }, ['title', 'parts'])
+  },
+  {
     name: 'export', title: 'Export the video', annotations: writes,
     description: "Make the finished MP4 in the user's folder for videos. Never replaces an earlier one. Only when the user asked for it. Can take minutes: use check_job.",
     inputSchema: object({
@@ -262,10 +283,14 @@ export const TOOLS: readonly Tool[] = [
   }
 ]
 
-/** The same request, but for this recording only. */
+/** The same request, but for this recording and the shorts made of it only. */
 export function keptTo(recording: string, tool: ToolName, args: Record<string, unknown>): Record<string, unknown> {
   if (!toolOf(tool)?.inputSchema.properties?.recording) return args
-  if (args.recording !== undefined && args.recording !== recording) throw new Error(`Only the recording ${recording} can be used here.`)
+  if (args.recording !== undefined && args.recording !== recording) {
+    const name = String(args.recording)
+    if (!name.startsWith(`${recording}-short-`) || !/^\d+$/.test(name.slice(recording.length + 7))) throw new Error(`Only the recording ${recording} and shorts of it can be used here.`)
+    return args
+  }
   return { ...args, recording }
 }
 
@@ -281,6 +306,9 @@ Work like this: get_recording, then look at the moments that matter, then edit, 
 - Several takes: the last one is usually the good one, but read them. One complete take is better than pieces of two.
 - chosen_live marks zooms the user made while filming, and mistakes and views can come from there too. They show what the user found important at that moment, but they were made in passing: change, move or remove them freely when the video gets better.
 - With a camera: views decide who fills the picture, camera_moves puts the small camera into another corner, away, or gets closer to the face. The face for what is told, the screen as soon as it is about something on it. Few changes, each at the beginning of a sentence.
+- Waiting (installing, loading, building) that viewers should see but not sit through: speeds makes it go by faster. What nobody needs to see is cut.
+- hidden is what nobody may read. When you see a password, a key, a private address or somebody's personal data on the screen that is not hidden, tell the user; hide it when they ask for it or agreed.
+- Shorts: make_short makes a new recording out of parts and leaves this one alone. Do not turn the long video itself into a short unless the user wants that.
 - After cutting, use look with across at the cuts: that is where a video looks broken.
 - x and y are pixels of the recorded screen. Use look with raw to find them.
 - If there is no speech yet and the wish depends on what is said, use make_captions first.

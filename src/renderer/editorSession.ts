@@ -2,6 +2,8 @@ import { computed, signal } from '@preact/signals'
 import { withNewCaptions } from '../shared/captions/captions'
 import { addCut, effectiveCuts, effectiveTimeline, restoreRange, trimOf } from '../shared/edit/cuts'
 import { record, redo, startHistory, undo } from '../shared/edit/history'
+import { rateFor, setSpeed } from '../shared/edit/speeds'
+import { clock } from '../shared/edit/timeAxis'
 import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
 import { STOPPED } from '../shared/ai/assistant'
 import { NEXT_ROUND } from '../shared/ai/standard'
@@ -9,12 +11,13 @@ import { summaryOf, withStep, type Step, type WishSummary } from '../shared/ai/s
 import type { CaptionProgress, EditorFocus, RecordingLoad } from '../shared/ipc'
 import { editZoom, freeSpan, MIN_ZOOM_SEC, removeZoom, zoomBlocks, type ZoomBlock } from '../shared/planner/projectEdits'
 import { recordedViews, type ViewStretch } from '../shared/planner/viewPlanner'
+import { timelineKeyOf } from '../shared/render/scenePlan'
 import type { RecordingMeta } from '../shared/recording/io'
 import { sameProject, sanitizeProject } from '../shared/recording/project'
 import { applyStyle } from '../shared/recording/styles'
-import type { Chapter, Overlay, ProjectFile, SceneView, TimeRange, VideoComment } from '../shared/recording/types'
+import type { Chapter, HiddenArea, Overlay, ProjectFile, Rect, SceneView, TimeRange, VideoComment } from '../shared/recording/types'
 import type { PlayerTime, PreviewPlayer, VoiceState } from './player'
-import { api, dateOf, failed, messageOf, toast } from './store'
+import { api, dateOf, failed, messageOf, showRecording, toast } from './store'
 
 export type Selection =
   | { kind: 'zoom'; id: string }
@@ -24,9 +27,13 @@ export type Selection =
   /** the stretch with one view around this moment */
   | { kind: 'view'; at: number }
   | { kind: 'overlay'; id: string }
+  /** a place of the screen that nobody may read */
+  | { kind: 'hidden'; id: string }
+  /** the stretch that goes by faster around this moment */
+  | { kind: 'speed'; at: number }
   | null
 
-export const PANELS = ['ask', 'look', 'zoom', 'cursor', 'camera', 'top', 'captions', 'chapters', 'audio'] as const
+export const PANELS = ['ask', 'look', 'zoom', 'cursor', 'camera', 'top', 'hide', 'captions', 'chapters', 'audio'] as const
 export type Panel = (typeof PANELS)[number]
 
 /** A wish that was typed into the editor, and what became of it. */
@@ -82,6 +89,13 @@ export class EditorSession {
   readonly views
   readonly selectedView
   readonly selectedOverlay
+  readonly selectedHidden
+  readonly selectedSpeed
+  /** the next drag in the preview draws a place to hide */
+  readonly hiding = signal(false)
+  /** leaving the panel ends it */
+  readonly drawing = computed(() => this.hiding.value && this.panel.value === 'hide')
+  readonly looking = signal<'waits' | 'short' | null>(null)
   /** the finished video against the recording; null = nothing is cut */
   readonly timeline
   /** the chapter that was just added, by its time: its title is waiting to be typed */
@@ -155,6 +169,14 @@ export class EditorSession {
       const s = this.selection.value
       return s?.kind === 'overlay' ? (this.project.value.overlays?.find((o) => o.id === s.id) ?? null) : null
     })
+    this.selectedHidden = computed(() => {
+      const s = this.selection.value
+      return s?.kind === 'hidden' ? (this.project.value.hidden?.find((h) => h.id === s.id) ?? null) : null
+    })
+    this.selectedSpeed = computed(() => {
+      const s = this.selection.value
+      return s?.kind === 'speed' ? (this.project.value.speeds?.find((x) => s.at >= x.start && s.at < x.end) ?? null) : null
+    })
     let lastViewsKey = ''
     let lastViewsTl: unknown = undefined
     let lastViewsTlKey = ''
@@ -172,7 +194,7 @@ export class EditorSession {
       const tl = this.timeline.value
       if (tl !== lastViewsTl) {
         lastViewsTl = tl
-        lastViewsTlKey = tl ? tl.cuts.map((c) => `${c.start}:${c.end}`).join('|') : ''
+        lastViewsTlKey = timelineKeyOf(tl)
       }
       if (p.views !== lastViewsRef) {
         lastViewsRef = p.views
@@ -201,6 +223,8 @@ export class EditorSession {
     const zoom = this.selectedZoom.value
     const view = this.selectedView.value
     const top = this.selectedOverlay.value
+    const hidden = this.selectedHidden.value
+    const fast = this.selectedSpeed.value
     return {
       dir: this.dir, at: this.time.value.moment, playing: this.playing.value,
       selected:
@@ -209,6 +233,8 @@ export class EditorSession {
         : zoom ? { kind: 'zoom', id: zoom.id, start: zoom.startSec, end: zoom.endSec }
         : view ? { kind: 'view', start: view.start, end: view.end, view: view.view }
         : top ? { kind: 'overlay', id: top.id, start: top.start, end: top.end }
+        : hidden ? { kind: 'hidden', id: hidden.id, start: hidden.start, end: hidden.end }
+        : fast ? { kind: 'faster', start: fast.start, end: fast.end }
         : null
     }
   }
@@ -354,6 +380,85 @@ export class EditorSession {
       const { trim: _, ...rest } = p
       return whole ? rest : { ...rest, trim: range }
     }, 'trim')
+  }
+
+  // ---------- faster ----------
+
+  /** `rate`: null = as it was recorded */
+  setSpeed(range: TimeRange, rate: number | null, key: string | null = null): void {
+    this.edit((p) => setSpeed(p, range, rate), key)
+    this.selection.value = rate === null ? null : { kind: 'speed', at: (range.start + range.end) / 2 }
+  }
+  selectSpeed(at: number): void {
+    this.selection.value = { kind: 'speed', at }
+    this.panel.value = 'audio'
+  }
+  /** Everything where the user only waited goes by faster: one step to undo. */
+  async speedUpWaits(): Promise<void> {
+    if (this.looking.value) return
+    this.looking.value = 'waits'
+    try {
+      await this.flush() // what is cut already does not count
+      const waits = await api.findWaits(this.dir)
+      if (waits.length === 0) return toast('info', 'No waiting found: somebody speaks, clicks or types all the time.')
+      const before = this.finishedDuration.value
+      this.edit((p) => waits.reduce((q, w) => setSpeed(q, w, rateFor(w.end - w.start)), p))
+      this.selection.value = null
+      toast('info', `${waits.length === 1 ? 'One wait goes' : `${waits.length} waits go`} by faster now. The video is ${clock(before - this.finishedDuration.value)} shorter.`)
+    } catch (e) {
+      failed('Could not look for waiting.')(e)
+    } finally {
+      this.looking.value = null
+    }
+  }
+
+  // ---------- hidden places ----------
+
+  /** Hide a place for the marked part, or without one in the whole recording: forgetting to end it is safe, the other way is not. */
+  addHidden(at: Rect): void {
+    const s = this.selection.value
+    const during = s?.kind === 'range' ? s.range : { start: 0, end: this.duration }
+    const id = `own-${Date.now().toString(36)}`
+    this.edit((p) => ({ ...p, hidden: [...(p.hidden ?? []), { id, ...during, ...at }] }))
+    this.hiding.value = false
+    this.selectHidden(id)
+  }
+  changeHidden(h: HiddenArea, change: Partial<HiddenArea>, key: string | null = null): void {
+    this.edit((p) => ({ ...p, hidden: p.hidden?.map((x) => (x.id === h.id ? { ...x, ...change } : x)) }), key && `${key}:${h.id}`)
+  }
+  deleteHidden(h: HiddenArea): void {
+    this.edit((p) => ({ ...p, hidden: p.hidden?.filter((x) => x.id !== h.id) }))
+    this.selection.value = null
+  }
+  selectHidden(id: string): void {
+    this.selection.value = { kind: 'hidden', id }
+    this.panel.value = 'hide'
+    const h = this.selectedHidden.value
+    const { moment } = this.time.value
+    if (h && !this.playing.value && (moment < h.start || moment > h.end)) this.player.value?.seekMoment((h.start + h.end) / 2)
+  }
+  beginHiding(): void {
+    this.player.value?.pause()
+    this.panel.value = 'hide'
+    if (this.selection.value?.kind === 'hidden') this.selection.value = null
+    this.hiding.value = true
+  }
+
+  // ---------- shorts ----------
+
+  /** A vertical video of its own out of a marked part; this one stays as it is. */
+  async makeShort(range: TimeRange): Promise<void> {
+    if (this.looking.value) return
+    this.looking.value = 'short'
+    try {
+      await this.flush()
+      const dir = await api.makeShort(this.dir, [range], `${this.title.value}, short`)
+      toast('info', 'The short is with your recordings. This video stays as it is.', { label: 'Open it', run: () => void showRecording({ dir }) })
+    } catch (e) {
+      failed('Could not make the short.')(e)
+    } finally {
+      this.looking.value = null
+    }
   }
 
   // ---------- zooms ----------

@@ -3,7 +3,7 @@ import { effectiveCuts, effectiveTimeline } from '../edit/cuts'
 import { zoomBlocks } from '../planner/projectEdits'
 import { recordedViews } from '../planner/viewPlanner'
 import type { RecordingMeta } from '../recording/io'
-import type { CameraMove, Chapter, Overlay, Rect, TimeRange, VideoComment, ViewRange, ZoomEdit } from '../recording/types'
+import type { CameraMove, Chapter, HiddenArea, Overlay, Rect, SpeedRange, TimeRange, VideoComment, ViewRange, ZoomEdit } from '../recording/types'
 
 /**
  * What the finished video looks like right now, for a program that can read
@@ -19,6 +19,10 @@ export interface Overview {
   /** what is said; null = nobody has listened to it yet */
   speech: { sentences: Array<TimeRange & { text: string }>; words: Array<[start: number, end: number, word: string]> } | null
   cuts: Array<TimeRange & { by: 'silence' | 'repeat' | 'project.json' }>
+  /** what goes by faster, without sound */
+  speeds: SpeedRange[]
+  /** places of the screen that nobody can read */
+  hidden: HiddenArea[]
   /** each one as it would stand in project.json */
   zooms: Array<ZoomEdit & { by: 'Zoomies' | 'project.json' }>
   /** null without a camera */
@@ -82,6 +86,8 @@ export function overviewOf(meta: RecordingMeta, silences: CutRange[]): Overview 
       const within = (all: TimeRange[]): boolean => all.some((h) => h.start <= middle && middle <= h.end)
       return { ...span(c), by: within(byHand) ? 'project.json' : within(repeats) ? 'repeat' : 'silence' }
     }),
+    speeds: (project.speeds ?? []).map((s) => ({ ...span(s), rate: s.rate })),
+    hidden: (project.hidden ?? []).map(({ id, ...h }) => ({ id, ...span(h), x: Math.round(h.x), y: Math.round(h.y), w: Math.round(h.w), h: Math.round(h.h) })),
     zooms: zoomBlocks(meta).map((z) => ({
       id: z.id, startSec: sec(z.startSec), endSec: sec(z.endSec), center: { x: Math.round(z.center.x), y: Math.round(z.center.y) }, scale: sec(z.scale),
       ...(z.added ? { added: true } : {}), ...(z.disabled ? { disabled: true } : {}), ...(z.still ? { still: true } : {}),

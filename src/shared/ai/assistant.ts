@@ -8,7 +8,7 @@ import type { ToolName } from './tools'
  */
 
 /** Everything it needs for the recording that is open, and nothing that leads to another one. */
-export const ASSISTANT_TOOLS: readonly ToolName[] = ['get_recording', 'look', 'check_video', 'edit', 'undo', 'make_captions', 'export', 'check_job', 'cancel_job', 'preferences']
+export const ASSISTANT_TOOLS: readonly ToolName[] = ['get_recording', 'look', 'check_video', 'edit', 'undo', 'make_captions', 'make_short', 'export', 'check_job', 'cancel_job', 'preferences']
 
 export const MOST_WISH = 4000
 /** what comes back instead of an answer when the user stopped it */
@@ -21,7 +21,7 @@ export const assistantArgs = (config: string, session: string | null): string[] 
 ]
 
 /** Goes in through the standard input, because a wish is no part of a command line. */
-export const assistantPrompt = (wish: string, follows: boolean): string => follows ? wish : `You are the editor inside Zoomies, a screen recorder. The user has a recording open in front of them, types a wish into its window and watches what you do. The zoomies tools are all you have, and they only reach this recording.
+export const assistantPrompt = (wish: string, follows: boolean): string => follows ? wish : `You are the editor inside Zoomies, a screen recorder. The user has a recording open in front of them, types a wish into its window and watches what you do. The zoomies tools are all you have, and they only reach this recording and shorts you make of it.
 
 - Do the whole job by yourself. Only ask back when the wish can mean very different things, or a tool says that the user has to agree first.
 - Look at the finished picture before and after you change something, and repair what looks or sounds broken.
@@ -45,14 +45,18 @@ export const READY_WISHES: ReadonlyArray<{ name: string; hint: string; wish: str
   },
   { name: 'Calm it down', hint: 'Fewer and longer zooms', wish: 'There is too much movement. Make fewer, longer and calmer zooms, but keep those that viewers need to read something.' },
   {
-    name: 'Make it a short', hint: 'Vertical, the best part, under a minute',
-    wish: 'Make a vertical short of at most 55 seconds out of the most interesting part. It has to make sense by itself, begin with a sentence that catches people, and not end in the middle of one.'
+    name: 'Make shorts', hint: 'The best parts as vertical videos of their own; this one stays as it is',
+    wish: 'Find the best one to three parts of this video for shorts and make each one with make_short, 30 to 60 seconds long. Each has to make sense by itself, begin with a sentence that catches people, and not end in the middle of one. Fewer good ones are better than three. If there are no captions yet, make them first, and leave them switched off in this video if I had none. Look at each short at several moments and repair what the narrow picture misses. Do not change this video otherwise, and do not export. Tell me what each one is about and how long it is.'
+  },
+  {
+    name: 'Speed up waiting', hint: 'Installing, loading and building go by quickly',
+    wish: 'Find the parts where I only wait for something, like installing, loading or building, and let them go by faster with speeds, so that each is over in about three seconds. Not where I speak or show something. Change nothing else.'
   }
 ]
 
 const DOING: Partial<Record<string, string>> = {
   get_recording: 'Reading what you said and did', look: 'Looking at the video', check_video: 'Checking the whole video', edit: 'Changing the video', undo: 'Taking something back',
-  make_captions: 'Listening to what you said', export: 'Making the video', cancel_job: 'Stopping a job', preferences: 'Noting what you like'
+  make_captions: 'Listening to what you said', make_short: 'Making a short', export: 'Making the video', cancel_job: 'Stopping a job', preferences: 'Noting what you like'
 }
 
 export type AssistantNews =

@@ -44,6 +44,19 @@ describe('PcmCutter', () => {
     expect(Buffer.from(cut(pcm, null, 10000).buffer).equals(pcm)).toBe(true)
   })
 
+  it('makes what goes by faster silent, and exactly as long as its picture', () => {
+    const timeline = makeTimelineMap([{ start: 0.2, end: 0.4 }], 3, [{ start: 1, end: 2, rate: 3 }])
+    const whole = cut(pcm, timeline, pcm.length)
+    expect(whole.length / 2).toBe(Math.round(timeline.durationNew * MIX_RATE))
+    expect(at(whole, 0.7)).toBe(1000)
+    for (const t of [0.8, 0.95, 1.13]) expect(at(whole, t)).toBe(0)
+    expect(at(whole, 1.3)).toBe(3000)
+    for (const size of [7, 4097, 65536]) expect(Buffer.from(cut(pcm, timeline, size).buffer).equals(Buffer.from(whole.buffer))).toBe(true)
+    // many of them do not add up to a drift
+    const many = makeTimelineMap([], 60, Array.from({ length: 25 }, (_, i) => ({ start: i * 2 + 0.1, end: i * 2 + 1.1, rate: 7 })))
+    expect(Math.abs(cut(level(60, 500), many, 65536).length / 2 - many.durationNew * MIX_RATE)).toBeLessThanOrEqual(1)
+  }, 20000)
+
   it('handles hundreds of cuts without slowing down', () => {
     const cuts = Array.from({ length: 600 }, (_, i) => ({ start: i * 0.1 + 0.05, end: i * 0.1 + 0.075 }))
     const start = performance.now()

@@ -13,6 +13,7 @@ import type { AgentContent, AgentRequest } from '../../shared/ai/wire'
 import type { CutRange } from '../../shared/audio/silence'
 import type { StillsRequest } from '../../shared/engineApi'
 import { effectiveTimeline } from '../../shared/edit/cuts'
+import { LONGEST_SHORT_SEC, SHORTEST_SHORT_SEC, shortOf } from '../../shared/edit/short'
 import type { CaptionProgress, EditorFocus, ExportOptions, ExportResult, LibraryItem, RecordingMedia } from '../../shared/ipc'
 import { effectiveCameraPath } from '../../shared/planner/projectEdits'
 import { cameraAt } from '../../shared/planner/zoomPlanner'
@@ -38,6 +39,10 @@ export interface AgentHost {
   silences(dir: string, meta: RecordingMeta): Promise<CutRange[]>
   /** when anything can be heard on the microphone; null = there is none */
   sounds(dir: string, meta: RecordingMeta): Promise<Sounds>
+  /** when the user only waited, and that is still in the video at its own speed */
+  waits(dir: string, meta: RecordingMeta): Promise<TimeRange[]>
+  /** a recording of its own with these edits; returns its folder */
+  makeShort(dir: string, meta: RecordingMeta, project: ProjectFile): Promise<string>
   /** read, change and write the edits without anyone coming in between; returns what was saved */
   change(dir: string, act: (now: ProjectFile) => ProjectFile, note: string): Promise<ProjectFile>
   media(dir: string, meta: RecordingMeta): RecordingMedia
@@ -159,6 +164,7 @@ export class AgentService {
       edit: () => this.edit(name, rest as EditRequest, who),
       undo: () => this.undo(name, who),
       make_captions: () => this.captions(name, rest.download === true, (rest.language as string | undefined) ?? null, who),
+      make_short: () => this.short(name, rest as unknown as { parts: TimeRange[]; title: string }, who),
       export: () => this.export(name, rest, who),
       check_job: () => this.check(),
       cancel_job: () => this.cancel(),
@@ -292,6 +298,8 @@ export class AgentService {
         : files.micAudio || files.systemAudio ? 'not known yet: use make_captions' : 'the recording has no sound',
       words: words ? (o.speech?.words ?? []).filter(([a, b]) => b >= from && a <= to) : undefined,
       cuts: within(o.cuts),
+      speeds: o.speeds.length > 0 ? within(o.speeds) : undefined,
+      hidden: o.hidden.length > 0 ? within(o.hidden) : undefined,
       zooms: o.zooms.filter((z) => z.endSec >= from && z.startSec <= to).map(({ startSec, endSec, center, disabled, added: _, by: __, ...z }) => ({
         id: z.id, start: startSec, end: endSec, ...center, scale: z.scale, ...(disabled ? { on: false } : {}),
         ...(z.id.startsWith('live-') ? { chosen_live: true } : {}), ...(z.still ? { still: true } : {}), ...(z.glass ? { glass: true } : {}), ...(z.instant ? { instant: true } : {})
@@ -311,8 +319,8 @@ export class AgentService {
 
   private async review(name: string | undefined, part: { from?: number; to?: number }): Promise<AgentContent[]> {
     const { dir, meta } = await this.at(name)
-    const [silences, sounds] = await Promise.all([this.host.silences(dir, meta), this.host.sounds(dir, meta).catch(() => null)])
-    const { findings, more, reads } = reviewOf(meta, silences, sounds, part)
+    const [silences, sounds, waits] = await Promise.all([this.host.silences(dir, meta), this.host.sounds(dir, meta).catch(() => null), this.host.waits(dir, meta).catch(() => [])])
+    const { findings, more, reads } = reviewOf(meta, silences, sounds, part, waits)
     const sound = meta.manifest.files.micAudio ?? meta.manifest.files.systemAudio
     return [text([
       sound && !meta.project.captions ? 'Nobody has listened to this recording yet, so nothing is known about what is said. Use make_captions, then this again.' : '',
@@ -337,7 +345,7 @@ export class AgentService {
     })))].sort((a, b) => a - b)
     const out = pictureSize(screen, raw ? '16:9' : project.aspect)
     const draw = (of: Pick<StillsRequest, 'at' | 'out' | 'raw' | 'columns'>): Promise<Uint8Array[]> => {
-      const request = { meta, media: this.host.media(dir, meta), cuts: timeline?.cuts ?? [], aspect: project.aspect ?? '16:9', ...of }
+      const request = { meta, media: this.host.media(dir, meta), cuts: timeline?.cuts ?? [], speeds: timeline?.speeds ?? [], aspect: project.aspect ?? '16:9', ...of }
       return this.host.stills({ ...request, software: false }).catch((e) => {
         console.error('pictures failed, trying again in software:', e)
         return this.host.stills({ ...request, software: true })
@@ -404,6 +412,29 @@ export class AgentService {
       ...(ask.add_zooms || ask.change_zooms || ask.remove_zooms
         ? [`Zooms now: ${now.zooms.filter((z) => !z.disabled).map((z) => `${z.id} ${z.startSec}-${z.endSec} s`).join(', ') || 'none'}`] : []),
       this.host.openDir() === dir ? 'The user sees it in Zoomies.' : 'This recording is not open in Zoomies; open_recording shows it to the user.'
+    ].join('\n'))]
+  }
+
+  private async short(name: string | undefined, { parts, title }: { parts: TimeRange[]; title: string }, who: string): Promise<AgentContent[]> {
+    const { dir, meta } = await this.at(name)
+    const { durationSec, files } = meta.manifest
+    const problems = parts.flatMap((p, i) => (p.end <= p.start ? [`parts[${i}]: end (${p.end}) has to be after start (${p.start})`] : p.start >= durationSec ? [`parts[${i}]: begins after the end of the recording (${sec(durationSec)} s)`] : []))
+    if (!title.trim()) problems.push('title: needs one')
+    if (problems.length > 0) throw new Error(`Nothing was made:\n${problems.map((p) => `- ${p}`).join('\n')}`)
+    const project = sanitizeProject(shortOf(meta.project, parts.map((p) => ({ start: p.start, end: Math.min(p.end, durationSec) })), title.trim()))
+    const seconds = effectiveTimeline(await this.host.silences(dir, meta), project, durationSec)?.durationNew ?? durationSec
+    if (seconds < SHORTEST_SHORT_SEC || seconds > LONGEST_SHORT_SEC) throw new Error(`Nothing was made: these parts are ${sec(seconds)} s long without their cuts. A short has ${SHORTEST_SHORT_SEC} to ${LONGEST_SHORT_SEC} s, best 30 to 60.`)
+    const words = (project.captions?.segments ?? []).flatMap((s) => s.words ?? [])
+    const inside = parts.flatMap((p) => [p.start, p.end]).flatMap((at) => {
+      const w = words.find((x) => x.startSec < at - 0.02 && x.endSec > at + 0.02)
+      return w ? [`${sec(at)} s is inside the word "${w.text}" (${sec(w.startSec)} to ${sec(w.endSec)} s); edit can change trim and cuts of the short`] : []
+    })
+    const made = basename(await this.host.makeShort(dir, meta, project))
+    this.host.tell(`${who} made a short: ${project.title}. It is with your recordings.`)
+    return [text([
+      `Made ${made}, ${sec(seconds)} s long and vertical. ${basename(dir)} is as it was. Use look and check_video with recording: "${made}" to see whether everything that matters is in the narrow picture.`,
+      ...inside.map((w) => `Note: ${w}`),
+      ...((files.micAudio || files.systemAudio) && !project.captions ? ['Note: it has no captions, and most people watch shorts without sound. make_captions with its name makes them.'] : [])
     ].join('\n'))]
   }
 
@@ -539,6 +570,7 @@ function describe(a: EditRequest): string {
   const tops = [...(a.add_overlays ?? []), ...(a.change_overlays ?? []), ...(a.remove_overlays ?? [])]
   return [
     ...n(a.cut, 'cut'), ...n(a.restore, 'brought back'), ...(a.trim ? ['new beginning and end'] : []),
+    ...(a.speeds ? ['speed'] : []), ...n(a.hide, a.hide?.length === 1 ? 'place hidden' : 'places hidden'), ...n(a.unhide, 'shown again'),
     ...n(zooms.length > 0 ? zooms : undefined, zooms.length === 1 ? 'zoom' : 'zooms'),
     ...(a.views ? ['face and screen'] : []), ...(a.camera_moves ? ['camera'] : []), ...(a.captions ? ['captions'] : []), ...n(tops.length > 0 ? tops : undefined, tops.length === 1 ? 'picture on top' : 'pictures on top'), ...(a.style ? ['style'] : []), ...(a.chapters ? ['chapters'] : []), ...n(a.comments, a.comments?.length === 1 ? 'comment answered' : 'comments answered'), ...(a.look ? ['look'] : []), ...(a.behavior ? ['movement and sound'] : [])
   ].join(', ')

@@ -39,9 +39,9 @@ export class CutVideo<T extends Clip> {
 
   /**
    * Call it for every picture while playing, and `prepare` after it.
-   * `t`: the moment that should be shown.
+   * `t`: the moment that should be shown; `pace`: how many times faster than recorded it goes by there.
    */
-  steer(t: number): void {
+  steer(t: number, pace = 1): void {
     const want = Math.max(0, t)
     if (this.jumping && !this.current.seeking) {
       this.jumping = false
@@ -60,7 +60,7 @@ export class CutVideo<T extends Clip> {
       this.jumpedAt = -Infinity
       before.pause()
     }
-    this.keepUp(want)
+    this.keepUp(want, pace)
   }
 
   /** Go there and stand still. */
@@ -80,17 +80,20 @@ export class CutVideo<T extends Clip> {
     return this.spare ? [this.current, this.spare] : [this.current]
   }
 
-  private keepUp(want: number): void {
+  private keepUp(want: number, pace: number): void {
     const v = this.current
     const off = want - v.currentTime
-    if (Math.abs(off) > LOST_SEC) {
+    // at a higher speed, the same delay is more of the recording
+    if (Math.abs(off) > LOST_SEC * pace) {
       if (!v.seeking && this.now() - this.jumpedAt > REST_MS) {
         this.jumpedAt = this.now()
         this.jumping = true
-        v.currentTime = Math.min(want + this.jumpSec, v.duration)
+        v.currentTime = Math.min(want + this.jumpSec * pace, v.duration)
       }
     }
-    const rate = Math.abs(off) < CLOSE_SEC ? 1 : 1 + Math.round(Math.max(-MOST, Math.min(MOST, off * 2)) / STEP) * STEP
+    const late = off / pace
+    // a browser plays at most 16 times faster
+    const rate = Math.min(16, pace * (Math.abs(late) < CLOSE_SEC ? 1 : 1 + Math.round(Math.max(-MOST, Math.min(MOST, late * 2)) / STEP) * STEP))
     if (Math.abs(rate - v.playbackRate) > STEP / 2) v.playbackRate = rate
     if (v.paused) void v.play().catch(() => undefined)
   }

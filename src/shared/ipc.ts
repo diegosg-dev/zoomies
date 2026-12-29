@@ -134,7 +134,7 @@ export interface EditorFocus {
   /** the playhead */
   at: number
   playing: boolean
-  selected: (TimeRange & { kind: 'zoom' | 'overlay'; id: string }) | (TimeRange & { kind: 'part' | 'cut' }) | (TimeRange & { kind: 'view'; view: SceneView }) | null
+  selected: (TimeRange & { kind: 'zoom' | 'overlay' | 'hidden'; id: string }) | (TimeRange & { kind: 'part' | 'cut' | 'faster' }) | (TimeRange & { kind: 'view'; view: SceneView }) | null
 }
 
 /** What the floating recorder bar shows. */
@@ -326,6 +326,10 @@ export interface ZoomiesApi {
   /** the same for other programs: their setup, into the clipboard */
   copyAgentSetup(): Promise<void>
   saveProject(dir: string, project: ProjectFile): Promise<ProjectFile>
+  /** when the user only waited, and that is still in the video at its own speed */
+  findWaits(dir: string): Promise<TimeRange[]>
+  /** a vertical recording of its own out of these parts; returns its folder */
+  makeShort(dir: string, parts: TimeRange[], title: string): Promise<string>
   /** let the user choose a background picture; returns its file name in the recording folder */
   pickBackground(dir: string): Promise<string | null>
   /** let the user choose a picture or video for the top; it is copied into the recording folder */

@@ -2,14 +2,14 @@ import { segmentsToSchedule, splitSegments, type TimelineMap } from '../shared/a
 import { voiceWish, type VoiceWish } from '../shared/audio/voice'
 import { effectiveTimeline, nextStart } from '../shared/edit/cuts'
 import type { RecordingLoad } from '../shared/ipc'
-import { cameraStart, type ProjectFile } from '../shared/recording/types'
+import { cameraStart, type ProjectFile, type Rect } from '../shared/recording/types'
 import { loadBackdrop, loadOverlayImages } from '../shared/render/backdropImage'
 import { browserKit } from '../shared/render/browserKit'
 import { loadCaptionFont } from '../shared/render/captionFont'
-import { drawScene, type Picture, type SceneFrame } from '../shared/render/scene'
+import { drawScene, screenPlace, type Picture, type SceneFrame } from '../shared/render/scene'
 import { SmoothClock } from '../shared/render/smoothClock'
 import type { ShownOverlay } from '../shared/render/overlays'
-import { appOutputSize, planScene, sceneAt, shownOverlays, type ScenePlan } from '../shared/render/scenePlan'
+import { appOutputSize, planScene, sceneAt, shownOverlays, timelineKeyOf, type ScenePlan } from '../shared/render/scenePlan'
 import { looksSame } from '../shared/render/unchanged'
 import { CutVideo } from './cutVideo'
 import { openSound, type SoundFile } from './soundFile'
@@ -55,6 +55,8 @@ export interface PreviewPlayer {
   setProject(project: ProjectFile): void
   /** the recorded frame at the current moment, without zoom and background */
   drawRecorded(ctx: CanvasRenderingContext2D, width: number, height: number): void
+  /** where the recorded screen is in the preview, in parts (0..1) of it, and which part of the screen it shows; null = none of it is seen */
+  screenPlace(): { at: Rect; view: Rect } | null
   /** the current picture as a small JPEG */
   snapshot(width: number): Promise<Uint8Array | null>
   destroy(): void
@@ -108,15 +110,6 @@ const pictureOf = (video: CutVideo<HTMLVideoElement>, prefix: string, tracker: F
       send: (take) => take(video.current)
     })
   }
-}
-
-function sameCuts(a: TimelineMap['cuts'] | undefined, b: TimelineMap['cuts'] | undefined): boolean {
-  if (a === b) return true
-  if (!a || !b || a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    if (a[i]!.start !== b[i]!.start || a[i]!.end !== b[i]!.end) return false
-  }
-  return true
 }
 
 const letGo = (v: HTMLVideoElement): void => {
@@ -298,6 +291,8 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
 
   const duration = (): number => timeline?.durationNew ?? recorded
   const toOld = (t: number): number => (timeline ? timeline.toOld(t) : t)
+  /** how many times faster than recorded it goes by at this moment */
+  const paceAt = (moment: number): number => timeline?.speeds.find((s) => moment >= s.start && moment < s.end)?.rate ?? 1
   const heard = (): number => startedFrom + audio.currentTime - startedClock
   const now = (): number => (playing && !waiting ? Math.min(duration(), shown ?? heard()) : pausedAt)
   const restart = (): void => {
@@ -470,8 +465,9 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       return
     }
     const moment = toOld(t)
-    screen.steer(moment)
-    webcam?.steer(moment - webcamStart())
+    const pace = paceAt(moment)
+    screen.steer(moment, pace)
+    webcam?.steer(moment - webcamStart(), pace)
     steerClips(true)
     prepareCut(moment)
     draw()
@@ -521,6 +517,12 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     drawRecorded(target, width, height) {
       target.drawImage(screen.current, 0, 0, width, height)
     },
+    screenPlace() {
+      const scene = sceneAt(plan, toOld(now()), screenPicture, webcamPicture, backdrop, onTop)
+      const at = screenPlace(scene)
+      const { width: w, height: h } = scene.out
+      return at && { at: { x: at.x / w, y: at.y / h, w: at.w / w, h: at.h / h }, view: scene.view }
+    },
     async snapshot(width) {
       const small = new OffscreenCanvas(width, Math.round((width * canvas.height) / canvas.width))
       const smallCtx = small.getContext('2d', { alpha: false })
@@ -532,11 +534,11 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     setProject(next) {
       // stay at the same moment of the recording when cuts change
       const moment = toOld(now())
-      const prevCuts = timeline?.cuts
+      const before = timelineKeyOf(timeline)
       const prevStart = webcamStart()
       project = next
       applyProject()
-      if (!sameCuts(prevCuts, timeline?.cuts) || webcamStart() !== prevStart) player.seekMoment(moment)
+      if (before !== timelineKeyOf(timeline) || webcamStart() !== prevStart) player.seekMoment(moment)
       else {
         if (!playing) steerClips(false)
         draw()

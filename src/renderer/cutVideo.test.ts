@@ -29,8 +29,8 @@ class FakeClip implements Clip {
 }
 
 /** Play a video with cuts; how many refreshes had no moving picture, or one that was far off. */
-async function play(cuts: { start: number; end: number }[], seekSec: number, sec: number, stall?: { from: number; to: number }) {
-  const map = makeTimelineMap(cuts, 60)
+async function play(cuts: { start: number; end: number }[], seekSec: number, sec: number, stall?: { from: number; to: number }, speeds: { start: number; end: number; rate: number }[] = []) {
+  const map = makeTimelineMap(cuts, 60, speeds)
   const clips = [new FakeClip(seekSec)]
   let now = 0
   const video = new CutVideo(clips[0]!, async () => (clips.push(new FakeClip(seekSec)), clips[1]!), () => now * 1000)
@@ -38,11 +38,12 @@ async function play(cuts: { start: number; end: number }[], seekSec: number, sec
   let off = 0
   for (; now < sec; now += 1 / 60) {
     const old = map.toOld(now)
-    video.steer(old)
+    const pace = speeds.find((s) => old >= s.start && old < s.end)?.rate ?? 1
+    video.steer(old, pace)
     video.prepare(nextStart(map, old))
     await Promise.resolve()
     if (video.current.seeking) still++
-    if (Math.abs(video.current.currentTime - old) > 0.1) off++
+    if (Math.abs(video.current.currentTime - old) > 0.1 * pace) off++
     if (stall && now >= stall.from && now < stall.to) continue
     for (const c of clips) c.pass(1 / 60)
   }
@@ -78,6 +79,14 @@ describe('CutVideo', () => {
     const r = await play([], 0.8, 12, { from: 3, to: 5 })
     expect(r.jumps).toBeLessThanOrEqual(2)
     expect(Math.abs(r.video.current.currentTime - 12)).toBeLessThan(0.1)
+  })
+
+  it('keeps up with a part that goes by faster, and is on time again after it', async () => {
+    const r = await play([], 0.05, 20, undefined, [{ start: 5, end: 25, rate: 8 }])
+    expect(r.jumps).toBeLessThanOrEqual(1)
+    expect(r.off).toBeLessThan(12)
+    expect(Math.abs(r.video.current.currentTime - (20 + 17.5))).toBeLessThan(0.1)
+    expect(r.video.current.playbackRate).toBe(1)
   })
 
   it('holds the last picture at the end', async () => {

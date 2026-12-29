@@ -1,4 +1,5 @@
 import { makeTimelineMap, quantizeCutsToFrameGrid, type CutRange, type TimelineMap } from '../audio/silence'
+import { effectiveSpeeds } from './speeds'
 import type { ProjectFile, TimeRange } from '../recording/types'
 
 /** Cuts snap to this grid, which is a whole number of frames at 30 and 60 fps. */
@@ -38,9 +39,11 @@ export const automaticCuts = (silences: CutRange[], project: ProjectFile): CutRa
   ...(project.cutRepeats === false ? [] : (project.captions?.repeats ?? []))
 ]
 
-/** The automatic cuts the user did not take back. */
-export const activeCuts = (silences: CutRange[], project: ProjectFile): CutRange[] =>
-  automaticCuts(silences, project).filter((c) => !(project.keep ?? []).some((k) => overlaps(c, k)))
+/** The automatic cuts the user did not take back. What goes by faster is there to be seen, so no pause is cut out of it. */
+export const activeCuts = (silences: CutRange[], project: ProjectFile): CutRange[] => {
+  const cuts = automaticCuts(silences, project).filter((c) => !(project.keep ?? []).some((k) => overlaps(c, k)))
+  return project.speeds?.length ? effectiveSpeeds(project, Infinity).reduce<CutRange[]>(subtractRange, cuts) : cuts
+}
 
 /**
  * Everything that is left out of the video, in original time: the ends that
@@ -65,7 +68,8 @@ export function effectiveCuts(silences: CutRange[], project: ProjectFile, durati
 
 export function effectiveTimeline(silences: CutRange[], project: ProjectFile, durationSec: number): TimelineMap | null {
   const cuts = effectiveCuts(silences, project, durationSec)
-  return cuts.length > 0 ? makeTimelineMap(cuts, durationSec) : null
+  const speeds = effectiveSpeeds(project, durationSec)
+  return cuts.length > 0 || speeds.length > 0 ? makeTimelineMap(cuts, durationSec, speeds) : null
 }
 
 /** Where it goes on after the next cut, seen from moment `t` of the recording; null = no more cuts. */
@@ -80,6 +84,8 @@ export function nextStart(timeline: TimelineMap | null, t: number): number | nul
     if (kept[mid]!.start > target) hi = mid
     else lo = mid + 1
   }
+  // where only the speed changes, nothing is left out
+  while (lo > 0 && lo < kept.length && kept[lo]!.start - kept[lo - 1]!.end < 1e-6) lo++
   return lo < kept.length ? kept[lo]!.start : null
 }
 

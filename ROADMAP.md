@@ -143,6 +143,11 @@ Do 2.3 (captions with real speech) before 3b.2.
   **Done in 0.14.0** (2026-12-25), tried here with a picture, a video and two see-through animations. Their own sound is not used.
 - [x] **3b.6 Saved styles:** background, layout, captions, camera. Choose one, or make it the usual one. (0.14.0, 2026-12-25)
 
+## 3b2. Private things, waiting, and shorts (Diego, 2026-12-28: "the blur and 2 and 3")
+
+- [x] **Built in 0.23.0** (2026-12-29), checked in the real app on Linux with `npm run check:hide`.
+- [ ] **Tried on a real recording. Diego** (TRY-ON-WINDOWS.md, 3f). *Done when* a real secret is hidden, a real wait is found, and one short made by Claude is worth publishing.
+
 ## 3c. Works with other tools (Diego, 2026-12-24)
 
 Zoomies records and makes the first good version. Whoever wants more goes on in their own tools, with

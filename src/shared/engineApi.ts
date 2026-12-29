@@ -2,7 +2,7 @@ import type { CutRange } from './audio/silence'
 import type { RecordingMedia } from './ipc'
 import type { RecordingMeta } from './recording/io'
 import type { VideoAspect } from './render/scenePlan'
-import type { ScreenSize } from './recording/types'
+import type { ScreenSize, SpeedRange } from './recording/types'
 
 /**
  * The engine is a hidden window. It does the two jobs that need a browser:
@@ -27,6 +27,8 @@ export interface RenderRequest {
   meta: RecordingMeta
   media: RecordingMedia
   cuts: CutRange[]
+  /** what goes by faster */
+  speeds: SpeedRange[]
   out: ScreenSize
   fps: number
   /** a constant frame rate: pictures that look like the one before are written too */

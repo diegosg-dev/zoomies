@@ -69,8 +69,8 @@ export function OnTop({ session }: { session: EditorSession }) {
   )
 }
 
-/** The frame around the chosen one, exactly over the preview. */
-export function TopFrame({ session, canvas }: { session: EditorSession; canvas: RefObject<HTMLCanvasElement | null> }) {
+/** Where the picture of the preview is, for what lies exactly over it. */
+export function useCanvasBox(canvas: RefObject<HTMLCanvasElement | null>): { left: number; top: number; width: number; height: number } {
   const [at, setAt] = useState({ left: 0, top: 0, width: 0, height: 0 })
   useLayoutEffect(() => {
     const c = canvas.current!
@@ -81,6 +81,12 @@ export function TopFrame({ session, canvas }: { session: EditorSession; canvas: 
     measure()
     return () => watch.disconnect()
   }, [])
+  return at
+}
+
+/** The frame around the chosen one, exactly over the preview. */
+export function TopFrame({ session, canvas }: { session: EditorSession; canvas: RefObject<HTMLCanvasElement | null> }) {
+  const at = useCanvasBox(canvas)
   const o = session.selectedOverlay.value
   const { moment } = session.time.value
   const out: ScreenSize = { width: at.width, height: at.height }

@@ -1,7 +1,8 @@
-import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, FACE_AT, MOST_CLOSER, MOST_COMMENT, MOST_EARLIER_SEC, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from './types'
+import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_WALLPAPER, FACE_AT, MOST_CLOSER, MOST_COMMENT, MOST_EARLIER_SEC, MOST_RATE, NORMAL_STAY_SEC, VIEWS, ZOOM_SPEEDS } from './types'
 import { addCameraMove } from '../edit/cameraMoves'
+import { addSpeed } from '../edit/speeds'
 import { addView } from '../edit/views'
-import type { BackgroundStyle, CameraMove, CaptionSegment, Chapter, CaptionsSettings, CaptionWord, MotionSettings, Overlay, ProjectFile, TimeRange, VideoComment, ViewRange, WebcamStyle, ZoomEdit } from './types'
+import type { BackgroundStyle, CameraMove, CaptionSegment, Chapter, CaptionsSettings, CaptionWord, HiddenArea, MotionSettings, Overlay, ProjectFile, SpeedRange, TimeRange, VideoComment, ViewRange, WebcamStyle, ZoomEdit } from './types'
 
 const HEX = /^#?([0-9a-fA-F]{6})$/
 
@@ -153,6 +154,30 @@ const overlays = (v: unknown): Overlay[] =>
     }]
   }).slice(0, MOST_OVERLAYS)
 
+const MOST_HIDDEN = 200
+const LARGEST_SCREEN = 20000
+/** Nothing is dropped without need: what was meant to be hidden would be seen. */
+const hidden = (v: unknown): HiddenArea[] => {
+  const seen = new Set<string>()
+  return (Array.isArray(v) ? v : []).flatMap((one, i): HiddenArea[] => {
+    const h = (typeof one === 'object' && one !== null ? one : {}) as Partial<HiddenArea>
+    const r = range(one)
+    const [x, y, w, hh] = [num(h.x, NaN, 0, LARGEST_SCREEN), num(h.y, NaN, 0, LARGEST_SCREEN), num(h.w, NaN, 0, LARGEST_SCREEN), num(h.h, NaN, 0, LARGEST_SCREEN)]
+    if (!r || ![x, y, w, hh].every(Number.isFinite) || w === 0 || hh === 0) return []
+    let id = typeof h.id === 'string' && /^[\w-]{1,40}$/.test(h.id) && !seen.has(h.id) ? h.id : ''
+    for (let n = i + 1; !id; n++) if (!seen.has(`hide-${n}`)) id = `hide-${n}`
+    seen.add(id)
+    return [{ id, ...r, x, y, w, h: hh }]
+  }).slice(0, MOST_HIDDEN)
+}
+
+const speeds = (v: unknown): SpeedRange[] =>
+  (Array.isArray(v) ? v : []).reduce<SpeedRange[]>((all, one) => {
+    const r = range(one)
+    const rate = num((one as Partial<SpeedRange> | null)?.rate, 1, 1, MOST_RATE)
+    return r && rate > 1 ? addSpeed(all, { ...r, rate }) : all
+  }, [])
+
 const MOST_MISTAKES = 500
 const moments = (v: unknown): number[] =>
   (Array.isArray(v) ? v : []).map((t) => num(t, NaN, 0, DAY)).filter(Number.isFinite).sort((a, b) => a - b).slice(0, MOST_MISTAKES)
@@ -257,6 +282,8 @@ export function sanitizeProject(input: unknown, prev?: ProjectFile): ProjectFile
   const cleanViews = prev && p.views === prev.views ? (prev.views ?? []) : views(p.views)
   const cleanMoves = prev && p.cameraMoves === prev.cameraMoves ? (prev.cameraMoves ?? []) : cameraMoves(p.cameraMoves)
   const cleanOverlays = prev && p.overlays === prev.overlays ? (prev.overlays ?? []) : overlays(p.overlays)
+  const cleanHidden = prev && p.hidden === prev.hidden ? (prev.hidden ?? []) : hidden(p.hidden)
+  const cleanSpeeds = prev && p.speeds === prev.speeds ? (prev.speeds ?? []) : speeds(p.speeds)
   const cleanMistakes = prev && p.mistakes === prev.mistakes ? (prev.mistakes ?? []) : moments(p.mistakes)
   const cleanChapters = prev && p.chapters === prev.chapters ? (prev.chapters ?? []) : chapters(p.chapters)
   const cleanComments = prev && p.comments === prev.comments ? (prev.comments ?? []) : comments(p.comments)
@@ -294,6 +321,8 @@ export function sanitizeProject(input: unknown, prev?: ProjectFile): ProjectFile
     ...filled('cameraMoves', cleanMoves),
     ...(title ? { title } : {}),
     ...filled('overlays', cleanOverlays),
+    ...filled('hidden', cleanHidden),
+    ...filled('speeds', cleanSpeeds),
     ...filled('mistakes', cleanMistakes),
     ...filled('chapters', cleanChapters),
     ...filled('comments', cleanComments),

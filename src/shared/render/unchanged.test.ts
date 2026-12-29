@@ -34,6 +34,13 @@ describe('looksSame', () => {
     expect(looksSame(scene(18), scene(19.9))).toBe(true)
   })
 
+  it('sees when something is hidden', () => {
+    const scene = at(meta({ hidden: [{ id: 'a', start: 2, end: 4, x: 10, y: 10, w: 100, h: 20 }] }))
+    expect(looksSame(scene(1), scene(3))).toBe(false)
+    expect(looksSame(scene(2.5), scene(3))).toBe(true)
+    expect(looksSame(scene(3), scene(4.5))).toBe(false)
+  })
+
   it('sees the pointer move, the camera zoom and the whole click effect', () => {
     const scene = at(meta())
     expect(looksSame(scene(5.2), scene(5.22))).toBe(false)

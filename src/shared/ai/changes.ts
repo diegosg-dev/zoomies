@@ -62,6 +62,13 @@ export function changesBetween(meta: RecordingMeta, before: ProjectFile, after: 
       added: (z) => `added ${zoom(z)}`, gone: (z) => `removed ${zoom(z)}`,
       changed: (a, b) => (a.on && !b.on ? `removed ${zoom(a)}` : `changed zoom ${b.id}: ${differences(a, b)}`)
     }),
+    ...compare(before.speeds, after.speeds, (s) => `${sec(s.start)}`, {
+      added: (s) => `${span(s)} goes by ${s.rate} times faster`, gone: (s) => `${span(s)} has its normal speed again`, changed: (_a, s) => `${span(s)} goes by ${s.rate} times faster`
+    }),
+    ...compare(before.hidden, after.hidden, (h) => h.id, {
+      added: (h) => `hid a place, ${h.id} (${span(h)}, at ${Math.round(h.x)}, ${Math.round(h.y)}, ${Math.round(h.w)} x ${Math.round(h.h)})`, gone: (h) => `no longer hides ${h.id} (${span(h)})`,
+      changed: (a, b) => `changed hidden place ${b.id}: ${differences(a, b)}`
+    }),
     ...compare(before.views, after.views, (v) => `${sec(v.start)}`, {
       added: (v) => `chose view ${v.view} for ${span(v)}`, gone: (v) => `no longer view ${v.view} for ${span(v)}`, changed: (_a, v) => `chose view ${v.view} for ${span(v)}`
     }),

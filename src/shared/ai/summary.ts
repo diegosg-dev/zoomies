@@ -65,7 +65,7 @@ function changed<T>(a: readonly T[] = [], b: readonly T[] = [], key: (x: T) => s
 
 export function summaryOf(meta: RecordingMeta, silences: CutRange[], steps: readonly Step[]): WishSummary {
   const lines: SummaryLine[] = []
-  const n = { cuts: 0, back: 0, zooms: 0, views: 0, top: 0, chapters: 0, captions: 0, settings: 0, answers: 0 }
+  const n = { cuts: 0, back: 0, fast: 0, hidden: 0, zooms: 0, views: 0, top: 0, chapters: 0, captions: 0, settings: 0, answers: 0 }
   const say = (at: number | null, text: string): void => void lines.push({ at, text })
   for (const [before, after] of steps) {
     const words = (after.captions ?? before.captions)?.segments.flatMap((s) => s.words ?? []) ?? []
@@ -79,7 +79,18 @@ export function summaryOf(meta: RecordingMeta, silences: CutRange[], steps: read
     if (Math.abs(t0.start - t1.start) > SAME_SEC) say(t1.start, 'The video begins here')
     if (Math.abs(t0.end - t1.end) > SAME_SEC) say(t1.end, 'The video ends here')
 
+    const speeds = changed(before.speeds, after.speeds, (s) => round(s.start, 20))
+    n.fast += speeds.added.length + speeds.gone.length + speeds.different.length
+    for (const s of [...speeds.added, ...speeds.different.map(([, b]) => b)]) say(s.start, `${long(s)} go by ${s.rate}× faster`)
+    for (const s of speeds.gone) say(s.start, 'Normal speed again')
+
     // ---------- the picture ----------
+    const places = changed(before.hidden, after.hidden, (h) => h.id)
+    n.hidden += places.added.length + places.gone.length + places.different.length
+    for (const h of places.added) say(h.start, `Place hidden for ${long(h)}`)
+    for (const h of places.gone) say(h.start, 'Hidden place shown again')
+    for (const [, h] of places.different) say(h.start, 'Hidden place changed')
+
     // zooms made by Zoomies also move when a setting changes; only those in the project were touched
     const touched = (p: ProjectFile, id: string): unknown => p.zooms.find((z) => z.id === id)
     const zooms = (p: ProjectFile) => zoomBlocks({ ...meta, project: p }).filter((z) => !same(touched(before, z.id), touched(after, z.id)))
@@ -145,7 +156,7 @@ export function summaryOf(meta: RecordingMeta, silences: CutRange[], steps: read
   const [from, to] = steps.length === 1 ? [seconds(steps[0]![0]), seconds(steps[0]![1])] : [0, 0]
   return {
     counts: [
-      ...count(n.cuts, 'cut'), ...count(n.back, 'part brought back', 'parts brought back'), ...count(n.zooms, 'zoom'), ...count(n.views, 'view'), ...count(n.top, 'picture on top', 'pictures on top'),
+      ...count(n.cuts, 'cut'), ...count(n.back, 'part brought back', 'parts brought back'), ...count(n.fast, 'change of speed', 'changes of speed'), ...count(n.hidden, 'hidden place'), ...count(n.zooms, 'zoom'), ...count(n.views, 'view'), ...count(n.top, 'picture on top', 'pictures on top'),
       ...count(n.chapters, 'chapter'), ...count(n.captions, 'caption'), ...count(n.settings, 'setting'), ...count(n.answers, 'comment answered', 'comments answered')
     ],
     length: Math.abs(from - to) >= 0.5 ? { from, to } : null,

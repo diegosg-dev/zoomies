@@ -2,6 +2,7 @@ import type { CutRange } from '../audio/silence'
 import { chapterProblem, finishedChapters } from '../edit/chapters'
 import { activeCuts, addCut, automaticCuts, effectiveTimeline, mergeRanges, MIN_VIDEO_SEC, trimOf, subtractRange } from '../edit/cuts'
 import { changeCamera, MIN_CAMERA_SEC, resetCamera } from '../edit/cameraMoves'
+import { MIN_SPEED_SEC, setSpeed } from '../edit/speeds'
 import { MIN_VIEW_SEC, setView } from '../edit/views'
 import { editZoom, MIN_ZOOM_SEC, removeZoom, zoomBlocks, zoomGapSec } from '../planner/projectEdits'
 import type { RecordingMeta } from '../recording/io'
@@ -9,7 +10,7 @@ import { badCuts } from './badCuts'
 import { planOverlays } from '../render/overlays'
 import { sanitizeProject } from '../recording/project'
 import { applyStyle, type StyleParts } from '../recording/styles'
-import type { CameraMove, CaptionSegment, Chapter, Corner, Overlay, ProjectFile, SceneView, TimeRange, VideoAspect, ZoomEdit, ZoomSpeed } from '../recording/types'
+import type { CameraMove, CaptionSegment, Chapter, Corner, HiddenArea, Overlay, ProjectFile, Rect, SceneView, TimeRange, VideoAspect, ZoomEdit, ZoomSpeed } from '../recording/types'
 import { FACE_AT } from '../recording/types'
 
 interface ZoomChange {
@@ -51,6 +52,9 @@ export interface EditRequest {
   add_zooms?: Array<Required<Pick<ZoomChange, 'start' | 'end' | 'x' | 'y' | 'scale'>> & ZoomChange>
   change_zooms?: Array<ZoomChange & { id: string; on?: boolean }>
   remove_zooms?: string[]
+  speeds?: Array<TimeRange & { rate: number }>
+  hide?: Array<Partial<TimeRange> & Rect & { id?: string }>
+  unhide?: string[]
   views?: Array<TimeRange & { view: SceneView | 'auto' }>
   camera_moves?: Array<TimeRange & { corner?: Corner; size?: number; show?: boolean; closer?: number; x?: number; y?: number; reset?: boolean }>
   captions?: { show?: boolean; size?: number; fix?: Array<{ id: string; text: string }> }
@@ -191,6 +195,36 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
     const left = [...(project.cuts ?? []), ...activeCuts(silences, project)].reduce(subtractRange, whole).reduce((n, k) => n + k.end - k.start, 0)
     if (left < MIN_VIDEO_SEC) problems.push('cut and trim: hardly anything would be left of the video')
   }
+
+  // ---------- faster ----------
+  each(ask.speeds, 'speeds', (r, { rate }, where) => {
+    if (rate > 1 && r.end - r.start < MIN_SPEED_SEC) return void problems.push(`${where}: it has to last at least ${MIN_SPEED_SEC} s`)
+    const lost = rate > 1 ? words.filter((w) => (w.startSec + w.endSec) / 2 > r.start && (w.startSec + w.endSec) / 2 < r.end) : []
+    if (lost.length > 0) warnings.push(`${where}: nobody hears what is said there: "${lost.slice(0, 8).map((w) => w.text).join(' ')}${lost.length > 8 ? ' …' : ''}"`)
+    project = setSpeed(project, r, rate > 1 ? rate : null)
+  })
+  if (ask.speeds) done.push(ask.speeds.every((s) => s.rate === 1) ? 'normal speed' : `${count(ask.speeds.length, 'part')} faster`)
+
+  // ---------- what nobody may read ----------
+  const places = (): string => project.hidden?.map((h) => h.id).join(', ') || 'none'
+  ask.unhide?.forEach((id, i) => {
+    if (!project.hidden?.some((h) => h.id === id)) problems.push(`unhide[${i}]: there is no hidden place "${id}"; there is ${places()}`)
+    else project = { ...project, hidden: project.hidden.filter((h) => h.id !== id) }
+  })
+  if (ask.unhide) done.push(`${count(ask.unhide.length, 'place')} shown again`)
+  ask.hide?.forEach(({ id: known, start, end, ...at }, i) => {
+    const where = `hide[${i}]`
+    const old = known === undefined ? undefined : project.hidden?.find((h) => h.id === known)
+    if (known !== undefined && !old) return void problems.push(`${where}: there is no hidden place "${known}"; there is ${places()}`)
+    const r = fit({ start: start ?? old?.start ?? 0, end: end ?? old?.end ?? durationSec }, where)
+    if (!r) return
+    if (at.x >= screen.width || at.y >= screen.height) return void problems.push(`${where}: ${at.x}, ${at.y} is outside of the screen (${screen.width} x ${screen.height})`)
+    let n = 1
+    while (project.hidden?.some((h) => h.id === `hide-${n}`)) n++
+    const area: HiddenArea = { id: old?.id ?? `hide-${n}`, ...r, ...at, w: Math.min(at.w, screen.width - at.x), h: Math.min(at.h, screen.height - at.y) }
+    project = { ...project, hidden: old ? project.hidden!.map((h) => (h === old ? area : h)) : [...(project.hidden ?? []), area] }
+  })
+  if (ask.hide) done.push(`${count(ask.hide.length, 'place')} hidden`)
 
   // ---------- zooms ----------
   const find = (id: string, where: string) => {
@@ -395,7 +429,7 @@ export function applyEdit(meta: RecordingMeta, silences: CutRange[], ask: EditRe
     if (problem) warnings.push(problem)
   }
   if (JSON.stringify(clean) === JSON.stringify(sanitizeProject(meta.project))) {
-    throw new EditRefused([done.length > 0 ? 'the video is already like that' : 'say what to change: cut, restore, trim, add_zooms, change_zooms, remove_zooms, views, camera_moves, captions, overlays, style, chapters, comments, look or behavior'])
+    throw new EditRefused([done.length > 0 ? 'the video is already like that' : 'say what to change: cut, restore, trim, add_zooms, change_zooms, remove_zooms, speeds, hide, unhide, views, camera_moves, captions, overlays, style, chapters, comments, look or behavior'])
   }
   return { project: clean, summary: done.join(', '), warnings }
 }

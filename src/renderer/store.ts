@@ -109,7 +109,7 @@ export async function closeEditor(): Promise<void> {
 }
 
 /** Go to a recording, whatever is open now, and to a moment of it. */
-async function showRecording({ dir, at }: { dir: string; at?: number }): Promise<void> {
+export async function showRecording({ dir, at }: { dir: string; at?: number }): Promise<void> {
   if (editor.value?.dir !== dir) {
     await closeEditor()
     await openEditor(dir)

@@ -37,6 +37,16 @@ Hold Ctrl+Alt and use the mouse (wheel, drag, click) to direct the zoom yourself
 **Went wrong? Press Ctrl+Alt+M** while recording, or the arrow in the recorder bar, and say it again. The bad attempt is cut out, back
 to the pause before it. The timeline shows where you pressed it, and a double-click on the cut brings it back.
 
+**Hide what is private:** press H and draw a box over an address, a key or a name. It cannot be read in the video any more, also when it
+zooms in, in the whole video or only in a part you marked. The box stays where it is: when the page scrolls, hide the new place too. What
+you say is not hidden, and the recording on your computer still has everything.
+
+**Speed up waiting:** under Sound, one press finds where you only waited for something, and lets it go by 2 to 16 times faster without
+sound. Or mark any part of the timeline and press "Speed up".
+
+**Shorts:** mark a part and press "Make a short", or ask Claude to "Make shorts" and it picks the best parts. Each becomes a vertical
+recording of its own, with your captions; the long video stays as it is.
+
 **Edit with AI:** press the button in the editor and say what should change, or take a ready-made wish such as "Make a first cut".
 Claude reads what was said and clicked, looks at the finished picture, changes the video while you watch, and says what it did.
 One press undoes all of it, and you can go on with "a bit less". It can also begin by itself after every recording (off at first).
@@ -50,12 +60,12 @@ program that speaks MCP. AI programs cannot start a recording or delete one, onl
 
 ## Install it
 
-Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.22.0.exe`: it
+Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.23.0.exe`: it
 installs without questions or administrator rights and starts Zoomies. Windows may
 warn about an unknown publisher, because the app is not signed yet: "More info", then
 "Run anyway". To remove it, use Settings, Apps; your recordings stay.
 
-`Zoomies-0.22.0-win.zip` is the same app without installing.
+`Zoomies-0.23.0-win.zip` is the same app without installing.
 
 It contains FFmpeg (GPL-3.0) and other free software: [LICENSES.md](LICENSES.md) says
 where to get their source code.
@@ -70,7 +80,7 @@ where to get their source code.
   the zip into `dist/`; `npm run check:install` then installs, records, exports, updates
   and uninstalls it for real. `npm run check:stream` measures the window for OBS,
   `npm run check:agent` uses Zoomies the way an AI program does. `npm run check:ask` tries "Edit with AI" with the real Claude Code
-  and made-up answers, so it costs nothing. `npm run check:picture` compiles the shaders in a browser and compares them with the canvas. `npm run check:export` measures whether sound and picture
+  and made-up answers, so it costs nothing. `npm run check:picture` compiles the shaders in a browser and compares them with the canvas. `npm run check:hide` draws a box with the mouse, speeds up a wait, makes a short and looks into the exported file. `npm run check:export` measures whether sound and picture
   stay together in a video made for another editing program. `npm run check:speech` measures the cutting of repeated
   sentences with real voices, `npm run score:ai` how well an AI program fulfils 15 fixed wishes; both say at the top how.
 - `npm run icon` redraws `assets/icon.png` and `icon.ico` from `assets/icon.svg`.

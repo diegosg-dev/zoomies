@@ -3,10 +3,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { moveRange, resizeRange, scrollForScale, snap } from '../shared/edit/drag'
 import { clock, tickStep } from '../shared/edit/timeAxis'
 import { mistakeIsCut } from '../shared/recorder/mistakes'
+import { MIN_SPEED_SEC, setSpeed } from '../shared/edit/speeds'
 import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
 import { freeSpan, MIN_ZOOM_SEC, type ZoomBlock } from '../shared/planner/projectEdits'
 import type { ViewStretch } from '../shared/planner/viewPlanner'
-import type { Overlay, SceneView, TimeRange } from '../shared/recording/types'
+import type { HiddenArea, Overlay, SceneView, SpeedRange, TimeRange } from '../shared/recording/types'
 import type { EditorSession } from './editorSession'
 import { drag, Icon } from './ui'
 
@@ -21,6 +22,7 @@ const EDGE = 20
 const MAX_PX_PER_SEC = 400
 const SNAP_PX = 7
 const MIN_MARK_SEC = 0.1
+const MOST_HIDDEN_ROWS = 3
 
 interface Scale {
   px: number
@@ -321,6 +323,79 @@ function Cuts({ session, scale }: { session: EditorSession; scale: Scale }) {
   )
 }
 
+/** What goes by faster, over its sound, which is not in the video. */
+function Speeds({ session, scale }: { session: EditorSession; scale: Scale }) {
+  const pull = (e: PointerEvent, s: SpeedRange, edge: 'start' | 'end'): void => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    // from the project as it was, so that a neighbour comes back when the drag does
+    const before = session.project.value
+    const key = `speed-${Date.now()}`
+    drag(e, (dx) => {
+      const t = snap(s[edge] + dx / scale.px, [session.time.value.moment], SNAP_PX / scale.px)
+      const next = resizeRange(s, edge, t - s[edge], { start: 0, end: session.duration }, MIN_SPEED_SEC)
+      session.edit(() => setSpeed(setSpeed(before, s, null), next, s.rate), key)
+      session.selection.value = { kind: 'speed', at: (next.start + next.end) / 2 }
+    }, (moved) => !moved && session.selectSpeed((s.start + s.end) / 2))
+  }
+  return (
+    <>
+      {(session.project.value.speeds ?? []).map((s) => {
+        const wide = (s.end - s.start) * scale.px
+        return (
+          <button
+            type="button" key={s.start} class="tl-speed" aria-pressed={session.selectedSpeed.value === s} style={box(scale, s)}
+            aria-label={`${s.rate} times faster at ${clock(s.start)}`} title={`${clock(s.end - s.start, 1)} go by ${s.rate} times faster, without sound. Pull an end to change its length, press Delete for normal speed.`}
+            onPointerDown={(e) => e.stopPropagation()} onClick={() => session.selectSpeed((s.start + s.end) / 2)}
+          >
+            <i class="grip start" onPointerDown={(e) => pull(e, s, 'start')} onClick={(e) => e.stopPropagation()} />
+            {wide > 44 && <Icon name="faster" size={13} />}
+            {wide > 24 && <span class="tabular">{s.rate}×</span>}
+            <i class="grip end" onPointerDown={(e) => pull(e, s, 'end')} onClick={(e) => e.stopPropagation()} />
+          </button>
+        )
+      })}
+    </>
+  )
+}
+
+/** When something is hidden: a thin line at the bottom of the sound for each, the chosen one with ends to pull. */
+function HiddenBars({ session, scale }: { session: EditorSession; scale: Scale }) {
+  const begin = (e: PointerEvent, h: HiddenArea, part: 'move' | 'start' | 'end'): void => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    const key = `hidden-${Date.now()}`
+    const whole = { start: 0, end: session.duration }
+    drag(e, (dx) => {
+      const edge = part === 'end' ? h.end : h.start
+      const by = snap(edge + dx / scale.px, [session.time.value.moment], SNAP_PX / scale.px) - edge
+      const { start, end } = part === 'move' ? moveRange(h, by, whole) : resizeRange(h, part, by, whole, MIN_MARK_SEC)
+      session.changeHidden(h, { start, end }, key)
+    }, (moved) => {
+      if (!moved) session.selectHidden(h.id)
+    })
+  }
+  const all = session.project.value.hidden ?? []
+  const rows = Math.min(all.length, MOST_HIDDEN_ROWS)
+  return (
+    <>
+      {all.map((h, i) => (
+        <button
+          type="button" key={h.id} class="tl-hidden" aria-pressed={session.selectedHidden.value?.id === h.id} style={{ ...box(scale, h), bottom: `${(rows - 1 - (i % rows)) * 14 + 2}px` }}
+          aria-label={`Hidden place, ${clock(h.start)} to ${clock(h.end)}`} title="A hidden place of the screen. Pull an end to change how long it is hidden."
+          onPointerDown={(e) => begin(e, h, 'move')} onClick={(e) => e.detail === 0 && session.selectHidden(h.id)}
+        >
+          <i class="grip start" onPointerDown={(e) => begin(e, h, 'start')} />
+          {(h.end - h.start) * scale.px > 34 && <Icon name="hide" size={10} />}
+          <i class="grip end" onPointerDown={(e) => begin(e, h, 'end')} />
+        </button>
+      ))}
+    </>
+  )
+}
+
 function Trim({ session, scale }: { session: EditorSession; scale: Scale }) {
   const trim = session.trim.value
   const whole = { start: 0, end: session.duration }
@@ -470,6 +545,8 @@ export function Timeline({ session }: { session: EditorSession }) {
           <div class="tl-lane sound" aria-label="Sound" onPointerDown={mark}>
             <Waveform session={session} scale={scale} scrollLeft={scrollLeft} width={width} />
             <Cuts session={session} scale={scale} />
+            <Speeds session={session} scale={scale} />
+            <HiddenBars session={session} scale={scale} />
             <Mistakes session={session} scale={scale} />
             {chosen?.kind === 'range' && <div class="tl-mark" style={box(scale, chosen.range)} />}
           </div>

@@ -11,6 +11,8 @@ export const EXAMPLES = {
   zoom: { zooms: [{ id: 'ai-1', startSec: 40, endSec: 46, center: { x: 960, y: 420 }, scale: 1.8, still: true, added: true }] },
   zoomOff: { zooms: [{ id: 'auto-2', startSec: 55.1, endSec: 60.3, center: { x: 300, y: 200 }, scale: 2, disabled: true }] },
   zoomMoved: { zooms: [{ id: 'auto-3', startSec: 70, endSec: 78, center: { x: 1200, y: 640 }, scale: 1.6, moved: true }] },
+  speeds: { speeds: [{ start: 84, end: 131.5, rate: 8 }] },
+  hidden: { hidden: [{ id: 'hide-1', start: 0, end: 62, x: 1240, y: 300, w: 420, h: 60 }] },
   views: { views: [{ start: 0, end: 9.5, view: 'face' }, { start: 20, end: 34, view: 'side' }] },
   camera: { cameraMoves: [{ start: 12, end: 20, corner: 'bl' }, { start: 41, end: 46, closer: 1.3 }] },
   chapters: { chapters: [{ at: 0, title: 'What we build' }, { at: 95, title: 'Setting it up' }] },
@@ -133,6 +135,19 @@ that shows all of one reads better than one that cuts through it.
 \`scale\` goes from 1 to 5, and 1.5 to 2.2 looks calm. \`"glass": true\` shows a magnifying glass instead of moving the
 picture. \`"autoZoom": false\` leaves only your own. Two zooms never overlap, and many short ones make viewers dizzy:
 one that covers several clicks is better.
+
+## Faster, and hidden
+
+Waiting that viewers should see but not sit through goes by faster, \`rate\` up to 16. It has no sound:
+
+${json(EXAMPLES.speeds)}
+
+Places of the screen nobody may read, in pixels of the recorded screen. They stay where they are and do not follow
+scrolling, so make them a little larger than the text. Never remove one that the user made:
+
+${json(EXAMPLES.hidden)}
+
+\`video.mp4\` still shows them: a picture you take from it yourself is not for others.
 
 ## Face and screen
 

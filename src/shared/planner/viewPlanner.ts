@@ -1,4 +1,4 @@
-import type { TimelineMap } from '../audio/silence'
+import { lengthOf, type TimelineMap } from '../audio/silence'
 import type { RecordingMeta } from '../recording/io'
 import type { RecordedEvent, SceneView, ScreenSize, TimeRange, ViewRange } from '../recording/types'
 import { addedZoomRanges } from './projectEdits'
@@ -85,7 +85,7 @@ export function finished<T extends TimeRange>(ranges: T[], timeline: TimelineMap
   let before = 0 // length of the finished video before this part
   const parts = timeline.kept.map((k) => {
     const part = { ...k, before }
-    before += k.end - k.start
+    before += lengthOf(k)
     return part
   })
   let first = 0
@@ -94,8 +94,8 @@ export function finished<T extends TimeRange>(ranges: T[], timeline: TimelineMap
     let whole: T | null = null
     for (let i = first; i < parts.length && parts[i]!.start <= r.end; i++) {
       const k = parts[i]!
-      const start = k.before + Math.max(r.start, k.start) - k.start
-      const end = k.before + Math.min(r.end, k.end) - k.start
+      const start = k.before + (Math.max(r.start, k.start) - k.start) / (k.rate ?? 1)
+      const end = k.before + (Math.min(r.end, k.end) - k.start) / (k.rate ?? 1)
       if (whole) whole.end = end // goes on after the cut
       else out.push((whole = { ...r, start, end }))
     }
