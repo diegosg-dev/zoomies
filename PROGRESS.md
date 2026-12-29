@@ -1415,9 +1415,9 @@ Made on the branch `app-screenshots`; merged and released the same day.
 - **Checked:** 821/821 tests and typecheck on a clean `npm ci`; `latest.yml` sha512 and size; `app.asar` matches all 44 built files with no local path in it and includes the AGY code; zip CRC (113 entries) and required binaries; installer and embedded uninstaller NSIS CRC32 and embedded `app-64.7z`; and uploaded release asset sizes and SHA-256 digests match the local files.
   **Not checked:** installing, updating, uninstalling, and running against a real `agy` CLI on Windows.
 
-## Clearer, everywhere — 2026-12-29 (Diego: "The app has some quirks and it's confusing … make the ui better and more usable") — not released
+## Clearer, everywhere — 2026-12-29 (Diego: "The app has some quirks and it's confusing … make the ui better and more usable") — version 0.24.0
 
-Made on the branch `clearer-ui`, from 0.23.4. Not merged.
+Made on the branch `clearer-ui`; merged and released the same day.
 
 - **Editor:** the names of the panels are always there (below 932 px of height, so also in the window Zoomies opens with, there were only ten icons), in groups. "Ask" is now "Edit with AI" like its button, "On top" is "Media".
   New panel **Cuts**: cutting by hand, pauses, repeated sentences and waiting, which were spread over Sound and Captions. Each row of the timeline has its name.

@@ -4,8 +4,8 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Download 0.23.4 from the releases page of the repository on GitHub (public since 2026-12-29).
-Install it with `Zoomies-Setup-0.23.4.exe`, or unpack `Zoomies-0.23.4-win.zip` and
+Download 0.24.0 from the releases page of the repository on GitHub (public since 2026-12-29).
+Install it with `Zoomies-Setup-0.24.0.exe`, or unpack `Zoomies-0.24.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
@@ -124,6 +124,13 @@ If recording does not start, the message says why; please copy it.
 2. Open a recording in Zoomies and press **Edit with AI**. If both Claude Code and Antigravity are installed, pick **Antigravity** (in the panel or under Settings → AI programs).
 3. Ask for a change (or press **Make a first cut**). *Expected:* it shows what it is doing, updates the video live, continues the same conversation on follow-ups, and **Undo all of it** takes back the wish.
 4. Under Settings → AI programs, press **Connect** next to **Antigravity** to register Zoomies' MCP tools for Antigravity CLI, App, and IDE.
+
+## 1e. The clearer interface (new in 0.24.0, 3 minutes)
+
+1. Open Record. *Expected:* every input says On or Off, nothing scrolls, and the title bar's window buttons cover nothing.
+2. Open a recording. *Expected:* every panel on the right and every row of the timeline has its name.
+3. Press **Cut** (or X), pull an end of the marked part, press X again. *Expected:* the part is gone from the video, and a double-click on it brings it back.
+4. Press **Export**, then **Change** next to "Saves to". *Expected:* the folder is asked for, and the export lands there.
 
 ## 2. Directing the zoom while you record (0.8.0)
 
