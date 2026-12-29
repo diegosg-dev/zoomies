@@ -154,7 +154,7 @@ M._load = function (id, ...rest) { const e = load.call(this, id, ...rest); if (i
     await picture('2-hidden')
 
     // ---------- waiting ----------
-    await ui(`document.getElementById('tab-audio').click()`)
+    await ui(`document.getElementById('tab-cuts').click()`)
     await press('Speed up waiting')
     await saved(() => (project().speeds?.length ?? 0) > 0)
     const speeds = project().speeds ?? []

@@ -8,8 +8,8 @@ import { MIN_VIEW_SEC, setView } from '../shared/edit/views'
 import { freeSpan, MIN_ZOOM_SEC, type ZoomBlock } from '../shared/planner/projectEdits'
 import type { ViewStretch } from '../shared/planner/viewPlanner'
 import type { HiddenArea, Overlay, SceneView, SpeedRange, TimeRange } from '../shared/recording/types'
-import type { EditorSession } from './editorSession'
-import { drag, Icon } from './ui'
+import type { EditorSession, Panel } from './editorSession'
+import { drag, Icon, IconButton } from './ui'
 
 /**
  * The time line shows the whole recording, in recorded time. What is left out
@@ -431,6 +431,39 @@ function Trim({ session, scale }: { session: EditorSession; scale: Scale }) {
   )
 }
 
+/** The marked part, with ends to pull. */
+function Marked({ session, scale, range }: { session: EditorSession; scale: Scale; range: TimeRange }) {
+  const pull = (e: PointerEvent, edge: 'start' | 'end'): void => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    drag(e, (dx) => {
+      const t = snap(range[edge] + dx / scale.px, [session.time.value.moment], SNAP_PX / scale.px)
+      session.selection.value = { kind: 'range', range: resizeRange(range, edge, t - range[edge], { start: 0, end: session.duration }, MIN_MARK_SEC) }
+    })
+  }
+  return (
+    <div class="tl-mark" style={box(scale, range)}>
+      <i class="grip start" title="Pull to change the marked part" onPointerDown={(e) => pull(e, 'start')} />
+      <i class="grip end" title="Pull to change the marked part" onPointerDown={(e) => pull(e, 'end')} />
+    </div>
+  )
+}
+
+/** What each row is; a press leads to its settings. */
+function RowNames({ session, tops }: { session: EditorSession; tops: boolean }) {
+  const row = (name: string, panel: Panel, title: string) => <button type="button" title={title} onClick={() => (session.panel.value = panel)}>{name}</button>
+  return (
+    <div class="tl-names tl-rows" data-views={session.views.value !== null} data-tops={tops}>
+      <span />
+      {row('Zooms', 'zoom', 'Click an empty place in this row to add a zoom, or a zoom to change it')}
+      {session.views.value && row('Camera', 'camera', 'Whether your face, the screen or both fill the picture')}
+      {tops && row('Media', 'top', 'Pictures and videos on top')}
+      {row('Sound', 'cuts', 'Drag over this row to mark a part, then cut it out')}
+    </div>
+  )
+}
+
 /** On its own, because it moves with every frame and nothing else has to be drawn again. */
 function Playhead({ session, scale, keepInView }: { session: EditorSession; scale: Scale; keepInView(x: number): void }) {
   const x = scale.x(session.time.value.moment)
@@ -532,8 +565,9 @@ export function Timeline({ session }: { session: EditorSession }) {
   const tops = (session.project.value.overlays?.length ?? 0) > 0
   return (
     <section class="timeline" aria-label="Timeline">
+      <RowNames session={session} tops={tops} />
       <div class="tl-view" ref={view} onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}>
-        <div class="tl-content" data-views={session.views.value !== null} data-tops={tops} style={{ width: `${total}px` }}>
+        <div class="tl-content tl-rows" data-views={session.views.value !== null} data-tops={tops} style={{ width: `${total}px` }}>
           <div class="tl-scrub" onPointerDown={scrub}>
             <Ruler scale={scale} duration={duration} from={(scrollLeft - 100) / px} to={(scrollLeft + width) / px} />
             <ChapterFlags session={session} scale={scale} />
@@ -548,7 +582,7 @@ export function Timeline({ session }: { session: EditorSession }) {
             <Speeds session={session} scale={scale} />
             <HiddenBars session={session} scale={scale} />
             <Mistakes session={session} scale={scale} />
-            {chosen?.kind === 'range' && <div class="tl-mark" style={box(scale, chosen.range)} />}
+            {chosen?.kind === 'range' && <Marked session={session} scale={scale} range={chosen.range} />}
           </div>
           <Trim session={session} scale={scale} />
           <Playhead
@@ -560,13 +594,14 @@ export function Timeline({ session }: { session: EditorSession }) {
           />
         </div>
       </div>
-      <label class="tl-zoom" title="Timeline scale (Ctrl + mouse wheel)">
-        <span class="sr-only">Timeline scale</span>
+      <div class="tl-zoom">
+        <IconButton icon="minus" label="See more of the timeline (Ctrl + mouse wheel)" disabled={zoom.value <= 1} onClick={() => setZoom(zoom.value / 1.6)} />
         <input
-          type="range" min={0} max={1} step={0.001} value={most > 1 ? Math.log(Math.min(zoom.value, most)) / Math.log(most) : 0}
+          type="range" aria-label="Timeline scale" title="Timeline scale (Ctrl + mouse wheel)" min={0} max={1} step={0.001} value={most > 1 ? Math.log(Math.min(zoom.value, most)) / Math.log(most) : 0}
           onInput={(e) => setZoom(most ** Number(e.currentTarget.value))}
         />
-      </label>
+        <IconButton icon="plus" label="See the timeline in more detail (Ctrl + mouse wheel)" disabled={zoom.value >= most} onClick={() => setZoom(zoom.value * 1.6)} />
+      </div>
     </section>
   )
 }

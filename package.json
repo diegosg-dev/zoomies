@@ -26,6 +26,7 @@
     "check:ask": "npm run build && vite-node scripts/check-ask.ts",
     "check:export": "npm run build && vite-node scripts/check-export.ts",
     "check:hide": "npm run build && vite-node scripts/check-hide.ts",
+    "check:ui": "npm run build && vite-node scripts/check-ui.ts",
     "check:picture": "vite-node scripts/check-picture.ts",
     "check:speech": "vite-node scripts/check-speech.ts",
     "judge:zooms": "vite-node scripts/judge-zooms.ts",

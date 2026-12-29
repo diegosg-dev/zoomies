@@ -1414,3 +1414,18 @@ Made on the branch `app-screenshots`; merged and released the same day.
 - On the public releases page: installer, zip and `latest.yml`. Built on Linux with `CI=1` and the stand-in for `wine`, not signed.
 - **Checked:** 821/821 tests and typecheck on a clean `npm ci`; `latest.yml` sha512 and size; `app.asar` matches all 44 built files with no local path in it and includes the AGY code; zip CRC (113 entries) and required binaries; installer and embedded uninstaller NSIS CRC32 and embedded `app-64.7z`; and uploaded release asset sizes and SHA-256 digests match the local files.
   **Not checked:** installing, updating, uninstalling, and running against a real `agy` CLI on Windows.
+
+## Clearer, everywhere — 2026-12-29 (Diego: "The app has some quirks and it's confusing … make the ui better and more usable") — not released
+
+Made on the branch `clearer-ui`, from 0.23.4. Not merged.
+
+- **Editor:** the names of the panels are always there (below 932 px of height, so also in the window Zoomies opens with, there were only ten icons), in groups. "Ask" is now "Edit with AI" like its button, "On top" is "Media".
+  New panel **Cuts**: cutting by hand, pauses, repeated sentences and waiting, which were spread over Sound and Captions. Each row of the timeline has its name.
+- **Cutting can be found:** a button "Cut" (key X) marks 2 s at the playhead, its ends can be pulled, and X again cuts. Before, only dragging over the sound led there.
+- "Saved" beside the name, a list of all keys behind the question mark (some were in no list), and buttons for the scale of the timeline.
+- **Record:** every input says its name and On or Off, auto zoom and live view are switches, the countdown shows its choices, no scrolling with a planned video, which was named twice. Key hints now include the one for mistakes.
+- **Planned:** "Up next" and "Make it next" instead of "Filmed next" and "Film next". **Recorded:** "Not exported" instead of "To finish", the name opens it too, a search from nine recordings on.
+- **Export:** the folder can be changed there; "Motion" is "Frame rate".
+- **`npm run check:ui`** (new, about 20 s without the build): the real interface in a browser at four window sizes, with a stand-in for Electron (`scripts/ui-stand.ts`), because the app cannot start here at the moment: `libgtk-3.so.0` is missing.
+- **Checked:** all tests, typecheck, build, `check:ui`. **Not checked:** the app itself, so also not `check:hide` (its way to "Speed up waiting" is changed to the new panel), `check:ask` and `check:export`; anything on Windows.
+  The recorder bar and the live view are as they were.

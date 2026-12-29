@@ -37,6 +37,8 @@ const ICONS = {
   captions: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M6 14.5h5M14.5 14.5H18M6 11h2.500M11.5 11H18"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.900M14.5 14.5 20 20M8.1 8.1 12 12"/>',
   restore: '<path d="M3 12a9 9 0 1 0 9-9 9.7 9.7 0 0 0-6.7 2.700L3 8"/><path d="M3 3v5h5"/>',
+  minus: '<path d="M5 12h14"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.800 1c0 2-3 2.500-3 4M12 17.500h.01"/>',
   plus: '<path d="M5 12h14M12 5v14"/>',
   refresh: '<path d="M21 12a9 9 0 0 1-15.5 6.200L3 16M3 12a9 9 0 0 1 15.5-6.200L21 8M21 3v5h-5M3 21v-5h5"/>',
   timer: '<path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/>',
@@ -80,6 +82,11 @@ export const Group = ({ title, children }: { title?: string; children: Component
 /** The four corners of a viewfinder around their parent. */
 export const Brackets = () => (
   <div class="brackets" aria-hidden="true"><i /><i /><i /><i /></div>
+)
+
+/** What it is above, how it is set below: so that nobody has to guess from an icon. */
+export const Named = ({ what, class: cls, children }: { what: string; class?: string; children: ComponentChildren }) => (
+  <span class={`dock-named ${cls ?? ''}`}><small>{what}</small><span>{children}</span></span>
 )
 
 export const Keys = ({ keys }: { keys: string }) => (

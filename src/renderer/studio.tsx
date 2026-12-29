@@ -3,16 +3,15 @@ import type { CaptureSource } from '../shared/capture/capture'
 import { loudness } from '../shared/audio/loudness'
 import { clock } from '../shared/edit/timeAxis'
 import { LivePictureView } from '../shared/render/livePicture'
-import { AIM_KEYS, COUNTDOWNS, VIEW_KEYS, ZOOM_KEYS, ZOOM_SHORTCUT } from '../shared/ipc'
+import { AIM_KEYS, COUNTDOWNS, MISTAKE_KEYS, VIEW_KEYS, ZOOM_KEYS, ZOOM_SHORTCUT } from '../shared/ipc'
 import { VIEWS, type SceneView } from '../shared/recording/types'
 import { STREAM_DELAY_SEC } from '../shared/stream/director'
 import {
   api, chooseDevice, chooseSource, clearSourceThumbnails, micId, mics, recorder, recordingSince, refreshDevices, refreshSources, remember, settings, source, sources,
   startRecording, startStream, stream, toggleInput, webcamId, webcams, windowActive
 } from './store'
-import { FilmingNext } from './plans'
 import { TopicsButton } from './topicsDialog'
-import { Brackets, Icon, Keys, Popover, type IconName } from './ui'
+import { Brackets, Icon, Keys, Named, Popover, Segmented, Switch, type IconName } from './ui'
 
 const REFRESH_MS = 1500
 
@@ -207,7 +206,7 @@ function SourcePicker() {
       button={(open, toggle) => (
         <button type="button" class="dock-item source-button" aria-expanded={open} onClick={() => { if (!open) void refreshSources(true); toggle() }}>
           {now?.icon ? <img src={now.icon} alt="" width={18} height={18} /> : <Icon name={now?.kind === 'window' ? 'window' : 'monitor'} size={18} />}
-          <span class="dock-text">{now?.name ?? 'Nothing to record'}</span>
+          <Named what="Record this">{now?.name ?? 'Nothing found'}</Named>
           <Icon name="chevron" size={14} />
         </button>
       )}
@@ -223,9 +222,9 @@ function Input(p: { field: 'mic' | 'webcam'; on: IconName; off: IconName; label:
   const name = p.devices.find((d) => d.deviceId === p.chosen)?.label || p.label
   return (
     <span class="dock-pair" data-on={active}>
-      <button type="button" class="dock-item" aria-pressed={active} title={active ? `${name} is on` : `${p.label} is off`} onClick={() => toggleInput(p.field)}>
+      <button type="button" class="dock-item" aria-pressed={active} title={active ? `${name} is on. Click to switch it off.` : `${p.label} is off. Click to switch it on.`} onClick={() => toggleInput(p.field)}>
         <Icon name={active ? p.on : p.off} size={18} />
-        {p.field === 'mic' && active ? <MicMeter /> : <span class="dock-text">{p.label}</span>}
+        <Named what={p.label}>{!active ? 'Off' : p.field === 'mic' ? <MicMeter /> : 'On'}</Named>
       </button>
       <Popover
         side="above" align="right" class="menu"
@@ -245,28 +244,6 @@ function Input(p: { field: 'mic' | 'webcam'; on: IconName; off: IconName; label:
         }
       </Popover>
     </span>
-  )
-}
-
-function CountdownPicker() {
-  const now = settings.value?.countdown ?? 3
-  const next = COUNTDOWNS[(COUNTDOWNS.indexOf(now) + 1) % COUNTDOWNS.length]!
-  return (
-    <button type="button" class="dock-item" title={`Countdown: ${now ? `${now} seconds` : 'off'}. Click to change.`} onClick={() => remember({ countdown: next })}>
-      <Icon name="timer" size={18} />
-      <span class="dock-text tabular">{now ? `${now} s` : 'Off'}</span>
-    </button>
-  )
-}
-
-/** On/off button for a choice that is remembered. */
-function Choice(p: { field: 'autoZoom' | 'liveView'; icon: IconName; label: string; on: string; off: string }) {
-  const active = settings.value?.[p.field] !== false
-  return (
-    <button type="button" class="dock-item" aria-pressed={active} title={active ? p.on : p.off} onClick={() => remember({ [p.field]: !active })}>
-      <Icon name={p.icon} size={18} />
-      <span class="dock-text">{p.label}</span>
-    </button>
   )
 }
 
@@ -295,9 +272,9 @@ export function Studio() {
         <span class="dock-line" />
         <Input field="mic" on="mic" off="micOff" label="Microphone" devices={mics.value} chosen={micId.value} />
         {api.platform === 'win32' && (
-          <button type="button" class="dock-item" data-on={systemAudio} aria-pressed={systemAudio} title={`Sound of the computer is ${systemAudio ? 'on' : 'off'}`} onClick={() => toggleInput('systemAudio')}>
+          <button type="button" class="dock-item" data-on={systemAudio} aria-pressed={systemAudio} title={`Music, videos and calls ${systemAudio ? 'are recorded too' : 'are not recorded'}. Click to change it.`} onClick={() => toggleInput('systemAudio')}>
             <Icon name={systemAudio ? 'speaker' : 'speakerOff'} size={18} />
-            <span class="dock-text">Sound</span>
+            <Named what="Computer sound">{systemAudio ? 'On' : 'Off'}</Named>
           </button>
         )}
         <Input field="webcam" on="camera" off="cameraOff" label="Camera" devices={webcams.value} chosen={webcamId.value} />
@@ -307,28 +284,32 @@ export function Studio() {
         </button>
       </div>
       <div class="dock-more">
-        <Choice
-          field="autoZoom" icon="zoom" label={auto ? 'Auto zoom' : 'Zoom by hand'}
-          on="Zoomies zooms in where you click. Click to zoom only by hand." off={`Only you zoom, with ${ZOOM_SHORTCUT} while recording or later in the editor. Click for automatic zooms.`}
-        />
+        <span title={`On: zooms in where you click. Off: only you zoom, with ${ZOOM_SHORTCUT} or later in the editor.`}>
+          <Switch on={auto} label="Auto zoom" onChange={(autoZoom) => remember({ autoZoom })} />
+        </span>
         {(sources.value ?? []).filter((s) => s.kind === 'screen').length > 1 && (
-          <Choice
-            field="liveView" icon="monitor" label="Live view"
-            on="While recording, your other screen shows what is filmed, with the zooms" off="Your other screen stays free while recording"
-          />
+          <span title="While you record, your other screen shows what is filmed, with the zooms">
+            <Switch on={settings.value?.liveView !== false} label="Live view" onChange={(liveView) => remember({ liveView })} />
+          </span>
         )}
-        <CountdownPicker />
+        <span class="dock-countdown" title="Time to get ready after you press Record">
+          Countdown
+          <Segmented
+            label="Countdown" value={settings.value?.countdown ?? 3} onChange={(countdown) => remember({ countdown })}
+            options={COUNTDOWNS.map((c) => ({ value: c, label: c ? `${c} s` : 'Off' }))}
+          />
+        </span>
         {api.platform === 'win32' && (
-          <button type="button" class="dock-item stream-button" disabled={!now} title="Opens a clean window with the zooms and your camera, for OBS to stream" onClick={() => void startStream()}>
-            <Icon name="stream" size={18} />
-            <span class="dock-text">Go live</span>
+          <button type="button" class="button quiet stream-button" disabled={!now} title="Opens a clean window with the zooms and your camera, for OBS to stream. Nothing is broadcast yet." onClick={() => void startStream()}>
+            <Icon name="stream" />Go live with OBS
           </button>
         )}
       </div>
       <p class="hint">
-        <span class="hint-more">{auto ? 'Just use your computer. Zoomies zooms and cuts the pauses.' : 'Zoomies cuts the pauses, you do the zooms.'}</span> Zoom yourself with <Keys keys={ZOOM_SHORTCUT} /> Stop with <Keys keys="Ctrl+Shift+X" />
+        <span>Stop <Keys keys="Ctrl+Shift+X" /></span>
+        <span>Zoom yourself <Keys keys={ZOOM_SHORTCUT} /></span>
+        <span class="hint-more">Said it wrong <Keys keys={MISTAKE_KEYS.mistake} /></span>
       </p>
-      <FilmingNext />
     </section>
   )
 }

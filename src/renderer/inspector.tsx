@@ -25,18 +25,27 @@ import { OnTop } from './onTop'
 import { SavedStyles } from './savedStyles'
 import { Brackets, drag, Group, Icon, Segmented, Slider, Switch, type IconName } from './ui'
 
-const TABS: Array<{ id: Panel; name: string; icon: IconName }> = [
-  { id: 'ask', name: 'Ask', icon: 'ask' },
-  { id: 'look', name: 'Look', icon: 'look' },
-  { id: 'zoom', name: 'Zoom', icon: 'zoom' },
-  { id: 'cursor', name: 'Pointer', icon: 'cursor' },
-  { id: 'camera', name: 'Camera', icon: 'camera' },
-  { id: 'top', name: 'On top', icon: 'layers' },
-  { id: 'hide', name: 'Hide', icon: 'hide' },
-  { id: 'captions', name: 'Captions', icon: 'captions' },
-  { id: 'chapters', name: 'Chapters', icon: 'chapters' },
-  { id: 'audio', name: 'Sound', icon: 'speaker' }
+/** In groups: what does it all, the picture, the words, and what is added or taken away. */
+const TAB_GROUPS: ReadonlyArray<ReadonlyArray<{ id: Panel; name: string; icon: IconName; title?: string }>> = [
+  [{ id: 'ask', name: 'Edit with AI', icon: 'ask' }],
+  [
+    { id: 'cuts', name: 'Cuts', icon: 'scissors', title: 'Cuts and pauses' },
+    { id: 'zoom', name: 'Zoom', icon: 'zoom' },
+    { id: 'camera', name: 'Camera', icon: 'camera' },
+    { id: 'cursor', name: 'Pointer', icon: 'cursor' },
+    { id: 'look', name: 'Look', icon: 'look' }
+  ],
+  [
+    { id: 'captions', name: 'Captions', icon: 'captions' },
+    { id: 'chapters', name: 'Chapters', icon: 'chapters' },
+    { id: 'audio', name: 'Sound', icon: 'speaker' }
+  ],
+  [
+    { id: 'top', name: 'Media', icon: 'layers', title: 'Pictures and videos' },
+    { id: 'hide', name: 'Hide', icon: 'hide', title: 'Hide something private' }
+  ]
 ]
+const TABS = TAB_GROUPS.flat()
 
 type P = { session: EditorSession }
 
@@ -411,24 +420,64 @@ function Camera({ session }: P) {
   )
 }
 
-function Sound({ session }: P) {
-  const { project, load, duration, voice, looking } = session
-  const { audio, cutSilences, speeds = [] } = project.value
+/** The part marked in the timeline, and what can be done with it. */
+function MarkedPart({ session }: P) {
+  const chosen = session.selection.value
+  if (chosen?.kind === 'cut') {
+    return (
+      <Group title="Left out">
+        <p class="fine tabular">{clock(chosen.range.start, 1)} to {clock(chosen.range.end, 1)} of the recording is not in the video.</p>
+        <button type="button" class="button primary wide" onClick={() => session.bringBack(chosen.range)}><Icon name="restore" />Bring it back</button>
+      </Group>
+    )
+  }
+  if (chosen?.kind !== 'range') {
+    return (
+      <Group title="Cut something out">
+        <p class="fine">Drag over the sound in the timeline to mark a part. Nothing is lost: a cut stays visible there, and a double-click brings it back.</p>
+        <button type="button" class="button wide" title="X" onClick={() => session.beginCut()}><Icon name="scissors" />Mark a part here</button>
+      </Group>
+    )
+  }
+  const { range } = chosen
+  return (
+    <Group title="Marked part">
+      <p class="fine tabular">{clock(range.start, 1)} to {clock(range.end, 1)}. Pull its ends in the timeline to change it.</p>
+      <button type="button" class="button primary wide" title="X or Delete" onClick={() => session.cutOut(range)}><Icon name="scissors" />Cut out {clock(range.end - range.start, 1)}</button>
+      <button type="button" class="button quiet wide" onClick={() => (session.selection.value = null)}>Cancel</button>
+    </Group>
+  )
+}
+
+function Cuts({ session }: P) {
+  const { project, load, duration, looking } = session
+  const { captions, cutRepeats, cutSilences, speeds = [] } = project.value
   const fast = session.selectedSpeed.value
-  const { micAudio, systemAudio } = load.media
   const quiet = load.cuts.reduce((a, c) => a + c.end - c.start, 0)
-  const set = (change: NonNullable<ProjectFile['audio']>): void => session.edit((p) => ({ ...p, audio: { ...p.audio, ...change } }), `sound-${Object.keys(change).join()}`)
-  const noise = audio?.clean === false ? 'Fans, typing and hum between your words'
-    : { making: 'Listening to your recording…', cleaned: 'Found some and took it out', ready: 'None found in this recording', failed: 'This did not work; you hear the recording as it is' }[voice.value]
-  const level = (v: number): string => (v === 0 ? 'Off' : `${Math.round(v * 100)}%`)
+  const heard = (captions?.segments.length ?? 0) > 0
   return (
     <>
+      {!fast && <MarkedPart session={session} />}
       <Group title="Pauses">
         <Switch
           on={cutSilences !== false} label="Cut out pauses"
           hint={quiet >= 0.5 ? `${load.cuts.length} found, ${clock(quiet)} of ${clock(duration)}` : 'None found in this recording'}
           onChange={(on) => session.edit((p) => ({ ...p, cutSilences: on }))}
         />
+      </Group>
+      <Group title="Said twice">
+        {heard ? (
+          <Switch
+            on={cutRepeats !== false} label="Cut out repeated sentences"
+            hint={captions!.repeats?.length ? `${captions!.repeats.length} found; the last one stays` : 'None found in this recording'}
+            onChange={(on) => session.edit((p) => ({ ...p, cutRepeats: on }))}
+          />
+        ) : (
+          <>
+            <p class="fine">Sentences you began and said again are found once there are captions.</p>
+            <button type="button" class="button wide" onClick={() => (session.panel.value = 'captions')}><Icon name="captions" />Go to captions</button>
+          </>
+        )}
       </Group>
       <Group title="Waiting">
         {fast ? (
@@ -450,6 +499,20 @@ function Sound({ session }: P) {
           </>
         )}
       </Group>
+    </>
+  )
+}
+
+function Sound({ session }: P) {
+  const { project, load, voice } = session
+  const { audio } = project.value
+  const { micAudio, systemAudio } = load.media
+  const set = (change: NonNullable<ProjectFile['audio']>): void => session.edit((p) => ({ ...p, audio: { ...p.audio, ...change } }), `sound-${Object.keys(change).join()}`)
+  const noise = audio?.clean === false ? 'Fans, typing and hum between your words'
+    : { making: 'Listening to your recording…', cleaned: 'Found some and took it out', ready: 'None found in this recording', failed: 'This did not work; you hear the recording as it is' }[voice.value]
+  const level = (v: number): string => (v === 0 ? 'Off' : `${Math.round(v * 100)}%`)
+  return (
+    <>
       {micAudio && (
         <Group title="Your voice">
           <Switch on={audio?.clean !== false} label="Remove noise" hint={noise} onChange={(on) => set({ clean: on ? undefined : false })} />
@@ -556,13 +619,6 @@ function Captions({ session }: P) {
         <Switch on={captions.enabled} label="Show captions" hint="Also saved as a subtitle file" onChange={(enabled) => set({ enabled })} />
         <Slider label="Size" value={captions.size ?? 1} min={0.6} max={1.8} step={0.05} normal={1} onChange={(size) => set({ size }, 'captions')} />
       </Group>
-      <Group title="Said twice">
-        <Switch
-          on={session.project.value.cutRepeats !== false} label="Cut out repeated sentences"
-          hint={captions.repeats?.length ? `${captions.repeats.length} found; the last one stays` : 'None found in this recording'}
-          onChange={(on) => session.edit((p) => ({ ...p, cutRepeats: on }))}
-        />
-      </Group>
       <Group title="Text">
         <div class="caption-list">
           {captions.segments.map((s) => <CaptionRow key={s.id} session={session} segment={s} active={s.id === active} />)}
@@ -574,12 +630,12 @@ function Captions({ session }: P) {
   )
 }
 
-const PANEL: Record<Panel, (p: P) => ComponentChildren> = { ask: Ask, look: Look, zoom: Zoom, cursor: Pointer, camera: Camera, top: OnTop, hide: Hide, captions: Captions, chapters: Chapters, audio: Sound }
+const PANEL: Record<Panel, (p: P) => ComponentChildren> = { ask: Ask, cuts: Cuts, look: Look, zoom: Zoom, cursor: Pointer, camera: Camera, top: OnTop, hide: Hide, captions: Captions, chapters: Chapters, audio: Sound }
 
 export function Inspector({ session }: P) {
   const now = session.panel.value
   const Content = PANEL[now]
-  const { name } = TABS.find((t) => t.id === now)!
+  const { name, title = name } = TABS.find((t) => t.id === now)!
   const move = (e: KeyboardEvent): void => {
     const by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
     if (!by) return
@@ -591,18 +647,22 @@ export function Inspector({ session }: P) {
   return (
     <aside class="inspector">
       <div class="panel" role="tabpanel" aria-labelledby={`tab-${now}`} key={now}>
-        <h2>{now === 'ask' ? 'Ask for a change' : name}</h2>
+        <h2>{title}</h2>
         <Content session={session} />
       </div>
       <div class="tabs" role="tablist" aria-orientation="vertical" onKeyDown={move}>
-        {TABS.map((t) => (
-          <button
-            type="button" key={t.id} id={`tab-${t.id}`} title={t.name} role="tab" aria-selected={t.id === now} tabIndex={t.id === now ? 0 : -1}
-            onClick={() => (session.panel.value = t.id)}
-          >
-            <Icon name={t.icon} size={20} />
-            <span>{t.name}</span>
-          </button>
+        {TAB_GROUPS.map((group) => (
+          <div key={group[0]!.id} role="presentation">
+            {group.map((t) => (
+              <button
+                type="button" key={t.id} id={`tab-${t.id}`} title={t.title} role="tab" aria-selected={t.id === now} tabIndex={t.id === now ? 0 : -1}
+                onClick={() => (session.panel.value = t.id)}
+              >
+                <Icon name={t.icon} size={17} />
+                <span>{t.name}</span>
+              </button>
+            ))}
+          </div>
         ))}
       </div>
     </aside>

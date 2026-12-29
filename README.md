@@ -40,11 +40,14 @@ the screen, so that it is never in your video.
 **Went wrong? Press Ctrl+Alt+M** while recording, or the arrow in the recorder bar, and say it again. The bad attempt is cut out, back
 to the pause before it. The timeline shows where you pressed it, and a double-click on the cut brings it back.
 
+**Cut something out:** drag over the sound in the timeline, or press X at the playhead and pull the ends, then "Cut out". A cut stays visible,
+and a double-click brings it back. Pauses and repeated sentences are under Cuts too. The question mark in the editor lists all keys.
+
 **Hide what is private:** press H and draw a box over an address, a key or a name. It cannot be read in the video any more, also when it
 zooms in, in the whole video or only in a part you marked. The box stays where it is: when the page scrolls, hide the new place too. What
 you say is not hidden, and the recording on your computer still has everything.
 
-**Speed up waiting:** under Sound, one press finds where you only waited for something, and lets it go by 2 to 16 times faster without
+**Speed up waiting:** under Cuts, one press finds where you only waited for something, and lets it go by 2 to 16 times faster without
 sound. Or mark any part of the timeline and press "Speed up".
 
 **Shorts:** mark a part and press "Make a short", or ask Claude to "Make shorts" and it picks the best parts. Each becomes a vertical

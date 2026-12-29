@@ -15,7 +15,7 @@ import {
 import { nextPlan } from '../shared/plans'
 import { openPlan } from './plans'
 import { api, failed, plans, topics as text } from './store'
-import { Dialog, Icon, IconButton, Keys, Segmented } from './ui'
+import { Dialog, Icon, IconButton, Keys, Named, Segmented } from './ui'
 
 const open = signal(false)
 
@@ -39,11 +39,11 @@ export function TopicsButton() {
   return (
     <button
       type="button" class="dock-item" data-on={count > 0 || plan !== null}
-      title={plan ? `Filmed next: ${plan.title}` : 'What you want to talk about, with links and snippets. You see it while recording, the video does not.'}
+      title={plan ? `Your next recording is for “${plan.title}”. Click to see or change it.` : 'What you want to talk about, with links and snippets. You see it while recording, the video does not.'}
       onClick={() => { if (plan) openPlan.value = plan.id; else open.value = true }}
     >
       <Icon name="chapters" size={18} />
-      <span class="dock-text tabular plan-name">{plan ? plan.title : count > 0 ? `${count} ${count === 1 ? 'topic' : 'topics'}` : 'Topics'}</span>
+      <Named what={plan ? 'Next video' : 'Topics'} class={plan ? 'plan-name' : ''}>{plan ? plan.title : count > 0 ? count : 'None'}</Named>
     </button>
   )
 }

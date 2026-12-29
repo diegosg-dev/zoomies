@@ -39,8 +39,8 @@ function PlanCard({ plan }: { plan: VideoPlan }) {
       {count > 0 && <p class="plan-topics fine">{topics.map((t) => t.title).join(' → ')}</p>}
       <div class="plan-foot">
         <span class="fine" title={about}>{about}</span>
-        {next ? <span class="plan-now">Filmed next</span>
-          : !isDone(plan) && <button type="button" class="button" title="The recorder shows its topics in your next recording" onClick={() => void change({ film_next: plan.id })}>Film next</button>}
+        {next ? <span class="plan-now">Up next</span>
+          : !isDone(plan) && <button type="button" class="button" title="Your next recording is for this video, and shows you its topics" onClick={() => void change({ film_next: plan.id })}>Make it next</button>}
       </div>
     </article>
   )
@@ -190,7 +190,7 @@ export function PlanBar({ plan }: { plan: VideoPlan }) {
       <button type="button" class="back" onClick={closePlan}><Icon name="back" size={18} />{page.value === 'planned' ? 'Planned' : 'Back'}</button>
       <span class="settings-title">Plan your video</span>
       <span class="grow" />
-      {next && <button type="button" class="button quiet" onClick={() => void change({ film_next: '' })}>Do not film next</button>}
+      {next && <button type="button" class="button quiet" title="Your next recording is for this video. Click to change that." onClick={() => void change({ film_next: '' })}>Up next<Icon name="x" size={14} /></button>}
       <button type="button" class="button primary" title="Choose screen, microphone and camera, then record. Its topics are shown to you while you film." onClick={() => void filmPlan(plan.id)}>
         {isDone(plan) && !next ? 'Film again' : 'Film this'}
       </button>
@@ -297,16 +297,5 @@ export function PlanPage({ plan }: { plan: VideoPlan }) {
         )}
       </section>
     </main>
-  )
-}
-
-/** On the page Record, under the recorder: which video the next recording is. */
-export function FilmingNext() {
-  const plan = nextPlan(plans.value)
-  if (!plan) return null
-  return (
-    <p class="hint filming-next">
-      Next recording: <button type="button" class="link" onClick={() => (openPlan.value = plan.id)}>{plan.title}</button>
-    </p>
   )
 }

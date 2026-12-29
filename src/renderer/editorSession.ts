@@ -33,7 +33,7 @@ export type Selection =
   | { kind: 'speed'; at: number }
   | null
 
-export const PANELS = ['ask', 'look', 'zoom', 'cursor', 'camera', 'top', 'hide', 'captions', 'chapters', 'audio'] as const
+export const PANELS = ['ask', 'cuts', 'zoom', 'camera', 'cursor', 'look', 'captions', 'chapters', 'audio', 'top', 'hide'] as const
 export type Panel = (typeof PANELS)[number]
 
 /** A wish that was typed into the editor, and what became of it. */
@@ -58,6 +58,8 @@ const NEW_ZOOM_SEC = 2.5
 const NEW_ZOOM_SCALE = 1.8
 /** a new picture on top stays this long */
 const PICTURE_SEC = 4
+/** what is marked at first when a cut is begun without a marked part */
+const NEW_CUT_SEC = 2
 
 /** One recording being edited: the project with undo, what is selected, and the player. */
 export class EditorSession {
@@ -121,6 +123,8 @@ export class EditorSession {
 
   private saveTimer: number | null = null
   private saving: Promise<void> = Promise.resolve()
+  /** shown beside the name, because there is no button for saving */
+  readonly saved = signal<'yes' | 'soon' | 'failed'>('yes')
   private unsaved = false
 
   constructor(readonly dir: string, readonly load: RecordingLoad) {
@@ -328,6 +332,7 @@ export class EditorSession {
   private changed(): void {
     this.player.value?.setProject(this.project.value)
     this.unsaved = true
+    this.saved.value = 'soon'
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer)
     this.saveTimer = window.setTimeout(() => void this.flush(), SAVE_AFTER_MS)
   }
@@ -341,8 +346,10 @@ export class EditorSession {
       this.unsaved = false
       try {
         await api.saveProject(this.dir, this.project.value)
+        if (!this.unsaved) this.saved.value = 'yes'
       } catch (e) {
         this.unsaved = true
+        this.saved.value = 'failed'
         failed('Could not save your changes.')(e)
       }
     })
@@ -370,6 +377,15 @@ export class EditorSession {
     this.edit((p) => addCut(p, range))
     this.selection.value = null
   }
+  /** The marked part goes. Without one, a part at the playhead is marked first, with ends to pull. */
+  beginCut(): void {
+    const s = this.selection.value
+    if (s?.kind === 'range') return this.cutOut(s.range)
+    this.player.value?.pause()
+    const start = Math.max(0, Math.min(this.time.value.moment, this.duration - NEW_CUT_SEC))
+    this.selection.value = { kind: 'range', range: { start, end: Math.min(this.duration, start + NEW_CUT_SEC) } }
+    this.panel.value = 'cuts'
+  }
   bringBack(range: TimeRange): void {
     this.edit((p) => restoreRange(p, this.load.cuts, range))
     this.selection.value = null
@@ -391,7 +407,7 @@ export class EditorSession {
   }
   selectSpeed(at: number): void {
     this.selection.value = { kind: 'speed', at }
-    this.panel.value = 'audio'
+    this.panel.value = 'cuts'
   }
   /** Everything where the user only waited goes by faster: one step to undo. */
   async speedUpWaits(): Promise<void> {

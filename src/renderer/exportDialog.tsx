@@ -29,7 +29,7 @@ function Choose({ session }: { session: EditorSession }) {
         <Segmented label="Size" value={size.short as number} onChange={(v) => setShort(v)} options={sizes.map((s) => ({ value: s.short, label: s.label, title: `${s.width} × ${s.height}` }))} />
       </div>
       <div class="field">
-        <h3>Motion</h3>
+        <h3>Frame rate</h3>
         <Segmented label="Frames per second" value={fps as number} onChange={(v) => setFps(v)} options={[{ value: 60, label: '60 fps', title: 'Smoothest' }, { value: 30, label: '30 fps', title: 'Smaller file, faster to make' }]} />
       </div>
       <Switch on={steady} label="For another editing program" hint="A constant frame rate, so that sound and picture stay together there" onChange={setSteady} />
@@ -37,7 +37,10 @@ function Choose({ session }: { session: EditorSession }) {
         {clock(duration)} · {size.width} × {size.height} · up to {megabytes((videoBitrate(size.width, size.height, fps) * duration) / 8)}
       </p>
       <footer>
-        <span class="path" title={settings.value?.exportsFolder}>{settings.value?.exportsFolder}</span>
+        <span class="export-folder">
+          <small>Saves to <button type="button" class="link" onClick={() => void api.pickExportsFolder().then((s) => (settings.value = s), failed('Could not change the folder.'))}>Change</button></small>
+          <span class="path" title={settings.value?.exportsFolder}>{settings.value?.exportsFolder}</span>
+        </span>
         <button type="button" class="button primary big" autofocus onClick={() => void startExport(session, { size: size.short, fps, steady })}>
           <Icon name="export" />Export video
         </button>

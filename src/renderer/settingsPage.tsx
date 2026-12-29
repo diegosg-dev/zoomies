@@ -1,12 +1,13 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ASSISTANT_NAME, type AssistantId } from '../shared/ai/assistant'
-import { AIM_KEYS, COUNTDOWNS, MISTAKE_KEYS, TOPIC_KEYS, VIEW_KEYS, ZOOM_KEYS, ZOOM_SHORTCUT, type AppSettings } from '../shared/ipc'
+import { COUNTDOWNS, ZOOM_SHORTCUT, type AppSettings } from '../shared/ipc'
 import type { UpdateStatus } from '../shared/update'
 import {
   api, availableAssistants, chooseDevice, currentAssistant, failed, installReadyUpdate, micId, mics, recorder, refreshAssistants, refreshDevices, remember, settings, toast, toggleInput, updateStatus, webcamId, webcams,
   type SettingsSection
 } from './store'
+import { EDITOR_SHORTCUTS, RECORDING_SHORTCUTS } from './shortcuts'
 import { Icon, Keys, Mark, Popover, Segmented, Switch, type IconName } from './ui'
 
 /** A titled card with one setting per row. */
@@ -148,36 +149,9 @@ function AiSection() {
   )
 }
 
-const SHORTCUTS: Array<{ title: string; keys: Array<[string, string]> }> = [
-  {
-    title: 'While recording or live',
-    keys: [
-      ['Ctrl+Shift+X', 'Stop recording, from anywhere'],
-      [MISTAKE_KEYS.mistake, 'That went wrong: leaves out what you said last, so say it again'],
-      [ZOOM_SHORTCUT, 'Zoom in at the pointer, and out again'],
-      [ZOOM_KEYS.closer, 'Zoom closer'],
-      [ZOOM_KEYS.wider, 'Zoom wider'],
-      [ZOOM_KEYS.stay, 'Hold the zoom still, or follow the mouse again'],
-      [AIM_KEYS, 'Hold, then wheel, drag or click to zoom'],
-      [VIEW_KEYS.face, 'More of your face'],
-      [VIEW_KEYS.screen, 'More of the screen'],
-      [TOPIC_KEYS.next, 'Next topic'],
-      [TOPIC_KEYS.back, 'Previous topic']
-    ]
-  },
-  {
-    title: 'In the editor',
-    keys: [
-      ['Space', 'Play or pause'],
-      ['←+→', 'One frame back or on; with Shift one second'],
-      ['Z', 'Add a zoom at the playhead'],
-      ['1', 'Your face from the playhead on; 2 for both, 3 for the screen'],
-      ['Delete', 'Remove the chosen zoom, or cut out the marked part'],
-      ['Ctrl+Z', 'Undo'],
-      ['Ctrl+Shift+Z', 'Redo'],
-      ['Ctrl+E', 'Export']
-    ]
-  }
+const SHORTCUTS = [
+  { title: 'While recording or live', keys: RECORDING_SHORTCUTS },
+  { title: 'In the editor', keys: EDITOR_SHORTCUTS }
 ]
 
 const ShortcutsSection = () => (

@@ -32,7 +32,7 @@ function Card({ r, onDelete }: { r: LibraryItem; onDelete(): void }) {
               }}
             />
           ) : (
-            <h3 title={name}>{name}</h3>
+            <h3><button type="button" title={name} onClick={() => void openEditor(r.dir)}>{name}</button></h3>
           )}
           <p>{r.exportedAt ? `Exported ${dayOf(r.exportedAt)}` : r.title ? date : `${r.manifest.screen.width} × ${r.manifest.screen.height}`}</p>
         </div>
@@ -79,6 +79,9 @@ function Broken({ r }: { r: RecordingInfo }) {
 type Show = 'all' | 'open' | 'exported'
 /** stays while a recording is looked at in between */
 const show = signal<Show>('all')
+const find = signal('')
+/** fewer than this are seen at a glance */
+const MANY = 8
 
 const bin = api.platform === 'win32' ? 'Recycle Bin' : 'trash'
 
@@ -87,7 +90,9 @@ export function Library() {
   const items = library.value
   if (!items) return null
   const empty = items.length === 0 && recoverable.value.length === 0
-  const shown = items.filter((r) => show.value === 'all' || (r.exportedAt !== null) === (show.value === 'exported'))
+  const wanted = items.length > MANY ? find.value.trim().toLowerCase() : ''
+  const shown = items.filter((r) =>
+    (show.value === 'all' || (r.exportedAt !== null) === (show.value === 'exported')) && `${r.title ?? ''} ${dateOf(r.manifest.createdAt)}`.toLowerCase().includes(wanted))
   const remove = (): void => {
     const { dir } = deleting!
     setDeleting(null)
@@ -97,10 +102,16 @@ export function Library() {
     <section class="library">
       <header class="page-head">
         <h1>Recorded</h1>
+        {items.length > MANY && (
+          <input
+            type="search" class="page-search" placeholder="Search" aria-label="Search your recordings" value={find.value} onInput={(e) => (find.value = e.currentTarget.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') find.value = '' }}
+          />
+        )}
         {items.length > 0 && (
           <Segmented
             label="Which recordings" value={show.value} onChange={(v) => (show.value = v)}
-            options={[{ value: 'all', label: 'All' }, { value: 'open', label: 'To finish' }, { value: 'exported', label: 'Exported' }]}
+            options={[{ value: 'all', label: 'All' }, { value: 'open', label: 'Not exported' }, { value: 'exported', label: 'Exported' }]}
           />
         )}
       </header>
@@ -112,7 +123,7 @@ export function Library() {
       )}
       {recoverable.value.map((r) => <Broken key={r.dir} r={r} />)}
       <div class="cards">{shown.map((r) => <Card key={r.dir} r={r} onDelete={() => setDeleting(r)} />)}</div>
-      {!empty && shown.length === 0 && <p class="page-none">{show.value === 'exported' ? 'Nothing has been exported yet.' : 'Everything is exported.'}</p>}
+      {!empty && shown.length === 0 && <p class="page-none">{wanted ? `Nothing found for “${find.value.trim()}”.` : show.value === 'exported' ? 'Nothing has been exported yet.' : 'Everything is exported.'}</p>}
       {deleting && (
         <Dialog label="Delete recording" class="small" onClose={() => setDeleting(null)}>
           <h2>Delete “{deleting.title ?? dateOf(deleting.manifest.createdAt)}”?</h2>

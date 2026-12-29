@@ -10,6 +10,7 @@ import { Inspector } from './inspector'
 import { HideFrame } from './hide'
 import { TopFrame } from './onTop'
 import { createPreviewPlayer } from './player'
+import { shortcutsOpen } from './shortcuts'
 import { api, exportOpen, messageOf, toast } from './store'
 import { Timeline } from './timeline'
 import { Icon, IconButton } from './ui'
@@ -56,6 +57,8 @@ function useShortcuts(s: EditorSession): void {
       } else if (key === 'home') step(-Infinity)
       else if (key === 'end') step(1e9)
       else if (key === 'z') s.addZoom(s.time.value.moment)
+      else if (key === 'x') s.beginCut()
+      else if (key === '?') shortcutsOpen.value = true
       else if (key === 'c') s.addChapter()
       else if (key === 'm') s.beginComment()
       else if (key === 'h') s.beginHiding()
@@ -145,13 +148,15 @@ function Transport({ session }: { session: EditorSession }) {
       <div class="transport-side">
         {/* a marked part has more buttons of its own */}
         {chosen?.kind !== 'range' && (
+          <button type="button" class="tool" title="Mark a part at the playhead to cut out (X). Or drag over the sound below." onClick={() => session.beginCut()}>
+            <Icon name="scissors" />Cut
+          </button>
+        )}
+        {chosen?.kind !== 'range' && (
           <button type="button" class="tool" title="Add a zoom at the playhead (Z)" onClick={() => session.addZoom(session.time.value.moment)}>
             <Icon name="zoom" />Add zoom
           </button>
         )}
-        <button type="button" class="tool" title="Write down what should change here, for Claude (M)" onClick={() => session.beginComment()}>
-          <Icon name="comment" />Comment
-        </button>
         {chosen?.kind !== 'range' && (
           <button type="button" class="tool" title="Make a place of the screen unreadable (H)" aria-pressed={session.drawing.value} onClick={() => session.beginHiding()}>
             <Icon name="hide" />Hide
@@ -163,7 +168,7 @@ function Transport({ session }: { session: EditorSession }) {
           </button>
         )}
         {chosen?.kind === 'range' && chosen.range.end - chosen.range.start >= MIN_SPEED_SEC && (
-          <button type="button" class="tool" title="Let the marked part go by faster, without sound" onClick={() => { session.setSpeed(chosen.range, rateFor(chosen.range.end - chosen.range.start)); session.panel.value = 'audio' }}>
+          <button type="button" class="tool" title="Let the marked part go by faster, without sound" onClick={() => { session.setSpeed(chosen.range, rateFor(chosen.range.end - chosen.range.start)); session.panel.value = 'cuts' }}>
             <Icon name="faster" />Speed up
           </button>
         )}
@@ -172,6 +177,10 @@ function Transport({ session }: { session: EditorSession }) {
             <Icon name="export" />Make a short
           </button>
         )}
+        <button type="button" class="tool" title="Write down what should change here, for the AI to do later (M)" onClick={() => session.beginComment()}>
+          <Icon name="comment" />Comment
+        </button>
+        {chosen?.kind === 'range' && <IconButton icon="x" label="Cancel (Esc)" onClick={() => (session.selection.value = null)} />}
         {session.selectedHidden.value && (
           <button type="button" class="tool" title="Show this place again (Delete)" onClick={() => removeSelected(session)}>
             <Icon name="trash" />Show again
@@ -189,12 +198,12 @@ function Transport({ session }: { session: EditorSession }) {
         )}
         {session.selectedZoom.value && (
           <button type="button" class="tool" title="Remove this zoom (Delete)" onClick={() => removeSelected(session)}>
-            <Icon name="trash" />Remove zoom
+            <Icon name="trash" />Remove
           </button>
         )}
         {session.selectedOverlay.value && (
           <button type="button" class="tool" title="Take it off the video (Delete)" onClick={() => removeSelected(session)}>
-            <Icon name="trash" />Remove {session.selectedOverlay.value.kind === 'image' ? 'picture' : 'video'}
+            <Icon name="trash" />Remove
           </button>
         )}
       </div>
@@ -206,8 +215,8 @@ function Transport({ session }: { session: EditorSession }) {
         <Timecode session={session} />
       </div>
       <div class="transport-side end">
-        {chosen?.kind !== 'range' && cut >= 0.5 && <span class="saved tabular"><Icon name="scissors" size={14} />{clock(cut)} cut out</span>}
-        {chosen?.kind !== 'range' && faster >= 0.5 && <span class="saved tabular" title="Saved by what goes by faster"><Icon name="faster" size={14} />{clock(faster)} faster</span>}
+        {chosen?.kind !== 'range' && cut >= 0.5 && <button type="button" class="saved tabular" title="See what is cut out, and change it" onClick={() => (session.panel.value = 'cuts')}><Icon name="scissors" size={14} />{clock(cut)} cut out</button>}
+        {chosen?.kind !== 'range' && faster >= 0.5 && <button type="button" class="saved tabular" title="Saved by what goes by faster" onClick={() => (session.panel.value = 'cuts')}><Icon name="faster" size={14} />{clock(faster)} faster</button>}
       </div>
     </div>
   )

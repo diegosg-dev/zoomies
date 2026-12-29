@@ -6,6 +6,7 @@ import { Menu } from './menu'
 import { PlanBar, planOpen, PlanPage, Plans } from './plans'
 import { TopicsDialog } from './topicsDialog'
 import { SettingsPage } from './settingsPage'
+import { ShortcutsDialog, shortcutsOpen } from './shortcuts'
 import { closeEditor, currentAssistantName, editor, exporting, exportOpen, installReadyUpdate, page, recorder, settingsAt, stream, updateStatus } from './store'
 import { RecordingNow, StreamingNow, Studio } from './studio'
 import { Icon, IconButton, Mark, Toasts } from './ui'
@@ -22,7 +23,6 @@ function Title() {
     <input
       class="title-input" aria-label="Name of this recording" spellcheck={false} maxLength={120}
       value={draft ?? session.title.value}
-      style={{ width: `${Math.max(8, (draft ?? session.title.value).length + 2)}ch` }}
       onFocus={(e) => { setDraft(session.title.value); e.currentTarget.select() }}
       onInput={(e) => setDraft(e.currentTarget.value)}
       onBlur={save}
@@ -32,6 +32,12 @@ function Title() {
       }}
     />
   )
+}
+
+/** Edits save themselves; without this nobody would know. */
+function SaveState() {
+  const state = editor.value!.saved.value
+  return <span class="save-state" data-state={state}>{state === 'yes' ? 'Saved' : state === 'soon' ? 'Saving…' : 'Not saved'}</span>
 }
 
 /** An export that goes on while its dialog is closed. */
@@ -75,11 +81,13 @@ export function App() {
               {plan ? 'Plan' : 'Recorded'}
             </button>
             <Title />
+            <SaveState />
             <span class="grow" />
             <ExportChip />
             <UpdateChip />
             <IconButton icon="undo" label="Undo (Ctrl+Z)" disabled={!session.canUndo.value} onClick={() => session.undo()} />
             <IconButton icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!session.canRedo.value} onClick={() => session.redo()} />
+            <IconButton icon="help" label="Keyboard shortcuts (?)" onClick={() => (shortcutsOpen.value = true)} />
             <button type="button" class="button" title={`Say what should change, and ${currentAssistantName.value} does it while you watch`} aria-pressed={session.panel.value === 'ask'} onClick={() => (session.panel.value = 'ask')}>
               <Icon name="ask" />
               {session.asking.value ? `${currentAssistantName.value} is editing…` : 'Edit with AI'}
@@ -129,6 +137,7 @@ export function App() {
       )}
       {exportOpen.value && <ExportDialog />}
       <TopicsDialog />
+      <ShortcutsDialog />
       <Toasts />
     </>
   )
