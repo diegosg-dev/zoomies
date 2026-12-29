@@ -1439,7 +1439,7 @@ Made on the branch `clearer-ui`; merged and released the same day.
 
 ## More tools, more editing, more to record — 2026-12-29 (Diego: "Support more mcp tools and better editing agency all around. And support for more diverse recording")
 
-On the branch `agent-tools-and-sources`, from 0.24.0. Not merged, not released, version number unchanged.
+Made on the branch `agent-tools-and-sources`; merged and released the same day as 0.25.0.
 
 - **AI programs:** six new tools: `search` (what was said, in all recordings), `listen` (loudness, speed and pauses per sentence), `import_video`, `make_version`,
   `styles`, `save_picture`. `look` and `save_picture` take `try`: edits that are shown but not made. `edit` has texts, marks and the loudness of a part.

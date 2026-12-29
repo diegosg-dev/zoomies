@@ -75,12 +75,12 @@ before it is made, import a video, make a second version, use your saved styles 
 
 ## Install it
 
-Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.24.0.exe`: it
+Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.25.0.exe`: it
 installs without questions or administrator rights and starts Zoomies. Windows may
 warn about an unknown publisher, because the app is not signed yet: "More info", then
 "Run anyway". To remove it, use Settings, Apps; your recordings stay.
 
-`Zoomies-0.24.0-win.zip` is the same app without installing.
+`Zoomies-0.25.0-win.zip` is the same app without installing.
 
 It looks for new versions at the start and installs them when you close it; the button is under Settings, Updates and about.
 

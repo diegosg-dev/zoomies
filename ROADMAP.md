@@ -9,7 +9,7 @@ marked **Diego** need a yes first: skip them, do the next one, and say so in the
 
 ## Where things stand (2026-12-25)
 
-Work goes on in **`main`** (0.24.0): Zoomies with the timeline editor, OBS live window,
+Work goes on in **`main`** (0.25.0): Zoomies with the timeline editor, OBS live window,
 face-and-screen views, speed improvements, and AI program tools. All older lines
 (`redesign-0.4`, `zoomies`, `zoomies-agent`, and the pre-redesign `main`) have been retired.
 
@@ -150,7 +150,7 @@ Do 2.3 (captions with real speech) before 3b.2.
 
 ## 3b3. More to record and to edit (Diego, 2026-12-29: "support for more diverse recording")
 
-- [ ] **Built on the branch `agent-tools-and-sources`:** a part of a screen, only the camera, and importing a video; texts, arrows, frames and spotlights,
+- [ ] **Built in 0.25.0:** a part of a screen, only the camera, and importing a video; texts, arrows, frames and spotlights,
   the loudness of a part, cutting a caption line, replacing a word, Duplicate, saving a picture. *Done when* each kind has been recorded once on
   Windows (TRY-ON-WINDOWS.md, 0000).
 - [ ] **Not built, to choose from:** background music under the whole video, joining two recordings, a phone or a second camera recorded at the same time.
@@ -172,7 +172,7 @@ controllable live". So the editor has a place to ask for changes, done by the us
   over MCP, connected in Settings. **More in 0.14.0:** it is warned about bad cuts, sees movement as a strip of pictures, knows what is
   selected, can stop a job, and is judged by 15 fixed wishes (`npm run score:ai`; so far only done by the Claude that wrote them, so no
   fair result yet). *Done when* Diego has changed one real video with it and Claude Code.
-  **More on 2026-12-29** (Diego: "support more mcp tools and better editing agency all around"): texts, marks and the loudness of a part through `edit`;
+  **More in 0.25.0** (Diego, 2026-12-29: "support more mcp tools and better editing agency all around"): texts, marks and the loudness of a part through `edit`;
   search in all recordings, hear how it is said (`listen`), try an edit before it is made, import, a second version, saved styles, save a picture.
 - [ ] **3c.1d Ask in the editor** (Diego, 2026-12-25). **Built in 0.16.0:** type a wish or take a ready one, watch it happen, one press undoes it; a first
   cut by itself after each recording, off at first; wishes for every video. *Done when* Diego has made one real video in which

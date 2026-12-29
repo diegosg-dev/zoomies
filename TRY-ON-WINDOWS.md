@@ -4,14 +4,14 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Download 0.24.0 from the releases page of the repository on GitHub (public since 2026-12-29).
-Install it with `Zoomies-Setup-0.24.0.exe`, or unpack `Zoomies-0.24.0-win.zip` and
+Download 0.25.0 from the releases page of the repository on GitHub (public since 2026-12-29).
+Install it with `Zoomies-Setup-0.25.0.exe`, or unpack `Zoomies-0.25.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
-## 0000. New things to record and edit (newer than 0.24.0, 10 minutes)
+## 0000. New things to record and edit (new in 0.25.0, 10 minutes)
 
-Not in 0.24.0 yet: this needs a build of the branch `agent-tools-and-sources`. None of the recording below has run on Windows.
+None of the recording below has run on Windows.
 
 1. **A part of a screen:** on the Record page choose a screen, press **Only a part**, draw a box and record ten seconds with a few clicks inside it.
    *Expected:* the video shows exactly that part, sharp, and the pointer and the zooms are where you clicked. Try it once more on a second
