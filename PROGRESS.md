@@ -1470,3 +1470,9 @@ Made on the branch `voiceover` from `main` (0.25.0 + PR #1); merged and released
 - **Editor & export:** record a replaceable voiceover (up to 5 minutes) starting at the playhead while the video plays muted, review/retake before saving, adjust Voiceover volume separately in **Sound**, preview aligned with the edited timeline, keep the take when duplicating a recording, and mix it after cuts on export (including silent videos).
 - **Checked:** 865/865 tests (110 files, including 5 new tests in `src/main/narration.test.ts`), typecheck, build, and `check:ui` (41 checks including Voiceover standalone recording, saving under Plans, opening a video into Voiceover, and recording/saving a take into `project.json` with Chromium's simulated microphone).
   **Not checked:** physical microphone capture, preview playback, and installing/updating on Windows (`TRY-ON-WINDOWS.md`, 00000).
+
+## Release v0.26.0 — 2027-01-02 (Diego: "push it to main and new release")
+
+- On the public releases page: installer, zip and `latest.yml`. Built on Linux with `CI=1` and the stand-in for `wine`, not signed.
+- **Checked:** 865/865 tests and typecheck on a clean `npm ci`; `check:ui` (41 checks including Voiceover standalone recording, saving under Plans, and recording/saving a video voiceover); `app.asar` matches all 44 built files with no local path in it; the installer's `app-64.7z` and the zip hold the packed app; NSIS CRC32 of installer (`b0a49ebb`) and embedded uninstaller (`412d35ef`); `latest.yml` sha512 and size; uploaded sizes and SHA-256 digests match the local files; the public update address answers with `0.26.0`.
+  **Not checked:** physical microphone capture, preview playback, and installing, updating and uninstalling on Windows (`TRY-ON-WINDOWS.md`, 00000).
