@@ -25,6 +25,7 @@ const IsWindowVisible = u32.func('bool __stdcall IsWindowVisible(intptr h)')
 const GetCursorPos = u32.func('bool __stdcall GetCursorPos(_Out_ PT *p)')
 const SetCursorPos = u32.func('bool __stdcall SetCursorPos(int x, int y)')
 const WindowFromPoint = u32.func('intptr __stdcall WindowFromPoint(PT p)')
+const GetAncestor = u32.func('intptr __stdcall GetAncestor(intptr h, uint32 f)')
 const GetAsyncKeyState = u32.func('int16 __stdcall GetAsyncKeyState(int k)')
 const keybdEvent = u32.func('void __stdcall keybd_event(uint8 vk, uint8 scan, uint32 f, uintptr e)')
 const mouseEvent = u32.func('void __stdcall mouse_event(uint32 f, uint32 x, uint32 y, uint32 d, uintptr e)')
@@ -126,7 +127,10 @@ const aimMadeUp = async (port: number, what: 'wheel' | 'click'): Promise<number 
 const aim = async (hwnd: bigint, act: () => Promise<void>): Promise<number | false | null> => {
   const at = { x: 480, y: 300 }
   ClientToScreen(hwnd, at)
-  const under = (): bigint => BigInt(WindowFromPoint(at) as number | bigint)
+  const under = (): bigint => {
+    const h = BigInt(WindowFromPoint(at) as number | bigint)
+    return h === 0n ? 0n : BigInt(GetAncestor(h, 2) as number | bigint)
+  }
   for (let i = 0; i < 40; i++) {
     const a = { x: 0, y: 0 }
     const back = { x: 0, y: 0 }
@@ -149,10 +153,7 @@ const aim = async (hwnd: bigint, act: () => Promise<void>): Promise<number | fal
         if (ours !== 0n && under() === ours) break
         await wait(25)
       }
-      if (ours === 0n || under() !== ours) {
-        console.log(`aim debug: ours=${ours}, under=${under()}, hwnd=${hwnd}`)
-        return false
-      }
+      if (ours === 0n || under() !== ours) return false
       await wait(100)
       const t = clockNow()
       await act()
