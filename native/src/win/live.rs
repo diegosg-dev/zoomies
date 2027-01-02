@@ -20,12 +20,11 @@ use windows::Graphics::SizeInt32;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Direct3D::D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 use windows::Win32::Graphics::Direct3D11::{
-    ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader, ID3D11RenderTargetView,
-    ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
-    D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
+    ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11RenderTargetView,
+    ID3D11ShaderResourceView, ID3D11Texture2D,
+    D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_SHADER_RESOURCE,
     D3D11_BUFFER_DESC, D3D11_CPU_ACCESS_WRITE, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_WRITE_DISCARD,
-    D3D11_RESOURCE_MISC_GENERATE_MIPS, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
-    D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT,
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R8_UNORM, DXGI_SAMPLE_DESC,
@@ -177,7 +176,7 @@ unsafe fn create_live_window(title: &str, x: i32, y: i32, w: u32, h: u32) -> Res
     Ok(hwnd)
 }
 
-/// GPU uploader that turns an NV12 frame into a single BGRA texture (with optional mipmaps).
+/// Lightweight NV12 GPU slot (Y R8_UNORM + UV R8G8_UNORM only — no BGRA intermediate texture).
 struct Nv12TextureSlot {
     width: u32,
     height: u32,
@@ -185,14 +184,10 @@ struct Nv12TextureSlot {
     y_srv: ID3D11ShaderResourceView,
     uv_tex: ID3D11Texture2D,
     uv_srv: ID3D11ShaderResourceView,
-    _bgra_tex: ID3D11Texture2D,
-    bgra_rtv: ID3D11RenderTargetView,
-    bgra_srv: ID3D11ShaderResourceView,
-    mipmaps: bool,
 }
 
 impl Nv12TextureSlot {
-    fn new(device: &ID3D11Device, width: u32, height: u32, mipmaps: bool) -> Result<Self, String> {
+    fn new(device: &ID3D11Device, width: u32, height: u32) -> Result<Self, String> {
         let width = (width & !1).max(2);
         let height = (height & !1).max(2);
         unsafe {
@@ -223,36 +218,6 @@ impl Nv12TextureSlot {
             let (y_tex, y_srv) = mk_plane(width, height, DXGI_FORMAT_R8_UNORM)?;
             let (uv_tex, uv_srv) = mk_plane(width / 2, height / 2, DXGI_FORMAT_R8G8_UNORM)?;
 
-            let bgra_desc = D3D11_TEXTURE2D_DESC {
-                Width: width,
-                Height: height,
-                MipLevels: if mipmaps { 0 } else { 1 },
-                ArraySize: 1,
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                Usage: D3D11_USAGE_DEFAULT,
-                BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
-                MiscFlags: if mipmaps {
-                    D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32
-                } else {
-                    0
-                },
-                ..Default::default()
-            };
-            let mut bgra_tex = None;
-            device
-                .CreateTexture2D(&bgra_desc, None, Some(&mut bgra_tex))
-                .map_err(|e| format!("CreateTexture2D(bgra slot): {e}"))?;
-            let bgra_tex = bgra_tex.ok_or("bgra slot null")?;
-            let mut bgra_rtv = None;
-            device
-                .CreateRenderTargetView(&bgra_tex, None, Some(&mut bgra_rtv))
-                .map_err(|e| format!("CreateRenderTargetView(bgra slot): {e}"))?;
-            let mut bgra_srv = None;
-            device
-                .CreateShaderResourceView(&bgra_tex, None, Some(&mut bgra_srv))
-                .map_err(|e| format!("CreateShaderResourceView(bgra slot): {e}"))?;
-
             Ok(Self {
                 width,
                 height,
@@ -260,23 +225,11 @@ impl Nv12TextureSlot {
                 y_srv,
                 uv_tex,
                 uv_srv,
-                _bgra_tex: bgra_tex,
-                bgra_rtv: bgra_rtv.ok_or("bgra rtv null")?,
-                bgra_srv: bgra_srv.ok_or("bgra srv null")?,
-                mipmaps,
             })
         }
     }
 
-    fn upload(
-        &self,
-        ctx: &ID3D11DeviceContext,
-        vs: &ID3D11VertexShader,
-        ps_nv12: &ID3D11PixelShader,
-        sampler: &ID3D11SamplerState,
-        nv12: &[u8],
-        gen_mips: bool,
-    ) -> Result<(), String> {
+    fn upload(&self, ctx: &ID3D11DeviceContext, nv12: &[u8]) -> Result<(), String> {
         let w = self.width as usize;
         let h = self.height as usize;
         let y_len = w * h;
@@ -284,47 +237,8 @@ impl Nv12TextureSlot {
             return Err("nv12 buffer too short".into());
         }
         unsafe {
-            // Upload Y and UV planes with UpdateSubresource (no D3D11_USAGE_DYNAMIC driver rename pool)
-            ctx.UpdateSubresource(
-                &self.y_tex,
-                0,
-                None,
-                nv12.as_ptr() as *const _,
-                w as u32,
-                0,
-            );
-            ctx.UpdateSubresource(
-                &self.uv_tex,
-                0,
-                None,
-                nv12[y_len..].as_ptr() as *const _,
-                w as u32,
-                0,
-            );
-
-            // GPU YUV -> BGRA conversion
-            let vp = D3D11_VIEWPORT {
-                TopLeftX: 0.0,
-                TopLeftY: 0.0,
-                Width: self.width as f32,
-                Height: self.height as f32,
-                MinDepth: 0.0,
-                MaxDepth: 1.0,
-            };
-            ctx.RSSetViewports(Some(&[vp]));
-            ctx.OMSetRenderTargets(Some(&[Some(self.bgra_rtv.clone())]), None);
-            ctx.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            ctx.VSSetShader(vs, None);
-            ctx.PSSetShader(ps_nv12, None);
-            ctx.PSSetSamplers(0, Some(&[Some(sampler.clone())]));
-            ctx.PSSetShaderResources(0, Some(&[Some(self.y_srv.clone()), Some(self.uv_srv.clone())]));
-            ctx.Draw(3, 0);
-            ctx.PSSetShaderResources(0, Some(&[None, None]));
-            ctx.OMSetRenderTargets(None, None);
-
-            if self.mipmaps && gen_mips {
-                ctx.GenerateMips(&self.bgra_srv);
-            }
+            ctx.UpdateSubresource(&self.y_tex, 0, None, nv12.as_ptr() as *const _, w as u32, 0);
+            ctx.UpdateSubresource(&self.uv_tex, 0, None, nv12[y_len..].as_ptr() as *const _, w as u32, 0);
             Ok(())
         }
     }
@@ -412,7 +326,6 @@ fn run_live_inner(
         };
 
         let vs = compile_vs(&device, "VSMain")?;
-        let ps_nv12 = compile_ps(&device, "PSNv12ToBgra")?;
         let ps_compose = compile_ps(&device, "PSCompose")?;
         let sampler = create_linear_sampler(&device)?;
 
@@ -431,8 +344,7 @@ fn run_live_inner(
             buf.ok_or("compose cb null")?
         };
 
-        let need_mips = cfg.style.backdrop_mode == 3 || cap_w > out_w;
-        let screen_slot = Nv12TextureSlot::new(&device, cap_w, cap_h, need_mips)?;
+        let screen_slot = Nv12TextureSlot::new(&device, cap_w, cap_h)?;
         let downscaler = GpuDownscaler::new(device.clone(), context.clone(), cap_w, cap_h, cfg.crop)?;
 
         // WGC capture with cursor disabled (Zoomies draws its own smooth pointer)
@@ -473,7 +385,6 @@ fn run_live_inner(
             swap_chain,
             back_rtv,
             vs,
-            ps_nv12,
             ps_compose,
             sampler,
             cb,
@@ -496,7 +407,6 @@ fn run_live_inner(
         swap_chain,
         back_rtv,
         vs,
-        ps_nv12,
         ps_compose,
         sampler,
         cb,
@@ -620,21 +530,10 @@ fn run_live_inner(
         // Upload delayed screen frame only when seq advances
         if let Some(entry) = screen_ring.at_or_earliest(target_t) {
             if entry.seq != uploaded_screen_seq {
-                if entry.value.decompress_into(&mut nv12_work).is_ok() {
-                    let need_mips = cfg.style.backdrop_mode == 3 || cap_w > out_w;
-                    if screen_slot
-                        .upload(
-                            &context,
-                            &vs,
-                            &ps_nv12,
-                            &sampler,
-                            &nv12_work,
-                            need_mips,
-                        )
-                        .is_ok()
-                    {
-                        uploaded_screen_seq = entry.seq;
-                    }
+                if entry.value.decompress_into(&mut nv12_work).is_ok()
+                    && screen_slot.upload(&context, &nv12_work).is_ok()
+                {
+                    uploaded_screen_seq = entry.seq;
                 }
             }
         }
@@ -651,20 +550,11 @@ fn run_live_inner(
                             .map(|s| s.width != cw || s.height != ch)
                             .unwrap_or(true);
                         if need_new {
-                            webcam_slot = Nv12TextureSlot::new(&device, cw, ch, false).ok();
+                            webcam_slot = Nv12TextureSlot::new(&device, cw, ch).ok();
                         }
                         if let Some(ref slot) = webcam_slot {
                             if entry.value.decompress_into(&mut scratch_cam_nv12).is_ok()
-                                && slot
-                                    .upload(
-                                        &context,
-                                        &vs,
-                                        &ps_nv12,
-                                        &sampler,
-                                        &scratch_cam_nv12,
-                                        false,
-                                    )
-                                    .is_ok()
+                                && slot.upload(&context, &scratch_cam_nv12).is_ok()
                             {
                                 uploaded_cam_seq = entry.seq;
                                 has_webcam_frame = true;
@@ -718,16 +608,25 @@ fn run_live_inner(
                     context.PSSetShader(&ps_compose, None);
                     context.PSSetConstantBuffers(0, Some(&[Some(cb.clone())]));
                     context.PSSetSamplers(0, Some(&[Some(sampler.clone())]));
-                    let cam_srv = webcam_slot
+                    let cam_y = webcam_slot
                         .as_ref()
-                        .map(|s| s.bgra_srv.clone())
-                        .unwrap_or_else(|| screen_slot.bgra_srv.clone());
+                        .map(|s| s.y_srv.clone())
+                        .unwrap_or_else(|| screen_slot.y_srv.clone());
+                    let cam_uv = webcam_slot
+                        .as_ref()
+                        .map(|s| s.uv_srv.clone())
+                        .unwrap_or_else(|| screen_slot.uv_srv.clone());
                     context.PSSetShaderResources(
                         0,
-                        Some(&[Some(screen_slot.bgra_srv.clone()), Some(cam_srv)]),
+                        Some(&[
+                            Some(screen_slot.y_srv.clone()),
+                            Some(screen_slot.uv_srv.clone()),
+                            Some(cam_y),
+                            Some(cam_uv),
+                        ]),
                     );
                     context.Draw(3, 0);
-                    context.PSSetShaderResources(0, Some(&[None, None]));
+                    context.PSSetShaderResources(0, Some(&[None, None, None, None]));
                     context.OMSetRenderTargets(None, None);
                     if swap_chain.Present(1, DXGI_PRESENT(0)).is_ok() {
                         presented = true;

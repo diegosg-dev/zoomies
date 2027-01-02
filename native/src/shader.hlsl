@@ -43,26 +43,7 @@ float2 PSDownscaleUV(VSOut i) : SV_Target {
     return clamp(float2(cb, cr), 16.0 / 255.0, 240.0 / 255.0);
 }
 
-// ---------- NV12 (BT.709 TV range) -> BGRA ----------
-
-Texture2D<float>  u_yPlane  : register(t0);
-Texture2D<float2> u_uvPlane : register(t1);
-
-float4 PSNv12ToBgra(VSOut i) : SV_Target {
-    float y = u_yPlane.SampleLevel(u_linSamp, i.uv, 0.0);
-    float2 uv = u_uvPlane.SampleLevel(u_linSamp, i.uv, 0.0);
-    float l = 1.16438356 * (y - (16.0 / 255.0));
-    float cb = uv.x - (128.0 / 255.0);
-    float cr = uv.y - (128.0 / 255.0);
-    float3 rgb = saturate(float3(
-        l + 1.79274107 * cr,
-        l - 0.21324861 * cb - 0.53290933 * cr,
-        l + 2.11240179 * cb
-    ));
-    return float4(rgb, 1.0);
-}
-
-// ---------- Phase 2: Full-scene compositor (mirrors optics.ts COMPOSE_FRAGMENT) ----------
+// ---------- Phase 2: Full-scene compositor (direct NV12 -> RGB, mirrors optics.ts COMPOSE_FRAGMENT) ----------
 
 cbuffer ComposeParams : register(b0) {
     float2 u_out;
@@ -100,14 +81,33 @@ cbuffer ComposeParams : register(b0) {
     float4 u_cursorTrail;    // firstLen, totalLen, 0, 0
 };
 
-Texture2D u_screen : register(t0);
-Texture2D u_cam    : register(t1);
+Texture2D<float>  u_screenY  : register(t0);
+Texture2D<float2> u_screenUV : register(t1);
+Texture2D<float>  u_camY     : register(t2);
+Texture2D<float2> u_camUV    : register(t3);
 SamplerState u_mipSamp : register(s0);
 
 static const float SHARPNESS = 1.10;
 
+float3 yuvToRgb(float y, float2 uv) {
+    float l = 1.16438356 * (y - (16.0 / 255.0));
+    float cb = uv.x - (128.0 / 255.0);
+    float cr = uv.y - (128.0 / 255.0);
+    return saturate(float3(
+        l + 1.79274107 * cr,
+        l - 0.21324861 * cb - 0.53290933 * cr,
+        l + 2.11240179 * cb
+    ));
+}
+
+float3 sampleScreenUv(float2 uv) {
+    float y = u_screenY.SampleLevel(u_mipSamp, uv, 0.0);
+    float2 c = u_screenUV.SampleLevel(u_mipSamp, uv, 0.0);
+    return yuvToRgb(y, c);
+}
+
 float3 plainSample(float2 p) {
-    return u_screen.SampleLevel(u_mipSamp, p / u_screenSize, u_optics.z).rgb;
+    return sampleScreenUv(p / u_screenSize);
 }
 
 float2 wInner(float a) {
@@ -142,39 +142,41 @@ float3 crispSample(float2 p) {
     int y2 = clamp(b.y + 1, 0, last.y);
     int y3 = clamp(b.y + 2, 0, last.y);
 
-    float3 c0 = u_screen.Load(int3(x0, y0, 0)).rgb;
-    float3 c1 = u_screen.Load(int3(x1, y0, 0)).rgb;
-    float3 c2 = u_screen.Load(int3(x2, y0, 0)).rgb;
-    float3 c3 = u_screen.Load(int3(x3, y0, 0)).rgb;
-    float3 curve = (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy0.x;
-    float3 broad = (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy0.y;
+    float c0 = u_screenY.Load(int3(x0, y0, 0));
+    float c1 = u_screenY.Load(int3(x1, y0, 0));
+    float c2 = u_screenY.Load(int3(x2, y0, 0));
+    float c3 = u_screenY.Load(int3(x3, y0, 0));
+    float curve = (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy0.x;
+    float broad = (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy0.y;
 
-    c0 = u_screen.Load(int3(x0, y1, 0)).rgb;
-    c1 = u_screen.Load(int3(x1, y1, 0)).rgb;
-    c2 = u_screen.Load(int3(x2, y1, 0)).rgb;
-    c3 = u_screen.Load(int3(x3, y1, 0)).rgb;
-    float3 low = min(c1, c2);
-    float3 high = max(c1, c2);
+    c0 = u_screenY.Load(int3(x0, y1, 0));
+    c1 = u_screenY.Load(int3(x1, y1, 0));
+    c2 = u_screenY.Load(int3(x2, y1, 0));
+    c3 = u_screenY.Load(int3(x3, y1, 0));
+    float low = min(c1, c2);
+    float high = max(c1, c2);
     curve += (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy1.x;
     broad += (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy1.y;
 
-    c0 = u_screen.Load(int3(x0, y2, 0)).rgb;
-    c1 = u_screen.Load(int3(x1, y2, 0)).rgb;
-    c2 = u_screen.Load(int3(x2, y2, 0)).rgb;
-    c3 = u_screen.Load(int3(x3, y2, 0)).rgb;
+    c0 = u_screenY.Load(int3(x0, y2, 0));
+    c1 = u_screenY.Load(int3(x1, y2, 0));
+    c2 = u_screenY.Load(int3(x2, y2, 0));
+    c3 = u_screenY.Load(int3(x3, y2, 0));
     low = min(low, min(c1, c2));
     high = max(high, max(c1, c2));
     curve += (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy2.x;
     broad += (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy2.y;
 
-    c0 = u_screen.Load(int3(x0, y3, 0)).rgb;
-    c1 = u_screen.Load(int3(x1, y3, 0)).rgb;
-    c2 = u_screen.Load(int3(x2, y3, 0)).rgb;
-    c3 = u_screen.Load(int3(x3, y3, 0)).rgb;
+    c0 = u_screenY.Load(int3(x0, y3, 0));
+    c1 = u_screenY.Load(int3(x1, y3, 0));
+    c2 = u_screenY.Load(int3(x2, y3, 0));
+    c3 = u_screenY.Load(int3(x3, y3, 0));
     curve += (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy3.x;
     broad += (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy3.y;
 
-    return clamp(curve + (curve - broad) * SHARPNESS, low, high);
+    float ySharp = clamp(curve + (curve - broad) * SHARPNESS, low, high);
+    float2 uvChroma = u_screenUV.SampleLevel(u_mipSamp, p / u_screenSize, 0.0);
+    return yuvToRgb(ySharp, uvChroma);
 }
 
 float sdRoundBox(float2 p, float4 rect, float rad) {
@@ -196,7 +198,15 @@ float wallpaperFade(float d) {
 float3 evalBackdrop(float2 outUv) {
     int mode = (int)round(u_mode.z);
     if (mode == 3) {
-        return u_screen.SampleLevel(u_mipSamp, outUv, 6.0).rgb * (1.0 - u_mode.w);
+        float2 off = float2(0.035, 0.035);
+        float3 b = (
+            sampleScreenUv(outUv) +
+            sampleScreenUv(outUv + float2(-off.x, -off.y)) +
+            sampleScreenUv(outUv + float2( off.x, -off.y)) +
+            sampleScreenUv(outUv + float2(-off.x,  off.y)) +
+            sampleScreenUv(outUv + float2( off.x,  off.y))
+        ) * 0.2;
+        return b * (1.0 - u_mode.w);
     }
     if (mode == 1) {
         float t = saturate(dot(outUv, float2(0.7, 0.7)));
@@ -227,6 +237,12 @@ float boxShadowAlpha(float2 px, float4 rect, float rad, float blurPx, float offs
     return saturate(falloff) * alpha;
 }
 
+float3 sampleCamUv(float2 uv) {
+    float y = u_camY.SampleLevel(u_mipSamp, uv, 0.0);
+    float2 c = u_camUV.SampleLevel(u_mipSamp, uv, 0.0);
+    return yuvToRgb(y, c);
+}
+
 float3 sampleWebcam(float2 px, float4 rect) {
     float2 uv = (px - rect.xy) / rect.zw;
     if (u_camParams.z > 0.5) uv.x = 1.0 - uv.x;
@@ -234,13 +250,13 @@ float3 sampleWebcam(float2 px, float4 rect) {
     if (u_camExtra.y > 0.0) {
         float2 d = (u_camUv.zw / rect.zw) * 0.25;
         return (
-            u_cam.SampleLevel(u_mipSamp, base + float2(-d.x, -d.y), 0.0).rgb +
-            u_cam.SampleLevel(u_mipSamp, base + float2( d.x, -d.y), 0.0).rgb +
-            u_cam.SampleLevel(u_mipSamp, base + float2(-d.x,  d.y), 0.0).rgb +
-            u_cam.SampleLevel(u_mipSamp, base + float2( d.x,  d.y), 0.0).rgb
+            sampleCamUv(base + float2(-d.x, -d.y)) +
+            sampleCamUv(base + float2( d.x, -d.y)) +
+            sampleCamUv(base + float2(-d.x,  d.y)) +
+            sampleCamUv(base + float2( d.x,  d.y))
         ) * 0.25;
     }
-    return u_cam.SampleLevel(u_mipSamp, base, 0.0).rgb;
+    return sampleCamUv(base);
 }
 
 // Signed distance to the Zoomies arrow pointer polygon (matches ARROW in scene.ts).
@@ -349,7 +365,7 @@ float4 PSCompose(VSOut i) : SV_Target {
                 float2 uv = a * invSize + uvStep * 0.5;
                 [loop]
                 for (int s = 0; s < samples; s++) {
-                    swept += u_screen.SampleLevel(u_mipSamp, uv, u_optics.z).rgb;
+                    swept += sampleScreenUv(uv);
                     uv += uvStep;
                 }
                 swept *= invN;
