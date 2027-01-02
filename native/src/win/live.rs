@@ -440,7 +440,8 @@ fn run_live_inner(
             buf.ok_or("compose cb null")?
         };
 
-        let screen_slot = Nv12TextureSlot::new(&device, cap_w, cap_h, true)?;
+        let need_mips = cfg.style.backdrop_mode == 3 || cap_w > out_w;
+        let screen_slot = Nv12TextureSlot::new(&device, cap_w, cap_h, need_mips)?;
         let downscaler = GpuDownscaler::new(device.clone(), context.clone(), cap_w, cap_h, cfg.crop)?;
 
         // WGC capture with cursor disabled (Zoomies draws its own smooth pointer)
@@ -535,8 +536,8 @@ fn run_live_inner(
         .map(|dev| WebcamCapture::start(dev, clock_start, Arc::clone(out)));
     let mut webcam_slot: Option<Nv12TextureSlot> = None;
 
-    // 1-second delay ring (up to 75 unique frames = ~10-40 MB LZ4-compressed NV12)
-    let mut screen_ring: DelayRing<CompressedNv12> = DelayRing::new(75);
+    // 1-second delay ring (up to 64 unique frames = ~10-35 MB LZ4-compressed NV12)
+    let mut screen_ring: DelayRing<CompressedNv12> = DelayRing::new(64);
     let mut cap_nv12 = vec![0u8; (cap_w as usize) * (cap_h as usize) * 3 / 2];
     let mut scratch_screen_nv12 = Vec::new();
     let mut scratch_cam_nv12 = Vec::new();
@@ -674,6 +675,7 @@ fn run_live_inner(
 
         // Composite frame with latest TypeScript pose
         let pose_opt = latest_pose.lock().ok().and_then(|g| g.clone());
+        let mut presented = false;
         if uploaded_screen_seq > 0 {
             if let Some(ref pose) = pose_opt {
                 let constants = build_compose_constants(
@@ -725,7 +727,9 @@ fn run_live_inner(
                     context.Draw(3, 0);
                     context.PSSetShaderResources(0, Some(&[None, None]));
                     context.OMSetRenderTargets(None, None);
-                    let _ = swap_chain.Present(1, DXGI_PRESENT(0));
+                    if swap_chain.Present(1, DXGI_PRESENT(0)).is_ok() {
+                        presented = true;
+                    }
                 }
             }
         }
@@ -748,9 +752,13 @@ fn run_live_inner(
             fps_since = Instant::now();
         }
 
-        let elapsed = tick_start.elapsed();
-        if elapsed < frame_period {
-            thread::sleep(frame_period - elapsed);
+        // Present(1) already waits for VSync; sleeping after it with Windows' 15.6 ms timer tick
+        // can overshoot by a full frame and drop 60 fps down to ~52 fps.
+        if !presented {
+            let elapsed = tick_start.elapsed();
+            if elapsed < frame_period {
+                thread::sleep(frame_period - elapsed);
+            }
         }
     }
 
@@ -761,6 +769,8 @@ fn run_live_inner(
     let _ = session.Close();
     let _ = pool.Close();
     unsafe {
+        context.ClearState();
+        context.Flush();
         let _ = DestroyWindow(hwnd);
     }
 

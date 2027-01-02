@@ -18,7 +18,7 @@ import { LiveFace } from '../../shared/stream/face'
 import { displayOf, resolveTarget, windowFinder } from '../capture/backend'
 import { followWindows, watchInput, type InputArea } from '../capture/inputRecorder'
 import { windowsApi } from '../capture/windowsApi'
-import { buildNativeLiveStyle, nativeHelper, type NativeLiveHandle, type NativePoseClick, type NativePoseCursor, type NativePoseWebcam } from '../nativeHelper'
+import { buildNativeLiveStyle, createNativeHelper, disposeNativeHelper, findNativeHelper, type NativeHelperClient, type NativeLiveHandle, type NativePoseClick, type NativePoseCursor, type NativePoseWebcam } from '../nativeHelper'
 import { clockNow, startScreenVideo, type ScreenVideo } from './streamVideo'
 
 /** OBS finds the window by this title, so it must never change. */
@@ -62,6 +62,7 @@ const even = (n: number): number => Math.max(2, 2 * Math.floor(n / 2))
  */
 export class StreamWindow {
   private win: BrowserWindow | null = null
+  private nativeClient: NativeHelperClient | null = null
   private nativeLive: NativeLiveHandle | null = null
   private video: ScreenVideo | null = null
   private release: Array<() => void> = []
@@ -145,7 +146,7 @@ export class StreamWindow {
   }
 
   private async open(source: CaptureSource, look: StreamLook): Promise<void> {
-    if (process.platform === 'win32' && process.env.ZOOMIES_NATIVE_LIVE !== '0' && nativeHelper()) {
+    if (process.platform === 'win32' && process.env.ZOOMIES_NATIVE_LIVE !== '0' && findNativeHelper()) {
       try {
         await this.openNative(source, look)
         return
@@ -160,6 +161,10 @@ export class StreamWindow {
           this.nativeLive = null
           await h.stop().catch(() => undefined)
         }
+        if (this.nativeClient) {
+          this.nativeClient.dispose()
+          this.nativeClient = null
+        }
       }
     }
     await this.openChromium(source, look)
@@ -167,8 +172,11 @@ export class StreamWindow {
 
   /** Phase 2: Native Win32/D3D11 OBS window driven by TypeScript StreamDirector + LiveFace (~350 MB less RAM). */
   private async openNative(source: CaptureSource, look: StreamLook): Promise<void> {
-    const helper = nativeHelper()
+    // Release the idle start-screen preview helper while Live runs so only one helper process exists.
+    disposeNativeHelper()
+    const helper = createNativeHelper()
     if (!helper) throw new Error('native helper absent')
+    this.nativeClient = helper
     const { target } = await resolveTarget(source)
     const api = await windowsApi()
     const shown = source.kind === 'screen' ? displayOf(source).id : null
@@ -506,9 +514,10 @@ export class StreamWindow {
   }
 
   async stop(error?: string): Promise<void> {
-    const { win, nativeLive, video, release } = this
+    const { win, nativeLive, nativeClient, video, release } = this
     this.win = null
     this.nativeLive = null
+    this.nativeClient = null
     this.video = null
     this.steering = null
     this.tellView = null
@@ -516,6 +525,7 @@ export class StreamWindow {
     this.release = []
     for (const r of release) r()
     if (nativeLive) await nativeLive.stop().catch(() => undefined)
+    nativeClient?.dispose()
     if (win && !win.isDestroyed()) {
       // Ask the stream renderer to close its VideoDecoder, VideoFrames and WebGL context
       // before destroying the window so GPU memory is released back to the OS immediately.

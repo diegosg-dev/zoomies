@@ -488,6 +488,12 @@ export class NativeHelperClient {
 let singleton: NativeHelperClient | null = null
 let searched = false
 
+/** Create a dedicated helper process (used by Live so exiting returns 100% of its D3D11/DXGI commit to Windows). */
+export function createNativeHelper(): NativeHelperClient | null {
+  const bin = findNativeHelper()
+  return bin ? new NativeHelperClient(bin) : null
+}
+
 /** Lazily resolved singleton client for `zoomies-native.exe`, or `null` when absent/disabled. */
 export function nativeHelper(): NativeHelperClient | null {
   if (!searched) {
