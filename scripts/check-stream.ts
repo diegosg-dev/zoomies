@@ -149,7 +149,10 @@ const aim = async (hwnd: bigint, act: () => Promise<void>): Promise<number | fal
         if (ours !== 0n && under() === ours) break
         await wait(25)
       }
-      if (ours === 0n || under() !== ours) return false
+      if (ours === 0n || under() !== ours) {
+        console.log(`aim debug: ours=${ours}, under=${under()}, hwnd=${hwnd}`)
+        return false
+      }
       await wait(100)
       const t = clockNow()
       await act()

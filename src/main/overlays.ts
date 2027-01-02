@@ -397,6 +397,8 @@ export class Aim {
           win.setBounds(at)
           this.send('aim:shown', this.camera())
           win.showInactive()
+          // Re-assert HWND_TOPMOST after showInactive so Aim climbs above other topmost windows.
+          win.setAlwaysOnTop(true, 'screen-saver')
           win.moveTop()
         })
       } else {
