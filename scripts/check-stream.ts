@@ -148,7 +148,8 @@ const LISTEN = `(() => {
 
 /** Holds Ctrl+Alt over the test window and uses the mouse. Null when that was not possible; false when nothing came to take the mouse. */
 const aim = async (port: number, name: string, hwnd: bigint, act: () => Promise<void>): Promise<number | false | null> => {
-  const at = { x: 480, y: 300 }
+  // just beside the red square: close up the camera goes to the pointer, and all of the square has to be in the picture to be measured
+  const at = { x: 780, y: 450 }
   ClientToScreen(hwnd, at)
   const under = (): bigint => {
     const h = BigInt(WindowFromPoint(at) as number | bigint)
