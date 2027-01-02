@@ -1476,3 +1476,18 @@ Made on the branch `voiceover` from `main` (0.25.0 + PR #1); merged and released
 - On the public releases page: installer, zip and `latest.yml`. Built on Linux with `CI=1` and the stand-in for `wine`, not signed.
 - **Checked:** 865/865 tests and typecheck on a clean `npm ci`; `check:ui` (41 checks including Voiceover standalone recording, saving under Plans, and recording/saving a video voiceover); `app.asar` matches all 44 built files with no local path in it; the installer's `app-64.7z` and the zip hold the packed app; NSIS CRC32 of installer (`b0a49ebb`) and embedded uninstaller (`412d35ef`); `latest.yml` sha512 and size; uploaded sizes and SHA-256 digests match the local files; the public update address answers with `0.26.0`.
   **Not checked:** physical microphone capture, preview playback, and installing, updating and uninstalling on Windows (`TRY-ON-WINDOWS.md`, 00000).
+
+## Less memory: a small native program for Windows — 2027-01-02 (Diego: "SPEED 10X IMPROVEMENT AND RAM USAGE", "merge to main")
+
+Made on the branch `speed-and-native`; merged into `main`, **not released**.
+
+- **`native/` (Rust) makes `zoomies-native.exe`:** pictures of the sources, the picture on the start screen, the level of the microphone, and the window "Zoomies Live" for OBS.
+  The camera stays in TypeScript and sends its position for every picture. Without the program everything runs as before. `npm run build:native` on Windows;
+  `ZOOMIES_NATIVE_LIVE=0` uses the old window for OBS, `ZOOMIES_NATIVE_HELPER=0` turns all of it off.
+- **Measured on Diego's laptop** (`check:load`, off and on, average / peak): start screen 469/526 → 364/404 MB, live 696/765 → 333/338 MB, start screen after live 550/586 → 347/376 MB.
+  Export 1080p60 with camera: 2.60x as fast as playing it (1.86x on 2026-12-25).
+- **Fixed, Ctrl+Alt:** a click did nothing when Windows lost its press, which happened once the aiming window had been hidden and shown again.
+- **Checked:** 870/870 tests, typecheck, build, 7/7 Rust tests; `check:stream` on the laptop with the new and the old window, all ok.
+- **Not checked:** the webcam in the new window with a real camera, OBS itself, NVIDIA and AMD.
+- **Before the next release:** `zoomies-native.exe` has to be in `.tools/win/native`. It is not in git, and an installer built on Linux without it silently uses the old window.
+- **Open:** the new window keeps 64 pictures for the delay of 1 s. On a screen with 120 Hz or more that may be too few, and the delay too short (read in the code, not tried).

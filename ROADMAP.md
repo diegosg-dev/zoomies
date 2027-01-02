@@ -199,7 +199,7 @@ controllable live". So the editor has a place to ask for changes, done by the us
 
 ## 4. Light and fast
 
-- [ ] **4.1 Live under 450 MB.** Improved from 732-775 MB / 8 processes to 695 MB avg (745 MB peak) / 6 processes at 60 fps and 3.6% CPU (2026-12-25). Going under 450 MB means moving `Zoomies Live` out of Chromium into a small native Win32 D3D11 + WGC helper — see `NATIVE-HELPER.md` (Phase 2). *Done when* it is under 450 MB without torn pictures, or shown not to be worth it.
+- [ ] **4.1 Live under 450 MB.** Improved from 732-775 MB / 8 processes to 695 MB avg (745 MB peak) / 6 processes at 60 fps and 3.6% CPU (2026-12-25). Going under 450 MB means moving `Zoomies Live` out of Chromium into a small native Win32 D3D11 + WGC helper — see `NATIVE-HELPER.md` (Phase 2). *Done when* it is under 450 MB without torn pictures, or shown not to be worth it. *2027-01-02:* 333 MB, 338 MB at most, with `zoomies-native.exe` (PROGRESS.md); open: a real webcam in it, and the program in the release.
 - [ ] **4.2 Export with webcam twice as fast.** It took 95 s where the same video without
   one took 35 s. *Done when* it takes under 50 s, with the same picture.
   A fifth faster in 0.12.2; single-pass WebGL2 compositor + zero-copy `VideoFrame` export built on 2026-12-25 took `check:speed` 1080p60 webcam export from 17.4 s (1.00x) to 9.4 s (1.86x realtime). Needs a real 2:23 test clip to confirm under 50 s and tick off.
