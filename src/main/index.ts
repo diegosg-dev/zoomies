@@ -247,6 +247,7 @@ const aiming = {
   },
   update: (s: LiveState) => aim.update(s),
   input: (e: LiveInput) => aim.input(e),
+  wheel: (steps: number, x: number, y: number) => aim.wheelFallback(steps, x, y),
   close: () => aim.close()
 }
 /** Keys that work in every program, for as long as there is something for them to do. */

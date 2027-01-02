@@ -44,7 +44,7 @@ interface Deps {
   onZoom(zoom: HeldZoom | null): void
   onView(view: SceneView | null): void
   /** the see-through window for aiming, there while Ctrl and Alt are held */
-  aim: { open(source: CaptureSource, s: LiveState): Promise<void>; update(s: LiveState): void; input(e: LiveInput): void; close(): void }
+  aim: { open(source: CaptureSource, s: LiveState): Promise<void>; update(s: LiveState): void; input(e: LiveInput): void; wheel?(steps: number, x: number, y: number): void; close(): void }
   onStatus(s: StreamStatus): void
 }
 
@@ -408,7 +408,9 @@ export class StreamWindow {
       if (e.type === 'move') tell({ t, type: 'move', x: e.x, y: e.y })
       else if (e.type === 'down' || e.type === 'up') tell({ t, type: e.type, x: e.x, y: e.y, button: e.button })
       else if (e.type === 'typing' || e.type === 'scroll') tell({ t, type: e.type })
-    }, (at) => tell({ t: at / 1000, type: 'leave' }), windows.press)
+    }, (at) => tell({ t: at / 1000, type: 'leave' }), windows.press, (w) => {
+      this.deps.aim.wheel?.(-w.dy, w.x / size.width, w.y / size.height)
+    })
     this.release.push(stopInput)
     if (target.hwnd) {
       const follow = setInterval(() => (area = api.windowArea(target.hwnd!) ?? area), 100)
