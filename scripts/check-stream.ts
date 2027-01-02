@@ -332,8 +332,9 @@ const main = async (): Promise<void> => {
     else if (wheeled === false || clickedBack === false) check('holding Ctrl+Alt gives the mouse to the zoom', false)
     else {
       const [first, closer, whole] = [red(wheeled + 0.1), red(wheeled + 2.4), red(clickedBack + 2.5)]
-      check(`${how} wheel zoom closer`, closer > first * 1.6, `${Math.sqrt(closer / first).toFixed(1)} times`)
       const square = (w * (40 / 960)) ** 2 * 0.83
+      if (!(closer > first * 1.6)) console.log(`wheel debug: first=${first}, closer=${closer}, whole=${whole}, square=${square.toFixed(1)}, clicked=${clicked?.toFixed(2)}, wheeled=${wheeled.toFixed(2)}, clickedBack=${clickedBack.toFixed(2)}`)
+      check(`${how} wheel zoom closer`, closer > first * 1.6, `${Math.sqrt(closer / first).toFixed(1)} times`)
       check(`${how} click show the whole picture again`, whole > square * 0.5 && whole < square * 1.3 && whole < closer / 1.6, `${Math.sqrt(closer / whole).toFixed(1)} times wider`)
       if (!madeUp) check('the program below gets none of it', passed === 1, `${passed} click in all`)
       keep.push(['wheel', wheeled + 2.4], ['back', clickedBack + 2.5])
