@@ -1,3 +1,4 @@
+import { takeFile } from './audio/narration'
 import { MOST_TOPICS_TEXT, parseTopics } from './recorder/topics'
 
 /**
@@ -20,6 +21,8 @@ export interface VideoPlan {
   by?: string
   /** folder names of what was filmed for it, the newest last */
   recordings: string[]
+  /** saved voiceover take file in userData */
+  take?: string
 }
 
 export interface PlanList {
@@ -70,6 +73,7 @@ export function sanitizePlans(v: unknown): PlanList {
       topics: typeof p.topics === 'string' ? p.topics.slice(0, MOST_TOPICS_TEXT) : '',
       state: PLAN_STATES.find((s) => s === p.state) ?? 'idea',
       ...(typeof p.by === 'string' && p.by ? { by: p.by.slice(0, 40) } : {}),
+      ...(takeFile(p.take) ? { take: p.take } : {}),
       recordings: (Array.isArray(p.recordings) ? p.recordings : []).filter((r): r is string => typeof r === 'string' && /^[\w-]+$/.test(r)).slice(-MOST_RECORDINGS)
     }]
   }).slice(0, MOST_PLANS)

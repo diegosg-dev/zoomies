@@ -1,6 +1,7 @@
 import { useComputed } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { Voiceover } from './narration'
 import { retext } from '../shared/ai/apply'
 import { LANGUAGES } from '../shared/captions/languages'
 import { changeCamera, resetCamera } from '../shared/edit/cameraMoves'
@@ -583,6 +584,23 @@ function Sound({ session }: P) {
     : { making: 'Listening to your recording…', cleaned: 'Found some and took it out', ready: 'None found in this recording', failed: 'This did not work; you hear the recording as it is' }[voice.value]
   return (
     <>
+      <Group title="Voiceover">
+        <Voiceover session={session} />
+        {project.value.narration && (
+          <>
+            <p class="fine">Starts at {clock(project.value.narration.start, 1)} in the finished video.</p>
+            <Slider
+              label="Voiceover"
+              value={project.value.narration.gain}
+              min={0}
+              max={2}
+              normal={1}
+              show={level}
+              onChange={(gain) => session.edit((p) => ({ ...p, narration: { ...p.narration!, gain } }), 'narration-gain')}
+            />
+          </>
+        )}
+      </Group>
       {session.selection.value?.kind === 'range' && <PartVolume session={session} />}
       {micAudio && (
         <Group title="Your voice">

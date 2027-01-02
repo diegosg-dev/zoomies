@@ -83,6 +83,7 @@ export class EditorSession {
   readonly voice = signal<VoiceState>('making')
   readonly peaks = signal<{ mic?: Float32Array; system?: Float32Array; perSec: number }>({ perSec: 1 })
   readonly selection = signal<Selection>(null)
+  openVoiceover = false
   readonly panel = signal<Panel>('look')
   readonly captioning = signal<CaptionProgress | null>(null)
   readonly modelBytes

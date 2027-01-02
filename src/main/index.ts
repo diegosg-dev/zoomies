@@ -15,6 +15,7 @@ import { readRecordingMeta, RECORDING_FILES, type RecordingMeta } from '../share
 import { sanitizeCaptions, sanitizeProject } from '../shared/recording/project'
 import { shortOf } from '../shared/edit/short'
 import { importVideo, IMPORT_TYPES } from './importVideo'
+import { saveTake } from './narration'
 import { makeShort, makeVersion } from './shorts'
 import { AI_FILES, requestFor } from '../shared/ai/guide'
 import { overviewOf } from '../shared/ai/overview'
@@ -717,6 +718,29 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('topics:get', () => topics.get())
   ipcMain.handle('topics:save', (_e, text: unknown) => topics.save(String(text)))
+  const takeDir = app.getPath('userData')
+  ipcMain.handle('recording:narration', async (_e, dir: string, bytes: Uint8Array) =>
+    saveTake((await recordingAt(dir)).dir, bytes))
+  ipcMain.handle('plans:take', async (_e, id: string) => {
+    const file = plans.get().plans.find((p) => p.id === id)?.take
+    if (!file) throw new Error('No voice recording for this plan.')
+    return new Uint8Array(await readFile(join(takeDir, file)))
+  })
+  ipcMain.handle('plans:setTake', async (_e, id: string | null, bytes: Uint8Array | null, title?: string) => {
+    const file = bytes === null ? null : await saveTake(takeDir, bytes)
+    try {
+      if (id !== null) {
+        const { list, old } = await plans.setTake(id, file)
+        if (old) await rm(join(takeDir, old), { force: true }).catch(() => undefined)
+        return list
+      }
+      if (!file) throw new Error('Record a take first.')
+      return await plans.createWithTake(String(title ?? ''), file)
+    } catch (e) {
+      if (file) await rm(join(takeDir, file), { force: true }).catch(() => undefined)
+      throw e
+    }
+  })
   ipcMain.handle('plans:get', () => plans.get())
   ipcMain.handle('plans:change', async (_e, ask: PlanChange) => (await plans.change(ask, null)).list)
   ipcMain.handle('text:copy', (_e, text: unknown) => clipboard.writeText(String(text).slice(0, 20000)))

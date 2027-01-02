@@ -19,7 +19,9 @@ the video and ready to paste for YouTube. Save a look you like and use it for th
 **Your voice:** fans, typing and hum are taken out where there are any, and your voice comes out as loud as in other videos, evenly all
 the way through. What you recorded stays as it is; both can be switched off under Sound.
 
-**Three places, one menu:** Record, Planned and Recorded are each a click away on the left, and nothing is further down the page.
+**Four places, one menu:** Record, Planned, Recorded and Voiceover are each a click away on the left, and nothing is further down the page.
+
+**Voiceover:** open **Voiceover** in the left menu to record just your voice, follow a planned video's notes while recording, or speak over an existing recording or imported Short (the picture plays muted while you talk). Standalone takes are saved under **Plans** and can be pulled into any video later. In the editor's **Sound** panel, move the playhead where you want to speak, record or choose a planned take, preview it, adjust its volume separately from the original sound, and export it mixed on top of the edited timeline. Each video or plan holds one replaceable take of up to five minutes.
 
 **Planned videos:** keep your video ideas under Planned, each with what it is about, what to say and how far it is. Any AI program
 connected in Settings can suggest some and work them out ("suggest five videos and plan them in Zoomies"), and remove those you no longer want.
@@ -75,12 +77,12 @@ before it is made, import a video, make a second version, use your saved styles 
 
 ## Install it
 
-Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.25.0.exe`: it
+Windows 11, or Windows 10 version 2004 and later. Open `Zoomies-Setup-0.26.0.exe`: it
 installs without questions or administrator rights and starts Zoomies. Windows may
 warn about an unknown publisher, because the app is not signed yet: "More info", then
 "Run anyway". To remove it, use Settings, Apps; your recordings stay.
 
-`Zoomies-0.25.0-win.zip` is the same app without installing.
+`Zoomies-0.26.0-win.zip` is the same app without installing.
 
 It looks for new versions at the start and installs them when you close it; the button is under Settings, Updates and about.
 

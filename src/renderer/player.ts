@@ -48,7 +48,7 @@ export interface PreviewPlayerOptions {
 }
 
 export interface PreviewPlayer {
-  play(): Promise<void>
+  play(silent?: boolean): Promise<void>
   pause(): void
   seek(t: number): void
   /** go to a moment of the recording; one that was cut out leads to the cut */
@@ -303,8 +303,28 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
     shown = null
   }
 
+  const narrationGain = audio.createGain()
+  narrationGain.connect(audio.destination)
+  let decoded: { file: string; buffer: Promise<AudioBuffer | null> } | undefined
+  let silent = false
+  const narrationBuffer = () => {
+    const file = project.narration?.file
+    if (!file) return null
+    if (decoded?.file !== file) {
+      const buffer = fetch(media.folder + encodeURIComponent(file))
+        .then((r) => r.arrayBuffer())
+        .then((bytes) => audio.decodeAudioData(bytes))
+        .catch(() => {
+          if (!destroyed) opts.onError('Could not play the voiceover. Check that the recording is still available.')
+          return null
+        })
+      decoded = { file, buffer }
+    }
+    return decoded.buffer
+  }
   /** As loud as it should be now. Called for every picture, which is often enough for parts that are quieter or louder. */
   const setGains = (): void => {
+    narrationGain.gain.value = project.narration?.gain ?? 1
     if (tracks.length === 0) return
     const moment = project.volumes ? toOld(now()) : 0
     for (const { name, gain } of tracks) {
@@ -325,7 +345,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       if (destroyed || key !== voiceKey) return
       mic.file = file
       opts.onVoice(state)
-      if (!playing) return
+      if (!playing || silent) return
       pausedAt = now()
       void startFrom(pausedAt)
     }
@@ -415,18 +435,37 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   /** Start clock and sound together, as soon as the first piece of sound has been read. */
   const startFrom = async (from: number): Promise<void> => {
     stopSound()
+    if (silent) {
+      waiting = false
+      restart()
+      return
+    }
     const run = soundRun
     waiting = true
     const read = (offsetSec: number, sec: number): Promise<Array<AudioBuffer | null>> =>
       Promise.all(tracks.map(({ file }) => file.read(audio, offsetSec, sec).catch(() => null)))
     const pieces = splitSegments(segmentsToSchedule(timeline, recorded, from), SOUND_PIECE_SEC)
-    const first = pieces[0] ? await read(pieces[0].offsetSec, pieces[0].durationSec) : []
+    const [first, narration] = await Promise.all([
+      pieces[0] ? read(pieces[0].offsetSec, pieces[0].durationSec) : [],
+      narrationBuffer()
+    ])
     if (run !== soundRun) return
     waiting = false
     restart()
     setGains()
     const { sampleRate } = audio
     const t0 = audio.currentTime
+    if (narration && project.narration) {
+      const offset = from - project.narration.start
+      if (offset < narration.duration) {
+        const src = audio.createBufferSource()
+        src.buffer = narration
+        src.connect(narrationGain)
+        src.onended = () => sources.delete(src)
+        src.start(t0 + Math.max(0, -offset), Math.max(0, offset))
+        sources.add(src)
+      }
+    }
     for (const [i, piece] of pieces.entries()) {
       // at whole samples, or the pieces would not join exactly
       const at = t0 + Math.round(piece.atSec * sampleRate) / sampleRate
@@ -485,19 +524,20 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
   }
 
   const player: PreviewPlayer = {
-    async play() {
+    async play(mute = false) {
       if (playing || destroyed) return
       await audio.resume()
       if (playing || destroyed) return
       if (pausedAt >= duration() - 0.05) pausedAt = 0
       place(pausedAt)
       playing = true
+      silent = mute
       void startFrom(pausedAt)
       opts.onPlayingChange(true)
       raf = requestAnimationFrame(tick)
     },
     pause() {
-      if (!playing) return
+      if (!playing || silent) return
       pausedAt = now()
       playing = false
       cancelAnimationFrame(raf)
@@ -545,9 +585,11 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       const moment = toOld(now())
       const before = timelineKeyOf(timeline)
       const prevStart = webcamStart()
+      const narrationChanged = project.narration?.file !== next.narration?.file || project.narration?.start !== next.narration?.start
+      if (narrationChanged) decoded = undefined
       project = next
       applyProject()
-      if (before !== timelineKeyOf(timeline) || webcamStart() !== prevStart) player.seekMoment(moment)
+      if ((playing && narrationChanged) || before !== timelineKeyOf(timeline) || webcamStart() !== prevStart) player.seekMoment(moment)
       else {
         if (!playing) steerClips(false)
         draw()

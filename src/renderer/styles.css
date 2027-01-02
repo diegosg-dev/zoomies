@@ -473,7 +473,7 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 @keyframes doing { 50% { opacity: 0.25; } }
 .ask { display: grid; gap: 8px; }
 
-.panel select { width: 100%; height: 38px; padding: 0 10px; color: var(--text); font: inherit; background: var(--control); border: 1px solid var(--line-strong); border-radius: 11px; }
+.panel select, .voice-dialog select { width: 100%; height: 38px; padding: 0 10px; color: var(--text); font: inherit; background: var(--control); border: 1px solid var(--line-strong); border-radius: 11px; }
 .field-label { display: grid; gap: 6px; }
 .panel textarea { width: 100%; padding: 10px 12px; resize: none; color: var(--text); font: inherit; background: var(--control); border: 1px solid var(--line-strong); border-radius: 11px; user-select: text; }
 .panel textarea::placeholder { color: var(--text-3); }
@@ -701,3 +701,20 @@ kbd { min-width: 20px; padding: 1px 6px; font: inherit; font-size: 12px; text-al
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after, ::backdrop { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* ---------- voiceover ---------- */
+.voice-page { max-width: 1000px; margin: 0 auto; }
+.voice-page > .segmented { width: 260px; margin: 20px 0 16px; }
+.voice-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.voice-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--raised); border: 1px solid var(--line); border-radius: 13px; }
+.voice-item img { flex: none; width: 88px; height: 50px; object-fit: contain; background: var(--canvas); border-radius: 7px; }
+.voice-open { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 0; text-align: left; background: none; border: 0; }
+.voice-open b { overflow: hidden; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.voice-open small { font-size: 13px; color: var(--text-3); }
+.dialog.taking-voice { margin: auto auto 24px; width: fit-content; }
+.dialog.taking-voice::backdrop { background: transparent; }
+.taking-voice .dialog-body { padding: 10px 16px; }
+.taking-voice footer { margin: 0; gap: 14px; color: var(--accent); }
+.dialog audio { width: 100%; }
+.voice-script { margin: 0; max-height: 22vh; overflow: auto; white-space: pre-wrap; font: inherit; color: var(--text-2); background: var(--raised); border: 1px solid var(--line); border-radius: 11px; padding: 10px 12px; }
+.voice-dialog .rename { margin: 0; height: 38px; padding: 0 10px; }

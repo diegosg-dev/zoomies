@@ -387,6 +387,7 @@ export interface ProjectFile {
    * Loudness, 1 = normal. `clean`: noise between the words is taken off the microphone, `even`: it is as loud as in
    * other videos, and evenly so; both default true.
    */
+  narration?: import('../audio/narration').Narration
   audio?: { mic?: number; system?: number; clean?: boolean; even?: boolean }
 }
 

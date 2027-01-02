@@ -1,4 +1,5 @@
 import { ASPECTS, BACKDROPS, CORNERS, DEFAULT_BACKGROUND_COLOR, DEFAULT_MARK_COLOR, DEFAULT_WALLPAPER, FACE_AT, MARK_KINDS, MOST_CLOSER, MOST_COMMENT, MOST_EARLIER_SEC, MOST_RATE, MOST_TEXT_ON_TOP, MOST_VOLUME, NORMAL_STAY_SEC, TEXT_AT, TEXT_LOOKS, VIEWS, ZOOM_SPEEDS } from './types'
+import { takeFile } from '../audio/narration'
 import { addCameraMove } from '../edit/cameraMoves'
 import { addSpeed } from '../edit/speeds'
 import { addView } from '../edit/views'
@@ -384,6 +385,9 @@ export function sanitizeProject(input: unknown, prev?: ProjectFile): ProjectFile
       ...(cursor.hidden === true ? { hidden: true } : {}),
       ...(cursor.clicks === false ? { clicks: false } : {})
     }),
+    ...(takeFile(p.narration?.file) ? {
+      narration: { file: p.narration.file, start: num(p.narration.start, 0, 0, 86400), gain: num(p.narration.gain, 1, 0, 2) }
+    } : {}),
     ...filled('audio', prev && p.audio === prev.audio ? (prev.audio ?? {}) : {
       ...option('mic', audio.mic, 0, 2), ...option('system', audio.system, 0, 2),
       ...(audio.clean === false ? { clean: false } : {}), ...(audio.even === false ? { even: false } : {})

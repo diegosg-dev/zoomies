@@ -79,8 +79,8 @@ function Broken({ r }: { r: RecordingInfo }) {
 }
 
 /** A video from a phone, a meeting or another recorder. */
-const ImportButton = () => (importing.value === null
-  ? <button type="button" class="button" title="Edit a video that was made somewhere else. Zoomies keeps a copy; your file stays as it is." onClick={() => void importVideo()}><Icon name="plus" />Import a video</button>
+export const ImportButton = ({ forVoiceover = false }: { forVoiceover?: boolean }) => (importing.value === null
+  ? <button type="button" class="button" title={forVoiceover ? 'Open a copy of a finished video to add a voiceover' : 'Edit a video that was made somewhere else. Zoomies keeps a copy; your file stays as it is.'} onClick={() => void importVideo(forVoiceover)}><Icon name="plus" />Import a video</button>
   : <button type="button" class="button tabular" title="Stop importing" onClick={() => void api.stopImport()}><Icon name="x" />Importing, {Math.floor(importing.value * 100)}%</button>)
 
 type Show = 'all' | 'open' | 'exported'

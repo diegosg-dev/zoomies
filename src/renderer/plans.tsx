@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { isDone, MOST_PLAN_IDEA, MOST_PLAN_TITLE, nextPlan, planTitle, type PlanChange, type PlanState, type VideoPlan } from '../shared/plans'
 import { parseNote, parseTopics, type Topic } from '../shared/recorder/topics'
 import { api, dateOf, failed, library, openEditor, page, plans, settingsAt } from './store'
+import { Voiceover } from './narration'
 import { summaryOf, TopicKeysHint, TopicsEditor } from './topicsDialog'
 import { Icon, IconButton, Segmented } from './ui'
 
@@ -31,7 +32,7 @@ function PlanCard({ plan }: { plan: VideoPlan }) {
   const next = plans.value.next === plan.id
   const topics = parseTopics(plan.topics)
   const count = topics.length
-  const about = [STATES.find((s) => s.value === plan.state)!.label, count > 0 ? `${count} ${count === 1 ? 'topic' : 'topics'}` : '', plan.by ? `from ${plan.by}` : ''].filter(Boolean).join(' · ')
+  const about = [STATES.find((s) => s.value === plan.state)!.label, count > 0 ? `${count} ${count === 1 ? 'topic' : 'topics'}` : '', plan.take ? 'Voice recorded' : '', plan.by ? `from ${plan.by}` : ''].filter(Boolean).join(' · ')
   return (
     <article class="plan" data-next={next}>
       <button type="button" class="plan-open" onClick={() => (openPlan.value = plan.id)}>{plan.title}</button>
@@ -190,6 +191,7 @@ export function PlanBar({ plan }: { plan: VideoPlan }) {
       <button type="button" class="back" onClick={closePlan}><Icon name="back" size={18} />{page.value === 'planned' ? 'Planned' : 'Back'}</button>
       <span class="settings-title">Plan your video</span>
       <span class="grow" />
+      <Voiceover plan={plan} />
       {next && <button type="button" class="button quiet" title="Your next recording is for this video. Click to change that." onClick={() => void change({ film_next: '' })}>Up next<Icon name="x" size={14} /></button>}
       <button type="button" class="button primary" title="Choose screen, microphone and camera, then record. Its topics are shown to you while you film." onClick={() => void filmPlan(plan.id)}>
         {isDone(plan) && !next ? 'Film again' : 'Film this'}

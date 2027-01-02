@@ -4,10 +4,19 @@ Diego made the first real recordings on this laptop (Windows 11, Intel Iris Xe) 
 2026-12-23; nobody has gone through the points below with them yet. What was
 tried with made-up recordings is under "Already tried" at the end. This list is what to check, most important first.
 
-Download 0.25.0 from the releases page of the repository on GitHub (public since 2026-12-29).
-Install it with `Zoomies-Setup-0.25.0.exe`, or unpack `Zoomies-0.25.0-win.zip` and
+Download 0.26.0 from the releases page of the repository on GitHub (public since 2026-12-29).
+Install it with `Zoomies-Setup-0.26.0.exe`, or unpack `Zoomies-0.26.0-win.zip` and
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
+
+## 00000. Voiceover section and takes (new in 0.26.0, 5 minutes)
+
+1. Open **Voiceover** in the left menu and press **Record voice**. Pick your microphone, speak a few seconds, stop, listen to the review player and save.
+   *Expected:* it appears under **Plans** as *Voice recorded*, and you can listen to or retake it from there or from the plan's page.
+2. In **Voiceover**, press **Import a video** on a finished Short (or pick an existing recording under **Videos**).
+   *Expected:* it opens in the editor under **Sound** with the voiceover dialog ready at the playhead; while recording, the video plays muted and stops with the video.
+3. Save the take, adjust the **Voiceover** volume slider, play the preview, then export.
+   *Expected:* the voiceover lines up with the edited video in both preview and exported MP4, and stays intact when duplicating the recording.
 
 ## 0000. New things to record and edit (new in 0.25.0, 10 minutes)
 

@@ -8,6 +8,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
 import { cutsOf } from '../src/main/exporter'
+import { saveTake } from '../src/main/narration'
 import { resolveFfmpegPath } from '../src/shared/ffmpeg'
 import { generateTestRecording } from '../src/shared/generator/generate'
 import type { AppSettings, LibraryItem } from '../src/shared/ipc'
@@ -17,7 +18,7 @@ import type { ProjectFile, RecordingManifest } from '../src/shared/recording/typ
 
 const root = resolve(__dirname, '..')
 const built = join(root, 'out/renderer')
-const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.mp4': 'video/mp4', '.wav': 'audio/wav', '.woff2': 'font/woff2' }
+const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.mp4': 'video/mp4', '.wav': 'audio/wav', '.webm': 'audio/webm', '.woff2': 'font/woff2' }
 const read = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8')) as T
 const write = (file: string, v: unknown): void => writeFileSync(file, JSON.stringify(v))
 
@@ -75,7 +76,7 @@ const BRIDGE = `(() => {
   }
   window.zoomies = new Proxy(own, { get: (t, name) => name in t ? t[name] : typeof name !== 'string' ? undefined
     : /^on[A-Z]/.test(name) ? (cb) => { (listeners[name] ??= []).push(cb) }
-    : (...args) => { calls.push([name, ...args]); return ask(name, args.map((a) => a instanceof Uint8Array ? null : a)) } })
+    : (...args) => { calls.push([name, ...args]); return ask(name, args.map((a) => a instanceof Uint8Array ? { __bytes: Array.from(a) } : a)).then((v) => v && v.__bytes ? new Uint8Array(v.__bytes) : v) } })
 })()`
 
 export async function serve(folder: string, port = 0): Promise<{ url: string; server: Server }> {
@@ -119,6 +120,21 @@ export async function serve(folder: string, port = 0): Promise<{ url: string; se
     makeVersion: () => join(recordings, 'rec-0-version-1'),
     plans: () => plans,
     changePlans: (ask: Parameters<typeof changePlans>[1]) => (plans = changePlans(plans, ask, null, () => `n${Date.now()}`).list),
+    saveNarration: async (d: string, bytes: { __bytes: number[] }) => saveTake(dirOf(d), new Uint8Array(bytes.__bytes)),
+    planTake: (id: string) => {
+      const file = plans.plans.find((p) => p.id === id)?.take
+      if (!file) throw new Error('No voice recording for this plan.')
+      return { __bytes: Array.from(readFileSync(join(folder, file))) }
+    },
+    setPlanTake: async (id: string | null, bytes: { __bytes: number[] } | null, title?: string) => {
+      const file = bytes === null ? null : await saveTake(folder, new Uint8Array(bytes.__bytes))
+      if (id !== null) {
+        plans = { ...plans, plans: plans.plans.map((p) => (p.id !== id ? p : file ? { ...p, take: file } : (({ take: _t, ...rest }) => rest)(p))) }
+      } else if (file) {
+        plans = { ...plans, plans: [{ id: `n${Date.now()}`, title: title || 'Voiceover', idea: '', topics: '', state: 'planned', recordings: [], take: file }, ...plans.plans] }
+      }
+      return plans
+    },
     topics: () => topics,
     saveTopics: (t: string) => { topics = t },
     streamStatus: () => ({ phase: 'off' }),

@@ -386,6 +386,12 @@ export interface ZoomiesApi {
   copyText(text: string): Promise<void>
   /** a web page, in the browser */
   openLink(url: string): Promise<void>
+  /** save a recorded voiceover into a recording folder; returns its file name */
+  saveNarration(dir: string, bytes: Uint8Array): Promise<string>
+  /** read a saved voiceover take belonging to a planned video */
+  planTake(id: string): Promise<Uint8Array>
+  /** save or remove a voiceover take for a plan; `id` null creates a new plan for it */
+  setPlanTake(id: string | null, bytes: Uint8Array | null, title?: string): Promise<PlanList>
   /** the videos the user may make */
   plans(): Promise<PlanList>
   changePlans(ask: PlanChange): Promise<PlanList>

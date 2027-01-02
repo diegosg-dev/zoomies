@@ -34,7 +34,7 @@ export const topics = signal('')
 /** the videos the user may make */
 export const plans = signal<PlanList>(noPlans())
 /** where the menu on the left leads */
-export type Page = 'record' | 'planned' | 'recorded'
+export type Page = 'record' | 'planned' | 'recorded' | 'voiceover'
 export const page = signal<Page>('record')
 export type SettingsSection = 'recording' | 'devices' | 'videos' | 'ai' | 'shortcuts' | 'about'
 /** the settings lie over the page, open at this part; null = closed */
@@ -102,12 +102,25 @@ export async function refreshLibrary(): Promise<void> {
   }
 }
 
-export async function openEditor(dir: string): Promise<void> {
+export async function refreshPlans(): Promise<void> {
+  try {
+    plans.value = await api.plans()
+  } catch (e) {
+    failed('Could not read your planned videos.')(e)
+  }
+}
+
+export async function openEditor(dir: string, forVoiceover = false): Promise<void> {
   if (opening.value) return
   opening.value = dir
   try {
     const load = await api.loadRecording(dir)
-    editor.value = new EditorSession(dir, load)
+    const session = new EditorSession(dir, load)
+    if (forVoiceover) {
+      session.panel.value = 'audio'
+      session.openVoiceover = true
+    }
+    editor.value = session
   } catch (e) {
     failed('Could not open this recording.')(e)
   } finally {
@@ -117,7 +130,7 @@ export async function openEditor(dir: string): Promise<void> {
 
 /** how far a video from somewhere else is, 0..1; null = none is being imported */
 export const importing = signal<number | null>(null)
-export async function importVideo(): Promise<void> {
+export async function importVideo(forVoiceover = false): Promise<void> {
   if (importing.value !== null) return
   importing.value = 0
   try {
@@ -125,7 +138,7 @@ export async function importVideo(): Promise<void> {
     await refreshLibrary()
     if (!dir) return
     // straight to it, unless the user went on to something else
-    if (!editor.value && recorder.value.phase === 'pick') await openEditor(dir)
+    if (!editor.value && recorder.value.phase === 'pick') await openEditor(dir, forVoiceover)
     else toast('info', 'The video is with your recordings.', { label: 'Open it', run: () => void showRecording({ dir }) })
   } catch (e) {
     failed('Could not import the video.')(e)

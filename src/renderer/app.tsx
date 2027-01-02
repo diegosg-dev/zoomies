@@ -4,6 +4,7 @@ import { ExportDialog } from './exportDialog'
 import { Library } from './library'
 import { Menu } from './menu'
 import { PlanBar, planOpen, PlanPage, Plans } from './plans'
+import { VoiceoverPage } from './voiceoverPage'
 import { TopicsDialog } from './topicsDialog'
 import { SettingsPage } from './settingsPage'
 import { ShortcutsDialog, shortcutsOpen } from './shortcuts'
@@ -76,9 +77,9 @@ export function App() {
       <header class="titlebar">
         {session ? (
           <>
-            <button type="button" class="back" onClick={() => { if (!plan) page.value = 'recorded'; void closeEditor() }}>
+            <button type="button" class="back" onClick={() => { if (!plan && page.value !== 'voiceover') page.value = 'recorded'; void closeEditor() }}>
               <Icon name="back" size={18} />
-              {plan ? 'Plan' : 'Recorded'}
+              {plan ? 'Plan' : page.value === 'voiceover' ? 'Voiceover' : 'Recorded'}
             </button>
             <Title />
             <SaveState />
@@ -131,6 +132,7 @@ export function App() {
           <main key={page.value} class={`home at-${page.value}`}>
             {page.value === 'planned' ? <Plans />
               : page.value === 'recorded' ? <Library />
+              : page.value === 'voiceover' ? <VoiceoverPage />
               : busy ? <RecordingNow /> : stream.value.phase !== 'off' ? <StreamingNow /> : <Studio />}
           </main>
         </div>

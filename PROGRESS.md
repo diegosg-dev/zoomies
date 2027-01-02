@@ -1460,3 +1460,13 @@ Made on the branch `agent-tools-and-sources`; merged and released the same day a
 - **Checked:** 860/860 tests and typecheck on a clean `npm ci`; `check:ui` on the released build; `app.asar` matches all 44 built files with no local path in it; the installer's `app-64.7z` and the zip hold the packed app
   (zip without `elevate.exe`, as always); NSIS CRC32 of installer and uninstaller; `latest.yml` sha512 and size; uploaded sizes and SHA-256 digests match the local files; the public update address answers with 0.25.0.
   **Not checked:** the app itself, recording a part of a screen or only the camera, and installing, updating and uninstalling on Windows (TRY-ON-WINDOWS.md, 0000).
+
+## Voiceover section and takes — 2027-01-02 (Diego: "add a voice filming, voiceover... functionality", "can it be a functionality say a new part?", "push it to main and new release") — version 0.26.0
+
+Made on the branch `voiceover` from `main` (0.25.0 + PR #1); merged and released as 0.26.0.
+
+- **Left menu:** added **Voiceover** as its own section with tabs for **Videos** and **Plans**, **Import a video** (opening directly into Sound + Voiceover), and standalone **Record voice** (saved as a plan for reuse).
+- **Planned videos:** plans can hold a voiceover take (`take?: string`), recorded from **Voiceover → Plans** or from the plan's title bar while reading its topics/notes, and reused inside any video's Voiceover dialog.
+- **Editor & export:** record a replaceable voiceover (up to 5 minutes) starting at the playhead while the video plays muted, review/retake before saving, adjust Voiceover volume separately in **Sound**, preview aligned with the edited timeline, keep the take when duplicating a recording, and mix it after cuts on export (including silent videos).
+- **Checked:** 865/865 tests (110 files, including 5 new tests in `src/main/narration.test.ts`), typecheck, build, and `check:ui` (41 checks including Voiceover standalone recording, saving under Plans, opening a video into Voiceover, and recording/saving a take into `project.json` with Chromium's simulated microphone).
+  **Not checked:** physical microphone capture, preview playback, and installing/updating on Windows (`TRY-ON-WINDOWS.md`, 00000).

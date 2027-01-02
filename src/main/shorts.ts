@@ -36,7 +36,7 @@ export async function makeShort(root: string, from: string, { manifest }: Record
     // these can be written again, which must not reach the other recording
     for (const f of [files.events, files.speechScript]) if (f) await copyFile(join(from, f), join(dir, f))
     await copyFile(join(from, RECORDING_FILES.layout), join(dir, RECORDING_FILES.layout)).catch((e: unknown) => { if (!missing(e)) throw e })
-    const added = new Set([...(project.overlays ?? []).map((o) => o.file), ...(project.background.image ? [project.background.image] : [])])
+    const added = new Set([...(project.overlays ?? []).map((o) => o.file), ...(project.background.image ? [project.background.image] : []), ...(project.narration ? [project.narration.file] : [])])
     // one that was deleted is missing in the long video, too
     for (const f of added) await copyFile(join(from, f), join(dir, f)).catch((e: unknown) => { if (!missing(e)) throw e })
     await writeProject(dir, project)

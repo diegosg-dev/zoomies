@@ -82,17 +82,26 @@ export async function makeSound(o: SoundOptions, outPath: string, signal?: Abort
     const path = file && join(o.recordingDir, file)
     if (path && existsSync(path)) tracks.push({ path, gain: (audio?.[name] ?? 1) * ((await channelsOf(path)) === 1 ? Math.SQRT2 : 1), formula: volumeFormula(volumes, name) })
   }
-  if (tracks.length === 0) return null
+  const take = o.meta.project.narration && existsSync(join(o.recordingDir, o.meta.project.narration.file)) ? o.meta.project.narration : undefined
+  if (tracks.length === 0 && !take) return null
+  // Feed silence through the same cutter for projects recorded without audio.
+  const inputs = tracks.length > 0 ? tracks.flatMap((t) => ['-i', t.path]) : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']
+  // Narration was recorded against the finished picture, so mix it after cutting.
+  const narration = take ? [
+    '-f', 'matroska', '-i', join(o.recordingDir, take.file),
+    '-filter_complex', `[1:a]aresample=${MIX_RATE},aformat=channel_layouts=mono,volume=${take.gain},pan=stereo|c0=c0|c1=c0,adelay=${Math.round(take.start * MIX_RATE)}S:all=1[n];[0:a][n]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=1[out]`,
+    '-map', '[out]'
+  ] : []
   signal?.throwIfAborted()
   const mixer = spawn(
     o.ffmpeg,
-    ['-hide_banner', '-loglevel', 'error', ...tracks.flatMap((t) => ['-i', t.path]),
-      '-filter_complex', audioMixGraph(tracks.length, durationSec, tracks.map((t) => t.gain), tracks.map((t) => t.formula)), '-map', '[aout]', '-f', 's16le', 'pipe:1'],
+    ['-hide_banner', '-loglevel', 'error', ...inputs,
+      '-filter_complex', audioMixGraph(tracks.length || 1, durationSec, tracks.length ? tracks.map((t) => t.gain) : [1], tracks.length ? tracks.map((t) => t.formula) : [null]), '-map', '[aout]', '-f', 's16le', 'pipe:1'],
     { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
   )
   const encoder = spawn(
     o.ffmpeg,
-    ['-y', '-hide_banner', '-loglevel', 'error', '-f', 's16le', '-ar', String(MIX_RATE), '-ac', '2', '-i', 'pipe:0',
+    ['-y', '-hide_banner', '-loglevel', 'error', '-f', 's16le', '-ar', String(MIX_RATE), '-ac', '2', '-i', 'pipe:0', ...narration,
       '-c:a', 'aac', '-b:a', '192k', '-t', lengthOf(o), outPath],
     { windowsHide: true }
   )
