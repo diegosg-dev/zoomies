@@ -11,7 +11,8 @@ struct VSOut {
 
 VSOut VSMain(uint id : SV_VertexID) {
     VSOut o;
-    float2 p = float2((id & 1u) * 2.0, (id >> 1u) * 2.0);
+    // Clockwise winding in D3D11 NDC (+Y up): (-1,-1) -> (-1,3) -> (3,-1)
+    float2 p = float2((id >> 1u) * 2.0, (id & 1u) * 2.0);
     // Direct3D NDC has +Y up and UV (0,0) at top-left.
     o.uv = float2(p.x, 1.0 - p.y);
     o.pos = float4(p * 2.0 - 1.0, 0.0, 1.0);
