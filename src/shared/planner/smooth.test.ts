@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../generator/prng'
-import { smooth } from './smooth'
+import { smooth, smoothInPlace } from './smooth'
 
 describe('smooth', () => {
   it('leaves what stands still exactly as it is, and stays within the range', () => {
@@ -33,5 +33,14 @@ describe('smooth', () => {
       }
       expect(v).toBeCloseTo(sum / weight, 9)
     })
+  })
+  it('smoothInPlace matches smooth bit-for-bit across random runs', () => {
+    const rnd = mulberry32(17)
+    const values: number[] = []
+    while (values.length < 500) values.push(...Array(1 + Math.floor(rnd() * 35)).fill(rnd() * 1000))
+    const input = Float64Array.from(values)
+    const expected = smooth(input, 8)
+    const actual = smoothInPlace(input.slice(), 8)
+    expect(actual).toEqual(expected)
   })
 })

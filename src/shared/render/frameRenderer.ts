@@ -69,6 +69,8 @@ export function bufferPicture(input: FrameInput): Picture & { update(): void } {
   return {
     width: input.width,
     height: input.height,
+    // Expose backing canvas so drawWebcam uses fast pattern fill instead of slow per-frame clip()
+    image: () => c as unknown as CanvasImageSource,
     update,
     draw: (target, ...rect) => target.drawImage(c as unknown as CanvasImageSource, ...rect)
   }

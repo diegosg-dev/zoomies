@@ -1,9 +1,12 @@
 import { protocol } from 'electron'
 import { createReadStream } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { open, stat } from 'node:fs/promises'
 import { extname, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { parseRange } from '../shared/httpRange'
+
+/** Direct buffer read threshold: avoids createReadStream + Readable.toWeb overhead on range chunks. */
+const DIRECT_READ_MAX = 2 * 1024 * 1024
 
 /**
  * zoomies-media:// gives Zoomies' own windows access to recording files. It
@@ -46,17 +49,31 @@ export function serveMedia(check: (path: string) => string): void {
         return new Response(null, { status: 416, headers: { ...cors, 'Content-Range': `bytes */${size}` } })
       }
       const { start, end } = range ?? { start: 0, end: size - 1 }
-      const file = createReadStream(path, { start, end, highWaterMark: 256 * 1024 })
-      return new Response(Readable.toWeb(file) as ReadableStream, {
-        status: range ? 206 : 200,
-        headers: {
-          ...cors,
-          'Content-Type': type,
-          'Content-Length': String(end - start + 1),
-          'Accept-Ranges': 'bytes',
-          ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {})
+      const length = end - start + 1
+      const headers = {
+        ...cors,
+        'Content-Type': type,
+        'Content-Length': String(length),
+        'Accept-Ranges': 'bytes',
+        ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {})
+      }
+      if (length <= DIRECT_READ_MAX) {
+        const fh = await open(path, 'r')
+        try {
+          const buf = Buffer.allocUnsafe(length)
+          let got = 0
+          while (got < length) {
+            const { bytesRead } = await fh.read(buf, got, length - got, start + got)
+            if (bytesRead === 0) break
+            got += bytesRead
+          }
+          return new Response(got === length ? buf : buf.subarray(0, got), { status: range ? 206 : 200, headers })
+        } finally {
+          await fh.close()
         }
-      })
+      }
+      const file = createReadStream(path, { start, end, highWaterMark: Math.min(256 * 1024, Math.max(4096, length)) })
+      return new Response(Readable.toWeb(file) as ReadableStream, { status: range ? 206 : 200, headers })
     } catch {
       return new Response('not found', { status: 404, headers: cors })
     }

@@ -16,9 +16,9 @@ export type RenderProgress = (done: number, total: number, picture?: Uint8Array)
 type Result<M extends keyof EngineMethods> = Awaited<ReturnType<EngineMethods[M]>>
 
 /** Longer than encoders are kept for an export (engine/encoders.ts). */
-const IDLE_MS = 100_000
+const IDLE_MS = 40_000
 /** Short rest once an export, recording or still job has already released its encoders. */
-const SHORT_IDLE_MS = 15_000
+const SHORT_IDLE_MS = 5_000
 
 const ticksMinusWall = (): number => Number(process.hrtime.bigint()) / 1e6 - (performance.timeOrigin + performance.now())
 
@@ -68,6 +68,8 @@ export class EngineClient {
     if (this.idle) clearTimeout(this.idle) // it was meant for the window before
     const ready = (async () => {
       const win = new BrowserWindow({
+        width: 16,
+        height: 16,
         show: false,
         webPreferences: {
           preload: join(__dirname, '../preload/engine.js'),

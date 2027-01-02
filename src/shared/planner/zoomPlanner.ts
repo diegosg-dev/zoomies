@@ -1,6 +1,6 @@
 import { NORMAL_STAY_SEC, type MotionSettings, type RecordedEvent, type Rect, type ScreenSize, type ZoomSpeed } from '../recording/types'
 import { fitting, showAll, shows, surroundings, zoomFor, type Surroundings } from './frames'
-import { smooth } from './smooth'
+import { smoothInPlace } from './smooth'
 
 export interface PlannerOptions {
   screen: ScreenSize
@@ -384,8 +384,8 @@ interface Pose {
   w: number
 }
 
-/** The camera position of one zoom at sample k: on its action, then after the cursor. */
-type Hold = (k: number) => Pose
+/** The camera position of one zoom at sample k: writes into `out` to avoid per-sample allocations. */
+type Hold = (k: number, out: Pose) => void
 
 /** Rounds what the last corrections cannot smooth: the edges of the screen. */
 const FINISH_SEC = 0.05
@@ -393,16 +393,12 @@ const FINISH_SEC = 0.05
 const TRAVEL_SHARE = 1.2
 const TRAVEL_FAR_SHARE = 1
 
-/**
- * The way from one position to another. The size changes by equal factors, which
- * the eye sees as an even speed, and the picture moves in a straight line to
- * where it is going. It stays equally close on the way: widening in between
- * looks like zooming out and in again.
- */
-function between(a: Pose, b: Pose, e: number): Pose {
+function betweenInto(a: Pose, b: Pose, e: number, out: Pose): void {
   const w = a.w * Math.pow(b.w / a.w, e)
   const q = Math.abs(a.w - b.w) < a.w * 1e-3 ? e : (a.w - w) / (a.w - b.w)
-  return { x: a.x + (b.x - a.x) * q, y: a.y + (b.y - a.y) * q, w }
+  out.x = a.x + (b.x - a.x) * q
+  out.y = a.y + (b.y - a.y) * q
+  out.w = w
 }
 
 /**
@@ -423,7 +419,7 @@ function holdOf(seg: ZoomSegment, cursor: PositionedEvent[], around: Surrounding
   const last = Math.floor(seg.end * sampleHz)
   // the average reaches this far to both sides
   const reach = Math.ceil(opts.followSmoothSec * sampleHz * 3)
-  if (seg.still || last <= first) return () => ({ x: target.cx, y: target.cy, w })
+  if (seg.still || last <= first) return (_k, out) => { out.x = target.cx; out.y = target.cy; out.w = w }
   const n = last - first + 1 + 2 * reach
   const xs = new Float64Array(n)
   const ys = new Float64Array(n)
@@ -497,8 +493,8 @@ function holdOf(seg: ZoomSegment, cursor: PositionedEvent[], around: Surrounding
     xs[k] = cx
     ys[k] = cy
   }
-  const sx = smooth(xs, opts.followSmoothSec * sampleHz)
-  const sy = smooth(ys, opts.followSmoothSec * sampleHz)
+  const sx = smoothInPlace(xs, opts.followSmoothSec * sampleHz)
+  const sy = smoothInPlace(ys, opts.followSmoothSec * sampleHz)
   // whatever the pointer does in between: every click is well inside the picture
   const pull = CLICK_PULL_SEC * sampleHz
   for (let c = lo; c < cursor.length && cursor[c]!.t <= seg.end; c++) {
@@ -520,9 +516,11 @@ function holdOf(seg: ZoomSegment, cursor: PositionedEvent[], around: Surrounding
       sy[q] = sy[q]! + dy * share
     }
   }
-  return (k) => {
+  return (k, out) => {
     const at = Math.max(0, Math.min(n - 1, k - first + reach))
-    return { x: sx[at]!, y: sy[at]!, w }
+    out.x = sx[at]!
+    out.y = sy[at]!
+    out.w = w
   }
 }
 
@@ -563,7 +561,7 @@ export function buildPathFromSegments(
   const W = screen.width
   const H = screen.height
   const home: Pose = { x: W / 2, y: H / 2, w: W }
-  const atHome: Hold = () => home
+  const atHome: Hold = (_k, out) => { out.x = home.x; out.y = home.y; out.w = home.w }
   const around = surroundings(events)
   const cursor: PositionedEvent[] = []
   let sorted = true
@@ -628,6 +626,19 @@ export function buildPathFromSegments(
   }
   if (prev) leave(prev)
 
+  if (moves.length === 0) {
+    return {
+      version: 1,
+      screen,
+      durationSec,
+      keyframes: [
+        { t: 0, cx: W / 2, cy: H / 2, zoom: 1 },
+        { t: durationSec, cx: W / 2, cy: H / 2, zoom: 1 }
+      ],
+      sampled: true
+    }
+  }
+
   // ---------- where it is at every moment ----------
   const n = Math.max(1, Math.ceil(durationSec * sampleHz - 1e-9)) + 1
   const xs = new Float64Array(n)
@@ -636,13 +647,25 @@ export function buildPathFromSegments(
   let m = 0
   const halfWHome = W / 2
   const halfHHome = H / 2
+  const poseA: Pose = { x: 0, y: 0, w: W }
+  const poseB: Pose = { x: 0, y: 0, w: W }
+  const poseOut: Pose = { x: 0, y: 0, w: W }
   for (let k = 0; k < n; k++) {
     const t = k / sampleHz < durationSec ? k / sampleHz : durationSec
     while (m < moves.length && moves[m]!.to <= t) m++
     const move = moves[m]
     let p: Pose
-    if (move && t > move.from) p = between(move.a(k), move.b(k), glide((t - move.from) / (move.to - move.from)))
-    else p = move ? move.a(k) : home
+    if (move && t > move.from) {
+      move.a(k, poseA)
+      move.b(k, poseB)
+      betweenInto(poseA, poseB, glide((t - move.from) / (move.to - move.from)), poseOut)
+      p = poseOut
+    } else if (move) {
+      move.a(k, poseOut)
+      p = poseOut
+    } else {
+      p = home
+    }
     const z = W / p.w > 1 ? W / p.w : 1
     const hw = halfWHome / z
     const hh = halfHHome / z
@@ -650,7 +673,6 @@ export function buildPathFromSegments(
     ys[k] = p.y < hh ? hh : p.y > H - hh ? H - hh : p.y
     ws[k] = W / z
   }
-  // averages of positions that lie on the screen lie on it as well
   const round = (v: number): number => Math.round(v * 1e6) / 1e6
   const keyframes: CameraKeyframe[] = []
   const pushSample = (t: number, cx: number, cy: number, zoom: number): void => {
@@ -665,44 +687,104 @@ export function buildPathFromSegments(
     }
     keyframes.push({ t, cx, cy, zoom })
   }
-  // nothing is averaged across a cut, or it would become a very fast movement
   const inside = [...new Set(cuts)].filter((t) => t < durationSec).sort((a, b) => a - b)
   const bounds = [0, ...inside.map((t) => Math.round(t * sampleHz)), n]
   const finishSigma = FINISH_SEC * sampleHz
-  const pushClamped = (t: number, rx: number, ry: number, rw: number): void => {
-    const zRaw = W / round(rw)
-    const z = zRaw > 1 ? zRaw : 1
-    const hw = halfWHome / z
-    const hh = halfHHome / z
-    const cx0 = round(rx)
-    const cy0 = round(ry)
-    pushSample(
-      t,
-      cx0 < hw ? hw : cx0 > W - hw ? W - hw : cx0,
-      cy0 < hh ? hh : cy0 > H - hh ? H - hh : cy0,
-      z
-    )
-  }
+  const keep = new Uint8Array(n)
   for (let s = 0; s + 1 < bounds.length; s++) {
     const first = bounds[s]!
     const end = bounds[s + 1]!
-    const sx = smooth(xs.subarray(first, end), finishSigma)
-    const sy = smooth(ys.subarray(first, end), finishSigma)
-    const sw = smooth(ws.subarray(first, end), finishSigma)
+    const sx = smoothInPlace(xs.subarray(first, end), finishSigma)
+    const sy = smoothInPlace(ys.subarray(first, end), finishSigma)
+    const sw = smoothInPlace(ws.subarray(first, end), finishSigma)
     const count = end - first
     for (let k = 0; k < count; k++) {
       const at = first + k
+      if (at === 0 || at === n - 1) {
+        sx[k] = W / 2
+        sy[k] = H / 2
+        sw[k] = 1
+      } else {
+        const zRaw = W / round(sw[k]!)
+        const z = zRaw > 1 ? zRaw : 1
+        const hw = halfWHome / z
+        const hh = halfHHome / z
+        const cx0 = round(sx[k]!)
+        const cy0 = round(sy[k]!)
+        sx[k] = cx0 < hw ? hw : cx0 > W - hw ? W - hw : cx0
+        sy[k] = cy0 < hh ? hh : cy0 > H - hh ? H - hh : cy0
+        sw[k] = z
+      }
+    }
+    let i = 0
+    while (i < count) {
+      let j = i + 1
+      while (j < count && sx[j] === sx[i] && sy[j] === sy[i] && sw[j] === sw[i]) j++
+      if (j - i >= 2) {
+        keep[first + i] = 1
+        keep[first + j - 1] = 1
+        i = j
+      } else {
+        const runStart = i > 0 ? i - 1 : 0
+        while (j < count && !(j + 1 < count && sx[j] === sx[j + 1] && sy[j] === sy[j + 1] && sw[j] === sw[j + 1])) j++
+        const runEnd = j < count ? j : count - 1
+        simplifyCurve(sx, sy, sw, runStart, runEnd, 0.08, 0.0002, keep.subarray(first, end))
+        i = runEnd + 1
+      }
+    }
+    for (let k = 0; k < count; k++) {
+      if (!keep[first + k]) continue
+      const at = first + k
       const tk = at / sampleHz < durationSec ? at / sampleHz : durationSec
-      // The whole screen at both ends. Set here and not afterwards: still samples are dropped on the way,
-      // and changing one that stands for many turns standing still into a slow zoom out.
-      if (at === 0 || at === n - 1) pushSample(tk, W / 2, H / 2, 1)
-      else pushClamped(tk, sx[k]!, sy[k]!, sw[k]!)
+      pushSample(tk, sx[k]!, sy[k]!, sw[k]!)
     }
     if (end < n) {
-      pushClamped(end / sampleHz, sx[count - 1]!, sy[count - 1]!, sw[count - 1]!) // still there until the cut
+      pushSample(end / sampleHz, sx[count - 1]!, sy[count - 1]!, sw[count - 1]!)
     }
   }
   return { version: 1, screen, durationSec, keyframes, sampled: true, ...(inside.length > 0 ? { cuts: inside } : {}) }
+}
+
+/** Iterative RDP simplification over `(xs, ys, zs)` in `[start, end]`. */
+export function simplifyCurve(
+  xs: Float64Array,
+  ys: Float64Array,
+  zs: Float64Array,
+  start: number,
+  end: number,
+  epsPos: number,
+  epsZoom: number,
+  keep: Uint8Array
+): void {
+  keep[start] = 1
+  keep[end] = 1
+  if (end - start <= 1) return
+  const stack: number[] = [start, end]
+  while (stack.length > 0) {
+    const b = stack.pop()!
+    const a = stack.pop()!
+    if (b - a <= 1) continue
+    const invSpan = 1 / (b - a)
+    const ax = xs[a]!; const ay = ys[a]!; const az = zs[a]!
+    const dx = xs[b]! - ax; const dy = ys[b]! - ay; const dz = zs[b]! - az
+    let worst = 0
+    let worstIdx = -1
+    for (let k = a + 1; k < b; k++) {
+      const u = (k - a) * invSpan
+      const ex = Math.abs(xs[k]! - (ax + dx * u)) / epsPos
+      const ey = Math.abs(ys[k]! - (ay + dy * u)) / epsPos
+      const ez = Math.abs(zs[k]! - (az + dz * u)) / epsZoom
+      const err = ex > ey ? (ex > ez ? ex : ez) : (ey > ez ? ey : ez)
+      if (err > worst) {
+        worst = err
+        worstIdx = k
+      }
+    }
+    if (worst > 1 && worstIdx > a && worstIdx < b) {
+      keep[worstIdx] = 1
+      stack.push(a, worstIdx, worstIdx, b)
+    }
+  }
 }
 
 /**
@@ -716,6 +798,41 @@ export function buildCameraPath(events: RecordedEvent[], opts: PlannerOptions): 
 }
 
 const smootherstep = (u: number): number => u * u * u * (u * (u * 6 - 15) + 10)
+const camHints = new WeakMap<CameraKeyframe[], number>()
+
+function findCamSegment(kfs: CameraKeyframe[], t: number): number {
+  const len = kfs.length
+  const h = camHints.get(kfs) ?? 0
+  if (h >= 0 && h + 1 < len) {
+    if (kfs[h]!.t <= t && t < kfs[h + 1]!.t) return h
+    if (h + 2 < len && kfs[h + 1]!.t <= t && t < kfs[h + 2]!.t) {
+      camHints.set(kfs, h + 1)
+      return h + 1
+    }
+  }
+  let lo = 0
+  let hi = len - 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (kfs[mid]!.t <= t) lo = mid
+    else hi = mid
+  }
+  camHints.set(kfs, lo)
+  return lo
+}
+
+/** True when the camera path is constant across [t0, t1], so motion blur endpoints equal the midpoint. */
+export function cameraStillOver(path: CameraPath, t0: number, t1: number): boolean {
+  const kfs = path.keyframes
+  const len = kfs.length
+  if (len <= 1) return true
+  if (t1 <= kfs[0]!.t || t0 >= kfs[len - 1]!.t) return true
+  if (t0 < kfs[0]!.t || t1 > kfs[len - 1]!.t) return false
+  const lo = findCamSegment(kfs, t0)
+  const a = kfs[lo]!
+  const b = kfs[lo + 1]!
+  return t1 <= b.t && a.cx === b.cx && a.cy === b.cy && a.zoom === b.zoom
+}
 
 /** Sample the camera path at time t. Continuous by construction. */
 export function cameraAt(path: CameraPath, t: number): CameraState {
@@ -726,16 +843,9 @@ export function cameraAt(path: CameraPath, t: number): CameraState {
   if (!first || !last) return fallback
   if (t <= first.t) return { cx: first.cx, cy: first.cy, zoom: first.zoom }
   if (t >= last.t) return { cx: last.cx, cy: last.cy, zoom: last.zoom }
-  let lo = 0
-  let hi = kfs.length - 1
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1
-    const km = kfs[mid]
-    if (km && km.t <= t) lo = mid
-    else hi = mid
-  }
+  const lo = findCamSegment(kfs, t)
   const a = kfs[lo]
-  const b = kfs[hi]
+  const b = kfs[lo + 1]
   if (!a || !b) return fallback
   const u = (t - a.t) / (b.t - a.t)
   const s = path.sampled ? u : smootherstep(u)

@@ -68,7 +68,7 @@ const MAX_PREVIEW_PIXELS = 1600 * 900
 const PEAKS_PER_SEC = 60
 /** Sound is read in pieces this long, up to this far ahead: a long recording's would fill the memory. */
 const SOUND_PIECE_SEC = 4
-const SOUND_AHEAD_SEC = 12
+const SOUND_AHEAD_SEC = 8
 
 /** Adapt preview resolution on weaker/low-RAM/no-GPU PCs while keeping snapshots sharp (>=960px wide). */
 function previewPixelCap(hasGpu: boolean): number {
@@ -602,6 +602,7 @@ export async function createPreviewPlayer(opts: PreviewPlayerOptions): Promise<P
       stopSound()
       for (const v of [...screen.close(), ...(webcam?.close() ?? [])]) letGo(v)
       for (const id of [...clips.keys()]) dropClip(id)
+      decoded = undefined
       images?.dispose()
       kit.dispose()
       canvas.width = 0

@@ -37,44 +37,90 @@ export const voiceWish = (audio?: { clean?: boolean; even?: boolean }): VoiceWis
 
 const db = (power: number): number => 10 * Math.log10(power + 1e-14) - 0.691
 const gainOf = (decibel: number): number => 10 ** (decibel / 20)
+const powerOfDb = (d: number): number => 10 ** ((d + 0.691) / 10) - 1e-14
 
 /** How loud a voice is, block by block, the way ears hear it (ITU-R BS.1770). Fed in pieces of any size, one channel at 48 kHz. */
 export class VoiceMeter {
-  private readonly powers: number[] = []
-  private readonly tops: number[] = []
+  private powers = new Float64Array(4096)
+  private tops = new Float32Array(4096)
+  private len = 0
   private sum = 0
   private top = 0
   private n = 0
   // two filters after one another: the head in the way of the sound, and deaf to rumble
   private a1 = 0; private a2 = 0; private b1 = 0; private b2 = 0
 
+  private grow(needed: number): void {
+    let cap = this.powers.length
+    while (cap < needed) cap *= 2
+    const nextP = new Float64Array(cap)
+    nextP.set(this.powers.subarray(0, this.len))
+    this.powers = nextP
+    const nextT = new Float32Array(cap)
+    nextT.set(this.tops.subarray(0, this.len))
+    this.tops = nextT
+  }
+
   push(samples: Int16Array): void {
-    for (let i = 0; i < samples.length; i++) {
-      const x = samples[i]! / 32768
-      const s = x + 1.69065929318241 * this.a1 - 0.73248077421585 * this.a2
-      const y = 1.53512485958697 * s - 2.69169618940638 * this.a1 + 1.19839281085285 * this.a2
-      this.a2 = this.a1
-      this.a1 = s
-      const r = y + 1.99004745483398 * this.b1 - 0.99007225036621 * this.b2
-      const z = r - 2 * this.b1 + this.b2
-      this.b2 = this.b1
-      this.b1 = r
-      this.sum += z * z
+    const sampleCount = samples.length
+    if (sampleCount === 0) return
+    const maxBlocks = this.len + Math.floor((this.n + sampleCount) / BLOCK) + 1
+    if (maxBlocks > this.powers.length) this.grow(maxBlocks)
+    const inv = 1 / 32768
+    const invBlock = 1 / BLOCK
+    let a1 = this.a1
+    let a2 = this.a2
+    let b1 = this.b1
+    let b2 = this.b2
+    let sum = this.sum
+    let top = this.top
+    let n = this.n
+    let len = this.len
+    const powers = this.powers
+    const tops = this.tops
+    for (let i = 0; i < sampleCount; i++) {
+      const x = samples[i]! * inv
+      const s = x + 1.69065929318241 * a1 - 0.73248077421585 * a2
+      const y = 1.53512485958697 * s - 2.69169618940638 * a1 + 1.19839281085285 * a2
+      a2 = a1
+      a1 = s
+      const r = y + 1.99004745483398 * b1 - 0.99007225036621 * b2
+      const z = r - 2 * b1 + b2
+      b2 = b1
+      b1 = r
+      sum += z * z
       const height = x < 0 ? -x : x
-      if (height > this.top) this.top = height
-      if (++this.n === BLOCK) this.close()
+      if (height > top) top = height
+      if (++n === BLOCK) {
+        powers[len] = sum * invBlock
+        tops[len] = top
+        len++
+        sum = 0
+        top = 0
+        n = 0
+      }
     }
+    this.a1 = a1
+    this.a2 = a2
+    this.b1 = b1
+    this.b2 = b2
+    this.sum = sum
+    this.top = top
+    this.n = n
+    this.len = len
   }
 
   private close(): void {
-    this.powers.push(this.sum / this.n)
-    this.tops.push(this.top)
+    if (this.len >= this.powers.length) this.grow(this.len + 1)
+    this.powers[this.len] = this.sum / this.n
+    this.tops[this.len] = this.top
+    this.len++
     this.sum = this.top = this.n = 0
   }
 
   result(): VoiceLevels {
     if (this.n > 0) this.close()
-    return { power: Float64Array.from(this.powers), peak: Float32Array.from(this.tops) }
+    return { power: this.powers.slice(0, this.len), peak: this.tops.slice(0, this.len) }
   }
 }
 
@@ -85,71 +131,91 @@ export interface VoiceLevels {
   peak: Float32Array
 }
 
-/** Average over `half` blocks to both sides (unboxed fast path when every block counts). */
-function aroundDense(power: Float64Array, half: number): Float64Array {
+/** Average over `half` blocks to both sides (unboxed fast path; reuses caller buffers when supplied). */
+function aroundDense(power: Float64Array, half: number, out?: Float64Array, prefix?: Float64Array): Float64Array {
   const n = power.length
-  const sum = new Float64Array(n + 1)
+  const sum = prefix && prefix.length >= n + 1 ? prefix : new Float64Array(n + 1)
+  sum[0] = 0
   let acc = 0
   for (let i = 0; i < n; i++) {
     acc += power[i]!
     sum[i + 1] = acc
   }
-  const out = new Float64Array(n)
+  const dst = out && out.length === n ? out : new Float64Array(n)
   for (let i = 0; i < n; i++) {
     const from = i > half ? i - half : 0
     const to = i + half + 1 < n ? i + half + 1 : n
-    out[i] = (sum[to]! - sum[from]!) / (to - from)
+    dst[i] = (sum[to]! - sum[from]!) / (to - from)
   }
-  return out
+  return dst
 }
 
-/** Average over `half` blocks to both sides; only where `counts`. Null where too little counts. */
-function aroundMasked(power: Float64Array, half: number, counts: Uint8Array, least: number): Array<number | null> {
+/** Average over `half` blocks to both sides; only where `counts`. NaN where too little counts (unboxed Float64Array). */
+function aroundMasked(power: Float64Array, half: number, counts: Uint8Array, least: number, out?: Float64Array, prefix?: Float64Array): Float64Array {
   const n = power.length
-  const sum = new Float64Array(n + 1)
-  const many = new Float64Array(n + 1)
+  const sum = prefix && prefix.length >= n + 1 ? prefix : new Float64Array(n + 1)
+  const many = new Int32Array(n + 1)
+  sum[0] = 0
   let sAcc = 0
   let mAcc = 0
   for (let i = 0; i < n; i++) {
     const c = counts[i]!
-    sAcc += power[i]! * c
-    mAcc += c
+    if (c) {
+      sAcc += power[i]!
+      mAcc++
+    }
     sum[i + 1] = sAcc
     many[i + 1] = mAcc
   }
-  const out = new Array<number | null>(n)
+  const dst = out && out.length === n ? out : new Float64Array(n)
   for (let i = 0; i < n; i++) {
     const from = i > half ? i - half : 0
     const to = i + half + 1 < n ? i + half + 1 : n
     const count = many[to]! - many[from]!
-    out[i] = count >= least ? (sum[to]! - sum[from]!) / count : null
+    dst[i] = count >= least ? (sum[to]! - sum[from]!) / count : NaN
   }
-  return out
+  return dst
+}
+
+const ABS_GATE_POWER = powerOfDb(-70)
+
+/** Loudness in LUFS only (no speech mask allocation, zero per-block Math.log10 calls). */
+function voiceLufs(power: Float64Array, scratch?: Float64Array, prefix?: Float64Array): number {
+  const near = aroundDense(power, Math.round(0.2 * PER_SEC), scratch, prefix)
+  const n = near.length
+  let sum1 = 0
+  let cnt1 = 0
+  for (let i = 0; i < n; i++) {
+    const p = near[i]!
+    if (p > ABS_GATE_POWER) { sum1 += p; cnt1++ }
+  }
+  if (cnt1 === 0) return -Infinity
+  const relGatePower = (sum1 / cnt1 + 1e-14) * 0.1 - 1e-14
+  let sum2 = 0
+  let cnt2 = 0
+  for (let i = 0; i < n; i++) {
+    const p = near[i]!
+    if (p > relGatePower) { sum2 += p; cnt2++ }
+  }
+  return cnt2 > 0 ? db(sum2 / cnt2) : -Infinity
 }
 
 /** Loudness in LUFS of what is said, and which blocks belong to it. Pauses do not count. */
-export function voiceOf({ power }: VoiceLevels): { lufs: number; speech: Uint8Array } {
-  const near = aroundDense(power, Math.round(0.2 * PER_SEC))
-  const meanAbove = (floor: number): number => {
-    let sum = 0
-    let n = 0
-    for (let i = 0; i < near.length; i++) {
-      const p = near[i]!
-      if (db(p) > floor) { sum += p; n++ }
-    }
-    return n > 0 ? db(sum / n) : -Infinity
-  }
-  const lufs = meanAbove(meanAbove(-70) - 10)
-  const now = aroundDense(power, Math.round(0.04 * PER_SEC))
-  const gate = lufs - 15
+export function voiceOf({ power }: VoiceLevels, scratch?: Float64Array, prefix?: Float64Array): { lufs: number; speech: Uint8Array } {
+  const lufs = voiceLufs(power, scratch, prefix)
+  const now = aroundDense(power, Math.round(0.04 * PER_SEC), scratch, prefix)
   const speech = new Uint8Array(now.length)
-  for (let i = 0; i < now.length; i++) speech[i] = db(now[i]!) > gate ? 1 : 0
+  if (lufs > -Infinity) {
+    const gatePower = powerOfDb(lufs - 15)
+    for (let i = 0; i < now.length; i++) speech[i] = now[i]! > gatePower ? 1 : 0
+  }
   return { lufs, speech }
 }
 
 /** What can be heard between the words: this far below the voice, it cannot. */
 const HEARD_DB = 42
 const TAKEN_DB = 4
+const TAKEN_RATIO = 10 ** (TAKEN_DB / 10)
 /** a laugh or a cough here and there is no noise */
 const NOISY_SHARE = 0.2
 
@@ -158,12 +224,13 @@ const NOISY_SHARE = 0.2
  * only done when there is some. `cleaned` says where nobody speaks, however loud the noise is.
  */
 export function isNoisy(recorded: VoiceLevels, cleaned: VoiceLevels): boolean {
-  const { lufs } = voiceOf(cleaned)
+  const n = Math.max(recorded.power.length, cleaned.power.length)
+  const prefix = new Float64Array(n + 1)
+  const lufs = voiceLufs(cleaned.power, undefined, prefix)
   if (!(lufs > SILENT_LUFS)) return false
   const half = Math.round(0.1 * PER_SEC)
-  const before = aroundDense(recorded.power, half)
-  const after = aroundDense(cleaned.power, half)
-  // before the microphone was on, and after it, there is nothing at all
+  const before = aroundDense(recorded.power, half, undefined, prefix)
+  const after = aroundDense(cleaned.power, half, undefined, prefix)
   const rp = recorded.power
   let on = -1
   for (let i = 0; i < rp.length; i++) {
@@ -174,35 +241,34 @@ export function isNoisy(recorded: VoiceLevels, cleaned: VoiceLevels): boolean {
   for (let i = rp.length - 1; i >= on; i--) {
     if (rp[i]! > 1e-12) { off = i + 1; break }
   }
-  const speechGate = lufs - 15
-  const heardGate = lufs - HEARD_DB
+  const speechPower = powerOfDb(lufs - 15)
+  const heardPower = powerOfDb(lufs - HEARD_DB)
   let pause = 0
   let heard = 0
   for (let i = on; i < off; i++) {
-    const is = db(after[i] ?? 0)
-    if (is > speechGate) continue
+    const a = after[i] ?? 0
+    if (a > speechPower) continue
     pause++
-    const was = db(before[i]!)
-    // the soft end of a word can be heard as well, but it is still there after cleaning
-    if (was > heardGate && was > is + TAKEN_DB) heard++
+    const b = before[i]!
+    if (b > heardPower && (b + 1e-14) > (a + 1e-14) * TAKEN_RATIO) heard++
   }
   return pause > 0.5 * PER_SEC && heard / pause > NOISY_SHARE
 }
 
 /** How much a voice has to be raised for the noise filter, which takes a very quiet one for noise. dB */
 export const raiseForCleaning = (levels: VoiceLevels): number => {
-  const { lufs } = voiceOf(levels)
+  const lufs = voiceLufs(levels.power)
   return lufs > SILENT_LUFS ? Math.min(MOST_GAIN_DB, Math.max(0, -25 - lufs)) : 0
 }
-
-/** Averages over `half` blocks to both sides. */
-const smooth = (v: Float64Array, half: number): Float64Array => aroundDense(v, half)
 
 /** The gain at the middle of each block, so that the voice is evenly loud and never clips. */
 export function evenGains(levels: VoiceLevels): Float64Array {
   const { peak } = levels
   const n = peak.length
-  const whole = voiceOf(levels).lufs
+  if (n === 0) return new Float64Array(0)
+  const prefix = new Float64Array(n + 1)
+  const scratch = new Float64Array(n)
+  const whole = voiceLufs(levels.power, scratch, prefix)
   if (!(whole > SILENT_LUFS)) return new Float64Array(n).fill(1)
   // a clap or a knock on the table says nothing about how loud somebody speaks
   const most = 10 ** ((whole + MOST_ABOVE_DB) / 10)
@@ -211,16 +277,16 @@ export function evenGains(levels: VoiceLevels): Float64Array {
     const p = levels.power[i]!
     power[i] = p < most ? p : most
   }
-  const { lufs, speech } = voiceOf({ power, peak })
+  const { lufs, speech } = voiceOf({ power, peak }, scratch, prefix)
 
   // ---------- quiet sentences up, loud ones down; in between it goes over from one to the other ----------
-  const local = aroundMasked(power, Math.round(AROUND_SEC * PER_SEC), speech, LEAST_VOICE_SEC * PER_SEC)
+  const local = aroundMasked(power, Math.round(AROUND_SEC * PER_SEC), speech, LEAST_VOICE_SEC * PER_SEC, scratch, prefix)
   const change = new Float64Array(n)
   let last = -1
   for (let i = 0; i < n; i++) {
-    const p = local[i]
-    if (p === null) continue
-    const v = Math.max(-MOST_EVENED_DB, Math.min(MOST_EVENED_DB, (lufs - db(p!)) * EVENED))
+    const p = local[i]!
+    if (Number.isNaN(p)) continue
+    const v = Math.max(-MOST_EVENED_DB, Math.min(MOST_EVENED_DB, (lufs - db(p)) * EVENED))
     const from = last < 0 ? v : change[last]!
     const span = i - last
     for (let k = last + 1; k < i; k++) change[k] = from + ((v - from) * (k - last)) / span
@@ -228,26 +294,26 @@ export function evenGains(levels: VoiceLevels): Float64Array {
     last = i
   }
   if (last >= 0) change.fill(change[last]!, last + 1)
-  const evened = smooth(change, Math.round(0.25 * PER_SEC))
+  const evened = aroundDense(change, Math.round(0.25 * PER_SEC), scratch, prefix)
 
   // ---------- then all of it to the right loudness ----------
-  const scaled = new Float64Array(n)
+  const scaled = change
   for (let i = 0; i < n; i++) {
     const g = gainOf(evened[i]!)
     scaled[i] = power[i]! * g * g
   }
-  const after = voiceOf({ power: scaled, peak }).lufs
+  const after = voiceLufs(scaled, power, prefix)
   const all = Math.min(MOST_GAIN_DB, TARGET_LUFS - BOTH_SIDES_DB - after)
 
   // ---------- and no peak through the ceiling: every average below only holds what all its blocks allow ----------
-  const allowed = new Float64Array(n)
+  const allowed = scaled
   for (let i = 0; i < n; i++) {
     const pk = peak[i]!
     const ceil = CEILING / (pk > 1e-6 ? pk : 1e-6)
     const g = gainOf(all + evened[i]!)
     allowed[i] = g < ceil ? g : ceil
   }
-  const lowest = new Float64Array(n)
+  const lowest = power
   for (let i = 0; i < n; i++) {
     let least = Infinity
     const from = i > 3 ? i - 3 : 0
@@ -258,7 +324,7 @@ export function evenGains(levels: VoiceLevels): Float64Array {
     }
     lowest[i] = least
   }
-  return smooth(lowest, 2)
+  return aroundDense(lowest, 2, evened, prefix)
 }
 
 /** Applies the gains to 16-bit samples that begin at sample `from`; in between the blocks they go over smoothly. */

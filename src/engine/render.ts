@@ -42,7 +42,13 @@ export interface Source {
 }
 
 export async function openSource(url: string, software: boolean): Promise<Source> {
-  const input = new Input({ formats: INPUT_FORMATS, source: new UrlSource(url) })
+  const memGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+  // UrlSource defaults to a 64 MiB cache per video track; local zoomies-media:// files only need 4-8 MiB
+  const maxCacheSize = memGb !== undefined && memGb <= 4 ? 4 * 1024 * 1024 : 8 * 1024 * 1024
+  const input = new Input({
+    formats: INPUT_FORMATS,
+    source: new UrlSource(url, { maxCacheSize, parallelism: 1, requestInit: { cache: 'no-store' } })
+  })
   const track = await input.getPrimaryVideoTrack()
   if (!track) {
     input.dispose()
@@ -120,6 +126,12 @@ export function follow(source: Source, times: Iterable<number>, keepAll = false,
     async next(): Promise<void> {
       const { value } = await frames.next()
       if (!value) return
+      // VFR screen and 30fps webcam in 60fps export yield duplicate samples for unchanged frames:
+      // keep the active sample and texture closure instead of churning GPU/JS objects.
+      if (shown && value.timestamp === shown.timestamp) {
+        value.close()
+        return
+      }
       shown?.close()
       shown = value
     },
@@ -242,7 +254,8 @@ export async function render(bridge: EngineBridge, req: RenderRequest): Promise<
           while (writing < segments.length) {
             const part = parts[writing]!
             while (part.cursor < part.packets.length) {
-              const p = part.packets[part.cursor++]!
+              const p = part.packets[part.cursor]!
+              part.packets[part.cursor++] = undefined!
               await video.add(p, header)
               part.written++
             }

@@ -76,43 +76,66 @@ vec3 crisp(vec2 p) {
   vec2 wx1 = wInner(f.x);
   vec2 wx2 = wInner(1.0 - f.x);
   vec2 wx3 = wOuter(2.0 - f.x);
-  vec2 wys[4];
-  wys[0] = wOuter(1.0 + f.y);
-  wys[1] = wInner(f.y);
-  wys[2] = wInner(1.0 - f.y);
-  wys[3] = wOuter(2.0 - f.y);
-  vec3 curve = vec3(0.0), broad = vec3(0.0), low = vec3(1.0), high = vec3(0.0);
+  vec2 wy0 = wOuter(1.0 + f.y);
+  vec2 wy1 = wInner(f.y);
+  vec2 wy2 = wInner(1.0 - f.y);
+  vec2 wy3 = wOuter(2.0 - f.y);
   ivec2 last = ivec2(size) - 1;
   ivec2 b = ivec2(base);
   int x0 = clamp(b.x - 1, 0, last.x);
   int x1 = clamp(b.x,     0, last.x);
   int x2 = clamp(b.x + 1, 0, last.x);
   int x3 = clamp(b.x + 2, 0, last.x);
-  for (int row = 0; row < 4; row++) {
-    vec2 wy = wys[row];
-    int cy = clamp(b.y + row - 1, 0, last.y);
-    vec3 c0 = texelFetch(picture, ivec2(x0, cy), 0).rgb;
-    vec3 c1 = texelFetch(picture, ivec2(x1, cy), 0).rgb;
-    vec3 c2 = texelFetch(picture, ivec2(x2, cy), 0).rgb;
-    vec3 c3 = texelFetch(picture, ivec2(x3, cy), 0).rgb;
-    vec2 w0 = wx0 * wy, w1 = wx1 * wy, w2 = wx2 * wy, w3 = wx3 * wy;
-    curve += c0 * w0.x + c1 * w1.x + c2 * w2.x + c3 * w3.x;
-    broad += c0 * w0.y + c1 * w1.y + c2 * w2.y + c3 * w3.y;
-    if (row == 1 || row == 2) {
-      low = min(low, min(c1, c2));
-      high = max(high, max(c1, c2));
-    }
-  }
+  int y0 = clamp(b.y - 1, 0, last.y);
+  int y1 = clamp(b.y,     0, last.y);
+  int y2 = clamp(b.y + 1, 0, last.y);
+  int y3 = clamp(b.y + 2, 0, last.y);
+
+  vec3 c0 = texelFetch(picture, ivec2(x0, y0), 0).rgb;
+  vec3 c1 = texelFetch(picture, ivec2(x1, y0), 0).rgb;
+  vec3 c2 = texelFetch(picture, ivec2(x2, y0), 0).rgb;
+  vec3 c3 = texelFetch(picture, ivec2(x3, y0), 0).rgb;
+  vec3 curve = (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy0.x;
+  vec3 broad = (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy0.y;
+
+  c0 = texelFetch(picture, ivec2(x0, y1), 0).rgb;
+  c1 = texelFetch(picture, ivec2(x1, y1), 0).rgb;
+  c2 = texelFetch(picture, ivec2(x2, y1), 0).rgb;
+  c3 = texelFetch(picture, ivec2(x3, y1), 0).rgb;
+  vec3 low = min(c1, c2);
+  vec3 high = max(c1, c2);
+  curve += (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy1.x;
+  broad += (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy1.y;
+
+  c0 = texelFetch(picture, ivec2(x0, y2), 0).rgb;
+  c1 = texelFetch(picture, ivec2(x1, y2), 0).rgb;
+  c2 = texelFetch(picture, ivec2(x2, y2), 0).rgb;
+  c3 = texelFetch(picture, ivec2(x3, y2), 0).rgb;
+  low = min(low, min(c1, c2));
+  high = max(high, max(c1, c2));
+  curve += (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy2.x;
+  broad += (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy2.y;
+
+  c0 = texelFetch(picture, ivec2(x0, y3), 0).rgb;
+  c1 = texelFetch(picture, ivec2(x1, y3), 0).rgb;
+  c2 = texelFetch(picture, ivec2(x2, y3), 0).rgb;
+  c3 = texelFetch(picture, ivec2(x3, y3), 0).rgb;
+  curve += (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy3.x;
+  broad += (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy3.y;
+
   // never lighter or darker than the pixels around it, so no halos
   return clamp(curve + (curve - broad) * ${SHARPNESS.toFixed(2)}, low, high);
 }
 
 void main() {
   vec2 p = view.xy + at * view.zw;
-  vec2 a = opens.xy + at * opens.zw;
-  vec2 b = closes.xy + at * closes.zw;
-  float way = distance(a, b) * scale;
-  float moving = samples > 1 ? smoothstep(0.4, 2.5, way) : 0.0;
+  float moving = 0.0;
+  vec2 a = p, b = p;
+  if (samples > 1) {
+    a = opens.xy + at * opens.zw;
+    b = closes.xy + at * closes.zw;
+    moving = smoothstep(0.4, 2.5, distance(a, b) * scale);
+  }
   vec3 still = vec3(0.0);
   if (moving < 1.0) {
     if (crispness >= 1.0) still = crisp(p);
@@ -242,33 +265,53 @@ vec3 crisp(vec2 p) {
   vec2 wx1 = wInner(f.x);
   vec2 wx2 = wInner(1.0 - f.x);
   vec2 wx3 = wOuter(2.0 - f.x);
-  vec2 wys[4];
-  wys[0] = wOuter(1.0 + f.y);
-  wys[1] = wInner(f.y);
-  wys[2] = wInner(1.0 - f.y);
-  wys[3] = wOuter(2.0 - f.y);
-  vec3 curve = vec3(0.0), broad = vec3(0.0), low = vec3(1.0), high = vec3(0.0);
+  vec2 wy0 = wOuter(1.0 + f.y);
+  vec2 wy1 = wInner(f.y);
+  vec2 wy2 = wInner(1.0 - f.y);
+  vec2 wy3 = wOuter(2.0 - f.y);
   ivec2 last = ivec2(u_screenSize) - 1;
   ivec2 b = ivec2(base);
   int x0 = clamp(b.x - 1, 0, last.x);
   int x1 = clamp(b.x,     0, last.x);
   int x2 = clamp(b.x + 1, 0, last.x);
   int x3 = clamp(b.x + 2, 0, last.x);
-  for (int row = 0; row < 4; row++) {
-    vec2 wy = wys[row];
-    int cy = clamp(b.y + row - 1, 0, last.y);
-    vec3 c0 = texelFetch(u_screen, ivec2(x0, cy), 0).rgb;
-    vec3 c1 = texelFetch(u_screen, ivec2(x1, cy), 0).rgb;
-    vec3 c2 = texelFetch(u_screen, ivec2(x2, cy), 0).rgb;
-    vec3 c3 = texelFetch(u_screen, ivec2(x3, cy), 0).rgb;
-    vec2 w0 = wx0 * wy, w1 = wx1 * wy, w2 = wx2 * wy, w3 = wx3 * wy;
-    curve += c0 * w0.x + c1 * w1.x + c2 * w2.x + c3 * w3.x;
-    broad += c0 * w0.y + c1 * w1.y + c2 * w2.y + c3 * w3.y;
-    if (row == 1 || row == 2) {
-      low = min(low, min(c1, c2));
-      high = max(high, max(c1, c2));
-    }
-  }
+  int y0 = clamp(b.y - 1, 0, last.y);
+  int y1 = clamp(b.y,     0, last.y);
+  int y2 = clamp(b.y + 1, 0, last.y);
+  int y3 = clamp(b.y + 2, 0, last.y);
+
+  vec3 c0 = texelFetch(u_screen, ivec2(x0, y0), 0).rgb;
+  vec3 c1 = texelFetch(u_screen, ivec2(x1, y0), 0).rgb;
+  vec3 c2 = texelFetch(u_screen, ivec2(x2, y0), 0).rgb;
+  vec3 c3 = texelFetch(u_screen, ivec2(x3, y0), 0).rgb;
+  vec3 curve = (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy0.x;
+  vec3 broad = (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy0.y;
+
+  c0 = texelFetch(u_screen, ivec2(x0, y1), 0).rgb;
+  c1 = texelFetch(u_screen, ivec2(x1, y1), 0).rgb;
+  c2 = texelFetch(u_screen, ivec2(x2, y1), 0).rgb;
+  c3 = texelFetch(u_screen, ivec2(x3, y1), 0).rgb;
+  vec3 low = min(c1, c2);
+  vec3 high = max(c1, c2);
+  curve += (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy1.x;
+  broad += (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy1.y;
+
+  c0 = texelFetch(u_screen, ivec2(x0, y2), 0).rgb;
+  c1 = texelFetch(u_screen, ivec2(x1, y2), 0).rgb;
+  c2 = texelFetch(u_screen, ivec2(x2, y2), 0).rgb;
+  c3 = texelFetch(u_screen, ivec2(x3, y2), 0).rgb;
+  low = min(low, min(c1, c2));
+  high = max(high, max(c1, c2));
+  curve += (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy2.x;
+  broad += (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy2.y;
+
+  c0 = texelFetch(u_screen, ivec2(x0, y3), 0).rgb;
+  c1 = texelFetch(u_screen, ivec2(x1, y3), 0).rgb;
+  c2 = texelFetch(u_screen, ivec2(x2, y3), 0).rgb;
+  c3 = texelFetch(u_screen, ivec2(x3, y3), 0).rgb;
+  curve += (c0 * wx0.x + c1 * wx1.x + c2 * wx2.x + c3 * wx3.x) * wy3.x;
+  broad += (c0 * wx0.y + c1 * wx1.y + c2 * wx2.y + c3 * wx3.y) * wy3.y;
+
   return clamp(curve + (curve - broad) * ${SHARPNESS.toFixed(2)}, low, high);
 }
 
@@ -324,10 +367,13 @@ void main() {
       } else {
         vec2 at = (px - u_content.xy) / u_content.zw;
         vec2 p = u_view.xy + at * u_view.zw;
-        vec2 a = u_opens.xy + at * u_opens.zw;
-        vec2 b = u_closes.xy + at * u_closes.zw;
-        float way = distance(a, b) * u_scale;
-        float moving = u_samples > 1 ? smoothstep(0.4, 2.5, way) : 0.0;
+        float moving = 0.0;
+        vec2 a = p, b = p;
+        if (u_samples > 1) {
+          a = u_opens.xy + at * u_opens.zw;
+          b = u_closes.xy + at * u_closes.zw;
+          moving = smoothstep(0.4, 2.5, distance(a, b) * u_scale);
+        }
         vec3 still = vec3(0.0);
         if (moving < 1.0) {
           if (u_crispness >= 1.0) still = crisp(p);
@@ -350,13 +396,15 @@ void main() {
         }
         mainCol = mix(still, swept, moving);
 
-        for (int i = 0; i < 4; i++) {
-          if (i >= u_clickCount) break;
-          vec4 cl = u_clicks[i];
-          float d = length(px - cl.xy) / cl.z;
-          if (d < 1.0) {
-            float ca = d < 0.55 ? mix(cl.w, cl.w * 0.6, d / 0.55) : mix(cl.w * 0.6, 0.0, (d - 0.55) / 0.45);
-            mainCol = mix(mainCol, u_clickColor, ca);
+        if (u_clickCount > 0) {
+          for (int i = 0; i < 4; i++) {
+            if (i >= u_clickCount) break;
+            vec4 cl = u_clicks[i];
+            float d = length(px - cl.xy) / cl.z;
+            if (d < 1.0) {
+              float ca = d < 0.55 ? mix(cl.w, cl.w * 0.6, d / 0.55) : mix(cl.w * 0.6, 0.0, (d - 0.55) / 0.45);
+              mainCol = mix(mainCol, u_clickColor, ca);
+            }
           }
         }
 
@@ -513,6 +561,14 @@ export class Optics {
   private readonly checkedSizes = new Set<number>()
   private readonly overlays: { back: OverlaySlot; camShadow: OverlaySlot; cursor: OverlaySlot; caption: OverlaySlot }
   private readonly clickData = new Float32Array(16)
+  private vpX = -1; private vpY = -1; private vpW = -1; private vpH = -1
+  private cValid = false
+  private cOutW = 0; private cOutH = 0
+  private cCx = 0; private cCy = 0; private cCw = 0; private cCh = 0
+  private cRadius = -1; private cCovered = -1; private cBlurred = -1; private cDarken = -1; private cHasBack = -1
+  private cScrW = -1; private cScrH = -1
+  private cCamActive = -1; private cCamHasShadow = -1; private cCamMirror = -1; private cCamBorderPx = -1
+  private cClickCount = -1; private cCursorSteps = -1; private cCapActive = -1
 
   private constructor(opts: OpticsOptions = {}) {
     this.canvas = opts.canvas ?? new OffscreenCanvas(16, 16)
@@ -722,56 +778,113 @@ export class Optics {
       gl.useProgram(this.composeProgram)
       this.activeProgram = this.composeProgram
     }
-    gl.viewport(0, 0, out.width, out.height)
-    gl.uniform2f(cat.u_out, out.width, out.height)
-    gl.uniform4f(cat.u_content, content.x, content.y, content.w, content.h)
-    gl.uniform1f(cat.u_radius, input.radius)
-    gl.uniform1i(cat.u_covered, input.covered ? 1 : 0)
-    gl.uniform1i(cat.u_blurred, input.blurred ? 1 : 0)
-    gl.uniform1f(cat.u_darken, input.darken)
-    gl.uniform1i(cat.u_hasBack, back ? 1 : 0)
+    if (this.vpX !== 0 || this.vpY !== 0 || this.vpW !== out.width || this.vpH !== out.height) {
+      gl.viewport(0, 0, out.width, out.height)
+      this.vpX = 0; this.vpY = 0; this.vpW = out.width; this.vpH = out.height
+    }
+    const valid = this.cValid
+    if (!valid || this.cOutW !== out.width || this.cOutH !== out.height) {
+      gl.uniform2f(cat.u_out, out.width, out.height)
+      this.cOutW = out.width; this.cOutH = out.height
+    }
+    if (!valid || this.cCx !== content.x || this.cCy !== content.y || this.cCw !== content.w || this.cCh !== content.h) {
+      gl.uniform4f(cat.u_content, content.x, content.y, content.w, content.h)
+      this.cCx = content.x; this.cCy = content.y; this.cCw = content.w; this.cCh = content.h
+    }
+    if (!valid || this.cRadius !== input.radius) {
+      gl.uniform1f(cat.u_radius, input.radius)
+      this.cRadius = input.radius
+    }
+    const coveredI = input.covered ? 1 : 0
+    if (!valid || this.cCovered !== coveredI) {
+      gl.uniform1i(cat.u_covered, coveredI)
+      this.cCovered = coveredI
+    }
+    const blurredI = input.blurred ? 1 : 0
+    if (!valid || this.cBlurred !== blurredI) {
+      gl.uniform1i(cat.u_blurred, blurredI)
+      this.cBlurred = blurredI
+    }
+    if (!valid || this.cDarken !== input.darken) {
+      gl.uniform1f(cat.u_darken, input.darken)
+      this.cDarken = input.darken
+    }
+    const hasBackI = back ? 1 : 0
+    if (!valid || this.cHasBack !== hasBackI) {
+      gl.uniform1i(cat.u_hasBack, hasBackI)
+      this.cHasBack = hasBackI
+    }
 
     if (screen) {
       const { view, from, to, width } = screen.shot
       const scale = width / view.w
       const smaller = scale < 0.7
       const u = Math.min(1, Math.max(0, (scale - 1) / 0.35))
-      gl.uniform2f(cat.u_screenSize, screen.texture.width, screen.texture.height)
+      const samples = Math.max(1, Math.min(MAX_SAMPLES, Math.ceil(sweep(screen.shot) / STEP_PX)))
+      if (!valid || this.cScrW !== screen.texture.width || this.cScrH !== screen.texture.height) {
+        gl.uniform2f(cat.u_screenSize, screen.texture.width, screen.texture.height)
+        this.cScrW = screen.texture.width; this.cScrH = screen.texture.height
+      }
       gl.uniform4f(cat.u_view, view.x, view.y, view.w, view.h)
-      gl.uniform4f(cat.u_opens, from.x, from.y, from.w, from.h)
-      gl.uniform4f(cat.u_closes, to.x, to.y, to.w, to.h)
-      gl.uniform1f(cat.u_scale, scale)
+      if (samples > 1) {
+        gl.uniform4f(cat.u_opens, from.x, from.y, from.w, from.h)
+        gl.uniform4f(cat.u_closes, to.x, to.y, to.w, to.h)
+        gl.uniform1f(cat.u_scale, scale)
+      }
       gl.uniform1f(cat.u_lod, smaller ? -Math.log2(scale) : 0)
       gl.uniform1f(cat.u_crispness, u * u * (3 - 2 * u))
-      gl.uniform1i(cat.u_samples, Math.max(1, Math.min(MAX_SAMPLES, Math.ceil(sweep(screen.shot) / STEP_PX))))
+      gl.uniform1i(cat.u_samples, samples)
     } else {
       gl.uniform1i(cat.u_samples, 1)
     }
 
     if (webcam) {
-      gl.uniform1i(cat.u_camActive, 1)
+      if (!valid || this.cCamActive !== 1) {
+        gl.uniform1i(cat.u_camActive, 1)
+        this.cCamActive = 1
+      }
       gl.uniform4f(cat.u_camRect, webcam.rect.x, webcam.rect.y, webcam.rect.w, webcam.rect.h)
       gl.uniform4f(cat.u_camUv, webcam.uv.x, webcam.uv.y, webcam.uv.w, webcam.uv.h)
       gl.uniform1f(cat.u_camRadius, webcam.radius)
-      gl.uniform1f(cat.u_camMirror, webcam.mirror ? 1 : 0)
+      const mirrorF = webcam.mirror ? 1 : 0
+      if (!valid || this.cCamMirror !== mirrorF) {
+        gl.uniform1f(cat.u_camMirror, mirrorF)
+        this.cCamMirror = mirrorF
+      }
       gl.uniform1f(cat.u_camLod, webcam.lod)
-      gl.uniform1f(cat.u_camBorderPx, webcam.borderPx)
+      if (!valid || this.cCamBorderPx !== webcam.borderPx) {
+        gl.uniform1f(cat.u_camBorderPx, webcam.borderPx)
+        this.cCamBorderPx = webcam.borderPx
+      }
       gl.uniform4f(cat.u_camBorderColor, webcam.borderColor[0] / 255, webcam.borderColor[1] / 255, webcam.borderColor[2] / 255, webcam.borderAlpha)
       if (webcam.shadow) {
         const s = webcam.shadow
-        gl.uniform1i(cat.u_camHasShadow, 1)
+        if (!valid || this.cCamHasShadow !== 1) {
+          gl.uniform1i(cat.u_camHasShadow, 1)
+          this.cCamHasShadow = 1
+        }
         gl.uniform4f(cat.u_camShadowRect, s.rect.x, s.rect.y, s.rect.w, s.rect.h)
         gl.uniform1f(cat.u_camShadowAlpha, s.alpha)
-      } else {
+      } else if (!valid || this.cCamHasShadow !== 0) {
         gl.uniform1i(cat.u_camHasShadow, 0)
+        this.cCamHasShadow = 0
       }
     } else {
-      gl.uniform1i(cat.u_camActive, 0)
-      gl.uniform1i(cat.u_camHasShadow, 0)
+      if (!valid || this.cCamActive !== 0) {
+        gl.uniform1i(cat.u_camActive, 0)
+        this.cCamActive = 0
+      }
+      if (!valid || this.cCamHasShadow !== 0) {
+        gl.uniform1i(cat.u_camHasShadow, 0)
+        this.cCamHasShadow = 0
+      }
     }
 
     const clickCount = clicks ? Math.min(4, clicks.items.length) : 0
-    gl.uniform1i(cat.u_clickCount, clickCount)
+    if (!valid || this.cClickCount !== clickCount) {
+      gl.uniform1i(cat.u_clickCount, clickCount)
+      this.cClickCount = clickCount
+    }
     if (clickCount > 0 && clicks) {
       gl.uniform3f(cat.u_clickColor, clicks.color[0] / 255, clicks.color[1] / 255, clicks.color[2] / 255)
       for (let i = 0; i < clickCount; i++) {
@@ -785,7 +898,10 @@ export class Optics {
     }
 
     if (cursor) {
-      gl.uniform1i(cat.u_cursorSteps, cursor.steps)
+      if (!valid || this.cCursorSteps !== cursor.steps) {
+        gl.uniform1i(cat.u_cursorSteps, cursor.steps)
+        this.cCursorSteps = cursor.steps
+      }
       gl.uniform4f(cat.u_cursorBounds, cursor.bounds.x, cursor.bounds.y, cursor.bounds.w, cursor.bounds.h)
       gl.uniform2f(cat.u_cursorA, cursor.a[0], cursor.a[1])
       gl.uniform2f(cat.u_cursorM, cursor.m[0], cursor.m[1])
@@ -794,16 +910,22 @@ export class Optics {
       gl.uniform1f(cat.u_cursorRoom, cursor.room)
       gl.uniform1f(cat.u_cursorFirst, cursor.first)
       gl.uniform1f(cat.u_cursorLen, cursor.length)
-    } else {
+    } else if (!valid || this.cCursorSteps !== 0) {
       gl.uniform1i(cat.u_cursorSteps, 0)
+      this.cCursorSteps = 0
     }
 
     if (caption) {
-      gl.uniform1i(cat.u_capActive, 1)
+      if (!valid || this.cCapActive !== 1) {
+        gl.uniform1i(cat.u_capActive, 1)
+        this.cCapActive = 1
+      }
       gl.uniform4f(cat.u_capRect, caption.rect.x, caption.rect.y, caption.rect.w, caption.rect.h)
-    } else {
+    } else if (!valid || this.cCapActive !== 0) {
       gl.uniform1i(cat.u_capActive, 0)
+      this.cCapActive = 0
     }
+    this.cValid = true
 
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     return canvas
@@ -824,6 +946,8 @@ export class Optics {
       gl.useProgram(this.composeProgram)
       this.activeProgram = this.composeProgram
     }
+    this.cValid = false
+    this.vpX = 0; this.vpY = 0; this.vpW = width; this.vpH = height
     gl.viewport(0, 0, width, height)
     gl.uniform2f(cat.u_out, width, height)
     gl.uniform4f(cat.u_content, -10, -10, 0, 0)

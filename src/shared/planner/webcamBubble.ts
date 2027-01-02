@@ -1,5 +1,5 @@
 import { CORNERS, FACE_AT, type CameraMove, type Corner, type Rect, type ScreenSize } from '../recording/types'
-import { smooth } from './smooth'
+import { smoothInPlace } from './smooth'
 import type { CameraPath } from './zoomPlanner'
 
 /**
@@ -159,8 +159,8 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
 
   // per-sample focus in content fractions + zoomed flag (flat typed arrays: zero per-sample object churn)
   const count = n + 1
-  const fxs = new Float64Array(count)
-  const fys = new Float64Array(count)
+  const fxs = new Float32Array(count)
+  const fys = new Float32Array(count)
   const isZoomed = new Uint8Array(count)
   const moves = opts.moves ?? []
   const hasMoves = moves.length > 0
@@ -284,10 +284,10 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
   }
 
   const sigma = Math.max(0.05, opts.transitionSec) * SMOOTH_SHARE * opts.sampleHz
-  const xs = smooth(tx, sigma)
-  const ys = smooth(ty, sigma)
-  const ws = smooth(tw, sigma)
-  const hs = smooth(th, sigma)
+  const xs = smoothInPlace(tx, sigma)
+  const ys = smoothInPlace(ty, sigma)
+  const ws = smoothInPlace(tw, sigma)
+  const hs = smoothInPlace(th, sigma)
   const maxDim = 1 - 2 * margin
   const keyframes: BubbleKeyframe[] = []
   for (let k = 0; k < count; k++) {
@@ -318,32 +318,42 @@ export function planWebcamBubble(path: CameraPath, actions: BubbleAction[], opts
   return { version: 1, durationSec: opts.durationSec, keyframes }
 }
 
+const bubbleHints = new WeakMap<BubbleKeyframe[], number>()
+
 /** Sample the bubble path at time t (content-fraction rect). Continuous. */
 export function bubbleAt(path: BubblePath, t: number): Rect {
   const kfs = path.keyframes
+  const len = kfs.length
   const first = kfs[0]
-  const last = kfs[kfs.length - 1]
+  const last = kfs[len - 1]
   if (!first || !last) return { x: 0, y: 0, w: 0, h: 0 }
   if (t <= first.t) return { x: first.x, y: first.y, w: first.w, h: first.h }
   if (t >= last.t) return { x: last.x, y: last.y, w: last.w, h: last.h }
-  let lo = 0
-  let hi = kfs.length - 1
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1
-    if (kfs[mid]!.t <= t) lo = mid
-    else hi = mid
+  let lo: number
+  const h = bubbleHints.get(kfs) ?? 0
+  if (h >= 0 && h + 1 < len && kfs[h]!.t <= t && t < kfs[h + 1]!.t) {
+    lo = h
+  } else if (h >= 0 && h + 2 < len && kfs[h + 1]!.t <= t && t < kfs[h + 2]!.t) {
+    lo = h + 1
+    bubbleHints.set(kfs, lo)
+  } else {
+    lo = 0
+    let hi = len - 1
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1
+      if (kfs[mid]!.t <= t) lo = mid
+      else hi = mid
+    }
+    bubbleHints.set(kfs, lo)
   }
   const a = kfs[lo]!
-  const b = kfs[hi]!
+  const b = kfs[lo + 1]!
   const u = (t - a.t) / (b.t - a.t)
-  // the samples are a smooth curve already; easing between them would stop the
-  // bubble at every single one
-  const s = u
   return {
-    x: a.x + (b.x - a.x) * s,
-    y: a.y + (b.y - a.y) * s,
-    w: a.w + (b.w - a.w) * s,
-    h: a.h + (b.h - a.h) * s
+    x: a.x + (b.x - a.x) * u,
+    y: a.y + (b.y - a.y) * u,
+    w: a.w + (b.w - a.w) * u,
+    h: a.h + (b.h - a.h) * u
   }
 }
 

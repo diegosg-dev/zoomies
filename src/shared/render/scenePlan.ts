@@ -5,11 +5,11 @@ import { cameraPathFromFinished, finishedPointer, finishedZooms } from '../plann
 import { followVertically, portraitRect } from '../planner/verticalPlanner'
 import { finished, plannedViews, type ViewStretch } from '../planner/viewPlanner'
 import { bubbleAt, closenessAt, defaultWebcamBubbleOptions, GONE_WIDTH, planWebcamBubble, type BubblePath } from '../planner/webcamBubble'
-import { cameraAt, visibleRect, type CameraPath } from '../planner/zoomPlanner'
+import { cameraAt, cameraStillOver, visibleRect, type CameraPath } from '../planner/zoomPlanner'
 import type { RecordingMeta } from '../recording/io'
-import type { CameraMove, Corner, Mark, Rect, ScreenSize, TextOnTop, VideoAspect } from '../recording/types'
+import type { CameraMove, CaptionsSettings, Corner, Mark, Rect, ScreenSize, TextOnTop, VideoAspect } from '../recording/types'
 import { overlayRect, overlaysAt, planned, planOverlays, shareAt, type Planned, type PlannedOverlay, type ShownOverlay } from './overlays'
-import { cursorPosFromTrack, cursorStateFromTrack, cursorTrackFor, defaultCursorOptions, type CursorState, type CursorTrack } from './cursor'
+import { cursorPosFromTrack, cursorStateFromTrack, cursorTrackFor, defaultCursorOptions, type CursorTrack } from './cursor'
 import { layoutFrom, layoutRects, VIEW_MOVE_SEC, viewShares, type Layout, type LayoutRects } from './layout'
 import { hiddenAt } from './hide'
 import { contentRect, type Picture, type SceneFrame } from './scene'
@@ -45,6 +45,8 @@ export interface ScenePlan {
   /** how long the shutter is open for every picture; 0 = no motion blur */
   shutterSec: number
   captions: boolean
+  /** pre-filtered captions for `timeline.unheard` so sceneAt never rebuilds segments per frame */
+  captionSettings: CaptionsSettings | null
   /** pre-resolved smoothed cursor track; null when cursor is hidden or baked into video */
   cursorTrack: CursorTrack | null
 }
@@ -328,10 +330,14 @@ export function planScene(meta: RecordingMeta, opts: ScenePlanOptions): ScenePla
   const texts = planned(project.texts ?? [], timeline, duration)
   const marks = planned(project.marks ?? [], timeline, duration)
   const shutterSec = SHUTTER_SEC * (project.motion?.blur ?? 1)
+  const rawCaptions = meta.project.captions
+  const captionSettings = captions && rawCaptions
+    ? (timeline ? { ...rawCaptions, segments: captionsInVideo(rawCaptions.segments, timeline.unheard) } : rawCaptions)
+    : null
   const cursorTrack = meta.manifest.cursorInVideo || project.cursor?.hidden
     ? null
     : cursorTrackFor(meta.events.events, DEFAULT_CURSOR_OPTS)
-  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, views, camera, glasses, overlays, texts, marks, shutterSec, captions, cursorTrack }
+  return { meta, screen, out, viewAspect, path, timeline, style, uiScale, bubble, views, camera, glasses, overlays, texts, marks, shutterSec, captions, captionSettings, cursorTrack }
 }
 
 /** The moment of the finished video that shows moment t of the recording. */
@@ -349,8 +355,8 @@ function viewIn(plan: ScenePlan, t: number, aspect = plan.viewAspect): Rect {
 }
 
 /** Where screen and camera are at moment t of the finished video; null = in their normal places. */
-function layoutAt(plan: ScenePlan, t: number): Layout | null {
-  if (!plan.views || !plan.bubble) return null
+function layoutAt(plan: ScenePlan, t: number, b: Rect | null): Layout | null {
+  if (!plan.views || !b) return null
   const { stretches, moveSec, sides } = plan.views
   let rects = plan.views.rects
   if (sides.length > 0) {
@@ -367,33 +373,7 @@ function layoutAt(plan: ScenePlan, t: number): Layout | null {
     rects = best.rects
   }
   const { frame } = rects
-  const b = bubbleAt(plan.bubble, t)
   return layoutFrom(rects, viewShares(stretches, t, moveSec), { x: frame.x + b.x * frame.w, y: frame.y + b.y * frame.h, w: b.w * frame.w, h: b.h * frame.h })
-}
-
-/** What moves while the shutter is open around moment t of the recording. */
-function motionAt(plan: ScenePlan, t: number, at: number, cursor: CursorState | null, aspect: number | null): Pick<SceneFrame, 'motion' | 'trail'> {
-  const half = plan.shutterSec / 2
-  if (half <= 0) return {}
-  // a cut of the camera is not a movement
-  let opens = at - half
-  let closes = at + half
-  const cuts = plan.path.cuts
-  if (cuts) {
-    for (let i = 0; i < cuts.length; i++) {
-      const c = cuts[i]!
-      if (c <= at) {
-        if (c > opens) opens = c
-      } else {
-        const lim = c - 1e-4
-        if (lim < closes) closes = lim
-      }
-    }
-  }
-  const motion = { from: viewIn(plan, opens, aspect), to: viewIn(plan, closes, aspect) }
-  if (!cursor?.visible) return { motion }
-  const before = cursorPosFromTrack(plan.cursorTrack, t - (at - opens))
-  return { motion, trail: { from: before.visible ? before : cursor, to: cursorPosFromTrack(plan.cursorTrack, t + (closes - at)) } }
 }
 
 /** What is on top at original-timeline time t; whoever draws the scene has to have these pictures ready. */
@@ -420,18 +400,18 @@ export function sceneAt(
   onTop: (shown: ShownOverlay) => Picture | null = () => null
 ): SceneFrame {
   const { meta } = plan
-  const { captions } = meta.project
   if (t > (meta.manifest.webcamEndSec ?? Infinity)) webcam = null // or its last picture would stay
   const clickWindow = Math.max(0.25, plan.style.clickEffectSec)
   const cursor = plan.cursorTrack ? cursorStateFromTrack(plan.cursorTrack, t, clickWindow) : null
   const hidden = hiddenAt(meta.project.hidden, t)
   const finT = finishedTime(plan, t)
-  const layout = webcam ? layoutAt(plan, finT) : null
+  const bubble = plan.bubble ? bubbleAt(plan.bubble, finT) : null
+  const layout = webcam ? layoutAt(plan, finT, bubble) : null
   const { camera } = plan
   const near = camera.moves.length > 0 ? closenessAt(camera.moves, camera.cuts, finT, camera.moveSec) : null
-  const bubble = plan.bubble ? bubbleAt(plan.bubble, finT) : null
   // next to the camera, a reshaped video shows a part of the screen that has the shape of its place there
   const aspect = plan.viewAspect && layout ? layout.screen.w / layout.screen.h : plan.viewAspect
+  const view = viewIn(plan, finT, aspect)
   const overlays = plan.overlays.length > 0
     ? shownOverlays(plan, t).flatMap((shown) => {
         const { overlay, alpha } = shown
@@ -441,24 +421,52 @@ export function sceneAt(
     : null
   const texts = seenAt(plan.texts, finT)
   const marks = seenAt(plan.marks, finT)
-  return {
+  const half = plan.shutterSec * 0.5
+  let motion: SceneFrame['motion']
+  let trail: SceneFrame['trail']
+  if (half > 0) {
+    let opens = finT - half
+    let closes = finT + half
+    const cuts = plan.path.cuts
+    if (cuts) {
+      for (let i = 0; i < cuts.length; i++) {
+        const c = cuts[i]!
+        if (c <= finT) {
+          if (c > opens) opens = c
+        } else {
+          const lim = c - 1e-4
+          if (lim < closes) closes = lim
+        }
+      }
+    }
+    motion = cameraStillOver(plan.path, opens, closes)
+      ? { from: view, to: view }
+      : { from: viewIn(plan, opens, aspect), to: viewIn(plan, closes, aspect) }
+    if (cursor?.visible) {
+      const before = cursorPosFromTrack(plan.cursorTrack, t - (finT - opens))
+      trail = { from: before.visible ? before : cursor, to: cursorPosFromTrack(plan.cursorTrack, t + (closes - finT)) }
+    }
+  }
+  const frame: SceneFrame = {
     out: plan.out,
     screen: plan.screen,
-    view: viewIn(plan, finT, aspect),
+    view,
     layout,
-    ...motionAt(plan, t, finT, cursor, aspect),
-    glass: glassAt(plan.glasses, finT),
+    glass: plan.glasses.length > 0 ? glassAt(plan.glasses, finT) : null,
     style: plan.style,
     uiScale: plan.uiScale,
     t,
     picture,
     cursor,
-    caption: plan.captions && captions ? captionStateAt(plan.timeline ? { ...captions, segments: captionsInVideo(captions.segments, plan.timeline.unheard) } : captions, t, true) : null,
+    caption: plan.captionSettings ? captionStateAt(plan.captionSettings, t, true) : null,
     webcam: webcam && bubble && (layout || bubble.w > GONE_WIDTH) ? { picture: webcam, rect: bubble, ...(near && near.closer > 1 ? { near } : {}) } : null,
-    backdropImage,
-    ...(hidden.length > 0 ? { hidden } : {}),
-    ...(overlays && overlays.length > 0 ? { overlays } : {}),
-    ...(texts ? { texts } : {}),
-    ...(marks ? { marks } : {})
+    backdropImage
   }
+  if (motion) frame.motion = motion
+  if (trail) frame.trail = trail
+  if (hidden.length > 0) frame.hidden = hidden
+  if (overlays && overlays.length > 0) frame.overlays = overlays
+  if (texts) frame.texts = texts
+  if (marks) frame.marks = marks
+  return frame
 }

@@ -33,6 +33,28 @@ export interface CursorTrack {
   clicks: CursorClick[]
 }
 
+const cursorKernelCache = new Map<number, Float64Array>()
+
+function cursorKernelFor(sigmaSec: number): Float64Array {
+  let kernel = cursorKernelCache.get(sigmaSec)
+  if (kernel) return kernel
+  const radius = Math.max(1, Math.ceil(sigmaSec * 3 * HZ))
+  kernel = new Float64Array(radius + 1)
+  let sum = 0
+  const inv2s2 = 1 / (2 * sigmaSec * sigmaSec)
+  for (let j = 0; j <= radius; j++) {
+    const tj = j / HZ
+    const w = Math.exp(-(tj * tj) * inv2s2)
+    kernel[j] = w
+    sum += j === 0 ? w : 2 * w
+  }
+  const invSum = 1 / sum
+  for (let j = 0; j <= radius; j++) kernel[j] = kernel[j]! * invSum
+  if (cursorKernelCache.size > 16) cursorKernelCache.clear()
+  cursorKernelCache.set(sigmaSec, kernel)
+  return kernel
+}
+
 /**
  * Resample the mouse events to a steady rate and smooth them with a symmetric
  * window. Being symmetric it adds no lag: the drawn cursor is where the mouse
@@ -40,51 +62,52 @@ export interface CursorTrack {
  * lands. (Smoothing only from past events, as before, did none of these.)
  */
 function buildTrack(events: RecordedEvent[], opts: CursorOptions): CursorTrack | null {
-  const pts: Array<{ t: number; x: number; y: number }> = []
+  const pts: Array<Extract<RecordedEvent, { x: number; y: number }>> = []
   const clicks: CursorClick[] = []
-  for (const e of events) {
+  for (let idx = 0; idx < events.length; idx++) {
+    const e = events[idx]!
     if (e.type === 'click') clicks.push({ t: e.t, x: e.x, y: e.y, button: e.button })
-    if ('x' in e && 'y' in e) pts.push({ t: e.t, x: e.x, y: e.y })
+    if ('x' in e && 'y' in e) pts.push(e)
   }
   const first = pts[0]
   const last = pts[pts.length - 1]
   if (!first || !last) return null
 
-  const radius = Math.max(1, Math.ceil(opts.sigmaSec * 3 * HZ))
-  // room after the last event for the smoothed path to come to rest on it
+  const kernel = cursorKernelFor(opts.sigmaSec)
+  const radius = kernel.length - 1
   const n = Math.ceil((last.t - first.t) * HZ) + 2 * radius + 1
-  const rawX = new Float32Array(n)
-  const rawY = new Float32Array(n)
-  let i = 0
-  for (let k = 0; k < n; k++) {
-    const t = first.t + k / HZ
-    while (i + 1 < pts.length && pts[i + 1]!.t <= t) i++
-    const a = pts[i]!
-    const b = pts[i + 1]
-    let u = 0
-    if (b && b.t > a.t) {
-      const from = b.t - a.t > opts.stillGapSec ? b.t - 1 / HZ : a.t
-      u = Math.max(0, (t - from) / (b.t - from))
-    }
-    rawX[k] = b ? a.x + (b.x - a.x) * u : a.x
-    rawY[k] = b ? a.y + (b.y - a.y) * u : a.y
-  }
-
-  const kernel = new Float64Array(radius + 1)
-  let sum = 0
-  for (let j = 0; j <= radius; j++) {
-    const w = Math.exp(-((j / HZ) ** 2) / (2 * opts.sigmaSec * opts.sigmaSec))
-    kernel[j] = w
-    sum += j === 0 ? w : 2 * w
-  }
-  const invSum = 1 / sum
-  for (let j = 0; j <= radius; j++) kernel[j] = kernel[j]! * invSum
-
   const xs = new Float32Array(n)
   const ys = new Float32Array(n)
-  // Most of a recording the pointer stands still: skip convolution over constant runs
+  const invHz = 1 / HZ
+  let i = 0
+  const ptsLen = pts.length
+  for (let k = 0; k < n; k++) {
+    const t = first.t + k * invHz
+    while (i + 1 < ptsLen && pts[i + 1]!.t <= t) i++
+    const a = pts[i]!
+    const b = pts[i + 1]
+    if (b && b.t > a.t) {
+      const from = b.t - a.t > opts.stillGapSec ? b.t - invHz : a.t
+      const u = t > from ? (t - from) / (b.t - from) : 0
+      xs[k] = a.x + (b.x - a.x) * u
+      ys[k] = a.y + (b.y - a.y) * u
+    } else {
+      xs[k] = a.x
+      ys[k] = a.y
+    }
+  }
+
+  let ringSize = 1
+  while (ringSize <= radius) ringSize <<= 1
+  const mask = ringSize - 1
+  const histX = new Float32Array(ringSize)
+  const histY = new Float32Array(ringSize)
+  const firstX = xs[0]!
+  const firstY = ys[0]!
+  const lastX = xs[n - 1]!
+  const lastY = ys[n - 1]!
   let same = 0
-  for (let k = 1; k <= radius && k < n && rawX[k] === rawX[0] && rawY[k] === rawY[0]; k++) same++
+  for (let k = 1; k <= radius && k < n && xs[k] === firstX && ys[k] === firstY; k++) same++
   let ahead = Math.min(radius, n - 1)
   let run = same === ahead ? Infinity : 0
   const k0 = kernel[0]!
@@ -93,30 +116,38 @@ function buildTrack(events: RecordedEvent[], opts: CursorOptions): CursorTrack |
     const reach = k + radius < n ? k + radius : n - 1
     while (ahead < reach) {
       ahead++
-      run = rawX[ahead] === rawX[ahead - 1] && rawY[ahead] === rawY[ahead - 1] ? run + 1 : 0
+      run = xs[ahead] === xs[ahead - 1] && ys[ahead] === ys[ahead - 1] ? run + 1 : 0
     }
+    const ox = xs[k]!
+    const oy = ys[k]!
     if (run >= ahead - (k > radius ? k - radius : 0)) {
-      xs[k] = rawX[k]!
-      ys[k] = rawY[k]!
+      histX[k & mask] = ox
+      histY[k & mask] = oy
       continue
     }
-    let x = rawX[k]! * k0
-    let y = rawY[k]! * k0
+    let x = ox * k0
+    let y = oy * k0
     if (k >= radius && k < innerEnd) {
       for (let j = 1; j <= radius; j++) {
         const w = kernel[j]!
-        x += (rawX[k - j]! + rawX[k + j]!) * w
-        y += (rawY[k - j]! + rawY[k + j]!) * w
+        const hi = (k - j) & mask
+        x += (histX[hi]! + xs[k + j]!) * w
+        y += (histY[hi]! + ys[k + j]!) * w
       }
     } else {
       for (let j = 1; j <= radius; j++) {
         const w = kernel[j]!
-        const l = k - j < 0 ? 0 : k - j
-        const r = k + j >= n ? n - 1 : k + j
-        x += (rawX[l]! + rawX[r]!) * w
-        y += (rawY[l]! + rawY[r]!) * w
+        const hi = (k - j) & mask
+        const lx = k - j < 0 ? firstX : histX[hi]!
+        const ly = k - j < 0 ? firstY : histY[hi]!
+        const rx = k + j >= n ? lastX : xs[k + j]!
+        const ry = k + j >= n ? lastY : ys[k + j]!
+        x += (lx + rx) * w
+        y += (ly + ry) * w
       }
     }
+    histX[k & mask] = ox
+    histY[k & mask] = oy
     xs[k] = x
     ys[k] = y
   }

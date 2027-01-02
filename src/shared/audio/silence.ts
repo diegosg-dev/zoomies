@@ -291,10 +291,20 @@ export function makeTimelineMap(cuts: CutRange[], durationSec: number, speeds: R
     kAcc[i + 1] = kAcc[i]! + lengthOf(k)
   }
 
+  let lastOldIdx = 0
+  let lastNewIdx = 0
   const toOld = (tNew: number): number => {
     if (kCount === 0) return durationSec
     if (tNew <= 0) return kStarts[0]!
     if (tNew >= kAcc[kCount]!) return durationSec
+    if (tNew > kAcc[lastOldIdx]! && tNew <= kAcc[lastOldIdx + 1]!) {
+      return kStarts[lastOldIdx]! + (tNew - kAcc[lastOldIdx]!) * kRates[lastOldIdx]!
+    }
+    const next = lastOldIdx + 1
+    if (next < kCount && tNew > kAcc[next]! && tNew <= kAcc[next + 1]!) {
+      lastOldIdx = next
+      return kStarts[next]! + (tNew - kAcc[next]!) * kRates[next]!
+    }
     let lo = 0
     let hi = kCount - 1
     while (lo < hi) {
@@ -302,12 +312,20 @@ export function makeTimelineMap(cuts: CutRange[], durationSec: number, speeds: R
       if (tNew <= kAcc[mid + 1]!) hi = mid
       else lo = mid + 1
     }
+    lastOldIdx = lo
     return kStarts[lo]! + Math.max(0, tNew - kAcc[lo]!) * kRates[lo]!
   }
   const toNew = (tOld: number): number => {
     if (kCount === 0) return durationNew
     if (tOld < kStarts[0]!) return 0
     if (tOld > kEnds[kCount - 1]!) return durationNew
+    const h = lastNewIdx
+    if (tOld >= kStarts[h]! && tOld <= kEnds[h]!) return kAcc[h]! + (tOld - kStarts[h]!) / kRates[h]!
+    const next = h + 1
+    if (next < kCount && tOld > kEnds[h]! && tOld <= kEnds[next]!) {
+      lastNewIdx = next
+      return tOld < kStarts[next]! ? kAcc[next]! : kAcc[next]! + (tOld - kStarts[next]!) / kRates[next]!
+    }
     let lo = 0
     let hi = kCount - 1
     while (lo < hi) {
@@ -315,6 +333,7 @@ export function makeTimelineMap(cuts: CutRange[], durationSec: number, speeds: R
       if (tOld <= kEnds[mid]!) hi = mid
       else lo = mid + 1
     }
+    lastNewIdx = lo
     if (tOld < kStarts[lo]!) return kAcc[lo]! // inside a cut: where the two sides meet
     return kAcc[lo]! + (tOld - kStarts[lo]!) / kRates[lo]!
   }

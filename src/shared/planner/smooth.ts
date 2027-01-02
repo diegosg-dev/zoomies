@@ -26,16 +26,25 @@ function kernelFor(sigma: number): Float64Array {
  * softly, and never leaves the range of the input. Beyond the ends the first
  * and last value continue.
  */
-export function smooth(values: Float64Array, sigma: number): Float64Array {
+/**
+ * Smooth `values` in-place with the exact same symmetric Gaussian kernel as `smooth`,
+ * using only a tiny O(radius) ring buffer (~1 KB) instead of allocating a second full-length array.
+ */
+export function smoothInPlace(values: Float64Array, sigma: number): Float64Array {
   const n = values.length
+  if (n <= 1) return values
   const kernel = kernelFor(sigma)
   const radius = kernel.length - 1
-  const out = new Float64Array(n)
-  // most of a recording stands still: count how long the value has been the same
+  let ringSize = 1
+  while (ringSize <= radius) ringSize <<= 1
+  const mask = ringSize - 1
+  const hist = new Float64Array(ringSize)
+  const firstVal = values[0]!
+  const lastVal = values[n - 1]!
   let same = 0
-  for (let k = 1; k <= radius && k < n && values[k] === values[0]; k++) same++
+  for (let k = 1; k <= radius && k < n && values[k] === firstVal; k++) same++
   let ahead = Math.min(radius, n - 1)
-  let run = same === ahead ? Infinity : 0 // samples up to `ahead` that equal it
+  let run = same === ahead ? Infinity : 0
   const k0 = kernel[0]!
   const innerEnd = n - radius
   for (let k = 0; k < n; k++) {
@@ -44,21 +53,27 @@ export function smooth(values: Float64Array, sigma: number): Float64Array {
       ahead++
       run = values[ahead] === values[ahead - 1] ? run + 1 : 0
     }
+    const orig = values[k]!
     if (run >= ahead - (k > radius ? k - radius : 0)) {
-      out[k] = values[k]!
+      hist[k & mask] = orig
       continue
     }
-    let v = values[k]! * k0
+    let v = orig * k0
     if (k >= radius && k < innerEnd) {
-      for (let j = 1; j <= radius; j++) v += (values[k - j]! + values[k + j]!) * kernel[j]!
+      for (let j = 1; j <= radius; j++) v += (hist[(k - j) & mask]! + values[k + j]!) * kernel[j]!
     } else {
       for (let j = 1; j <= radius; j++) {
-        const l = k - j < 0 ? 0 : k - j
-        const r = k + j >= n ? n - 1 : k + j
-        v += (values[l]! + values[r]!) * kernel[j]!
+        const l = k - j < 0 ? firstVal : hist[(k - j) & mask]!
+        const r = k + j >= n ? lastVal : values[k + j]!
+        v += (l + r) * kernel[j]!
       }
     }
-    out[k] = v
+    hist[k & mask] = orig
+    values[k] = v
   }
-  return out
+  return values
+}
+
+export function smooth(values: Float64Array, sigma: number): Float64Array {
+  return smoothInPlace(new Float64Array(values), sigma)
 }

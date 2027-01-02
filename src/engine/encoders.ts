@@ -18,7 +18,7 @@ export interface LaneEncoder {
 }
 
 /** An encoder holds memory on the graphics card, so nobody waits for an export forever. */
-const KEEP_MS = 90_000
+const KEEP_MS = 30_000
 
 let kept: { key: string; lanes: Promise<LaneEncoder[]> } | null = null
 let timer = 0
@@ -35,7 +35,7 @@ export const closeEncoders = (lanes: LaneEncoder[]): void => {
   for (const { encoder } of lanes) if (encoder.state !== 'closed') encoder.close()
 }
 
-async function start(f: EncoderFormat, warmup: OffscreenCanvas): Promise<LaneEncoder> {
+async function start(f: EncoderFormat, warmup: Uint8Array): Promise<LaneEncoder> {
   let failed: Error | null = null
   const lane: LaneEncoder = {
     encoder: new VideoEncoder({
@@ -62,7 +62,7 @@ async function start(f: EncoderFormat, warmup: OffscreenCanvas): Promise<LaneEnc
     hardwareAcceleration: f.software ? 'prefer-software' : 'no-preference'
   })
   // it only really starts when it gets a picture; nobody listens yet, so this one is dropped
-  const frame = new VideoFrame(warmup, { timestamp: 0, alpha: 'discard' })
+  const frame = new VideoFrame(warmup, { format: 'I420', codedWidth: f.width, codedHeight: f.height, timestamp: 0 })
   lane.encoder.encode(frame, { keyFrame: true })
   frame.close()
   await lane.encoder.flush()
@@ -74,20 +74,15 @@ async function start(f: EncoderFormat, warmup: OffscreenCanvas): Promise<LaneEnc
 async function startAll(f: EncoderFormat): Promise<LaneEncoder[]> {
   const memoryGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
   const count = lanesFor(f.width, f.height, navigator.hardwareConcurrency, memoryGb, f.software)
-  const warmup = new OffscreenCanvas(f.width, f.height)
-  if (!warmup.getContext('2d', { alpha: false })) throw new Error('canvas is not available')
-  try {
-    const started = await Promise.allSettled(Array.from({ length: count }, () => start(f, warmup)))
-    const lanes = started.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []))
-    // some graphics cards allow only a few encoders at a time: go on with those that started
-    if (lanes.length === 0) throw (started[0] as PromiseRejectedResult).reason
-    const alike = lanes.filter((l) => String(headerOf(l)) === String(headerOf(lanes[0]!)))
-    closeEncoders(lanes.filter((l) => !alike.includes(l)))
-    return alike
-  } finally {
-    warmup.width = 0
-    warmup.height = 0
-  }
+  // Compact I420 buffer avoids allocating a full-res 1080p/4K Skia GPU surface just for 1 warmup frame
+  const warmup = new Uint8Array((f.width * f.height * 3) >> 1)
+  const started = await Promise.allSettled(Array.from({ length: count }, () => start(f, warmup)))
+  const lanes = started.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []))
+  // some graphics cards allow only a few encoders at a time: go on with those that started
+  if (lanes.length === 0) throw (started[0] as PromiseRejectedResult).reason
+  const alike = lanes.filter((l) => String(headerOf(l)) === String(headerOf(lanes[0]!)))
+  closeEncoders(lanes.filter((l) => !alike.includes(l)))
+  return alike
 }
 
 function drop(): void {

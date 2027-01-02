@@ -5,11 +5,12 @@ import { join } from 'node:path'
 import { probeMediaInfo, resolveFfmpegPath } from '../ffmpeg'
 import { readRecordingMeta } from '../recording/io'
 import { cameraStart } from '../recording/types'
-import { finishExport, planCuts } from './finish'
+import { finishExport, makeSound, planCuts } from './finish'
 import { bufferPicture, createRasterizer } from './frameRenderer'
 import { openPipedFrameSource } from './frameSource'
 import { outputSize, planScene, sceneAt, type VideoAspect } from './scenePlan'
 import type { RenderStyle } from './style'
+import { looksSame } from './unchanged'
 
 export interface ExportOptions {
   recordingDir: string
@@ -58,36 +59,45 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
   const webcamPath = files.webcam ? join(opts.recordingDir, files.webcam) : null
 
   const cut = opts.cutSilences ?? meta.project.cutSilences ?? true
-  const timeline = cut ? await planCuts(ffmpeg, opts.recordingDir, meta, outFps) : null
   const showWebcam = opts.webcamBubble ?? meta.project.webcamBubble?.enabled ?? true
+  const timelinePromise = cut ? planCuts(ffmpeg, opts.recordingDir, meta, outFps) : Promise.resolve(null)
   const webcamInfo =
     showWebcam && webcamPath && existsSync(webcamPath) ? probeMediaInfo(ffmpeg, webcamPath) : null
   const screenInfo = probeMediaInfo(ffmpeg, screenPath)
+  const timeline = await timelinePromise
 
   const out = outputSize(meta.manifest.screen, opts.aspect, opts.outScale ?? 1)
   const plan = planScene(meta, { out, aspect: opts.aspect, webcam: webcamInfo, style: opts.style, captions: opts.captions, timeline })
   const duration = timeline ? timeline.durationNew : durationSec
   const totalFrames = Math.max(1, Math.round(duration * outFps))
 
-  // resampled to a steady rate: real captures have uneven frame times, so
-  // counting frames would slowly drift away from the sound
-  const srcFps = 60
+  // Resample to the output frame rate so FFmpeg never decodes and pipes extra RGBA frames
+  const srcFps = outFps
   const open = (path: string, w: number, h: number) => {
-    const buf = Buffer.alloc(w * h * 4)
+    const buf = Buffer.allocUnsafe(w * h * 4)
     const source = openPipedFrameSource(ffmpeg, path, buf.length, srcFps)
     const picture = bufferPicture({ width: w, height: h, data: buf })
+    let version = 0
     return {
       source,
       picture,
+      version: () => version,
       async seek(t: number): Promise<void> {
-        await source.readFrame(Math.max(0, Math.round(t * srcFps)), buf)
-        picture.update()
+        const status = await source.readFrameInto(Math.max(0, Math.round(t * srcFps)), buf)
+        if (status === 'updated') {
+          picture.update()
+          version++
+        }
       }
     }
   }
   const screen = open(screenPath, screenInfo.width, screenInfo.height)
   const webcam = webcamInfo && webcamPath ? open(webcamPath, webcamInfo.width, webcamInfo.height) : null
   const videoPath = `${opts.outPath}.video.mp4`
+  const soundPath = `${opts.outPath}.sound.m4a`
+  const soundAbort = new AbortController()
+  const soundPromise = makeSound({ ffmpeg, recordingDir: opts.recordingDir, meta, timeline }, soundPath, soundAbort.signal)
+  soundPromise.catch(() => undefined)
   const encoder = spawn(ffmpeg, [
     '-y', '-hide_banner', '-loglevel', 'error',
     '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${out.width}x${out.height}`, '-r', String(outFps), '-i', 'pipe:0',
@@ -106,12 +116,30 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
 
   try {
     const draw = createRasterizer(out.width, out.height)
+    const camStart = cameraStart(meta.manifest, meta.project)
+    let lastScene: ReturnType<typeof sceneAt> | null = null
+    let lastScreenVer = -1
+    let lastWebcamVer = -1
+    let lastBuf: Buffer | null = null
     for (let j = 0; j < totalFrames; j++) {
       const t = timeline ? timeline.toOld(j / outFps) : j / outFps
-      await screen.seek(t)
-      if (webcam) await webcam.seek(t - cameraStart(meta.manifest, meta.project))
-      const px = draw(sceneAt(plan, t, screen.picture, webcam?.picture ?? null))
-      if (!encoder.stdin.write(Buffer.from(px.buffer, px.byteOffset, px.byteLength))) {
+      if (webcam) await Promise.all([screen.seek(t), webcam.seek(t - camStart)])
+      else await screen.seek(t)
+      const scene = sceneAt(plan, t, screen.picture, webcam?.picture ?? null)
+      const sVer = screen.version()
+      const wVer = webcam ? webcam.version() : 0
+      let buf: Buffer
+      if (lastBuf && lastScene && sVer === lastScreenVer && wVer === lastWebcamVer && looksSame(lastScene, scene)) {
+        buf = lastBuf
+      } else {
+        const px = draw(scene)
+        buf = Buffer.from(px.buffer, px.byteOffset, px.byteLength)
+        lastScene = scene
+        lastScreenVer = sVer
+        lastWebcamVer = wVer
+        lastBuf = buf
+      }
+      if (!encoder.stdin.write(buf)) {
         // also wake up when the encoder dies, or this would wait forever
         await Promise.race([new Promise((res) => encoder.stdin.once('drain', res)), encoded])
       }
@@ -124,7 +152,7 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
     await screen.source.close()
     if (webcam) await webcam.source.close()
     const { srtPath } = await finishExport({
-      ffmpeg, recordingDir: opts.recordingDir, meta, videoPath, outPath: opts.outPath, timeline, captions: plan.captions
+      ffmpeg, recordingDir: opts.recordingDir, meta, videoPath, outPath: opts.outPath, timeline, captions: plan.captions, sound: await soundPromise
     })
     return {
       outPath: opts.outPath,
@@ -136,8 +164,9 @@ export async function exportRecording(opts: ExportOptions): Promise<ExportResult
       srtPath
     }
   } finally {
+    soundAbort.abort()
     encoder.kill()
-    await Promise.allSettled([screen.source.close(), webcam?.source.close()])
-    await rm(videoPath, { force: true })
+    await Promise.allSettled([screen.source.close(), webcam?.source.close(), soundPromise])
+    await Promise.all([rm(videoPath, { force: true }), rm(soundPath, { force: true })])
   }
 }

@@ -99,6 +99,8 @@ export class ChunkQueue {
   }
 }
 
+export type FrameReadStatus = 'updated' | 'same' | 'eof'
+
 export interface PipedFrameSource {
   /**
    * Read the frame at `wantIndex` into `out` (caller-owned, frameSize bytes).
@@ -106,6 +108,11 @@ export interface PipedFrameSource {
    * stream (caller should reuse the previous frame).
    */
   readFrame(wantIndex: number, out: Buffer): Promise<boolean>
+  /**
+   * Read directly into a persistent caller-owned `out` buffer without an internal
+   * backup copy (saves 1 full RGBA frame of RAM and 1 memcpy per frame).
+   */
+  readFrameInto(wantIndex: number, out: Buffer): Promise<FrameReadStatus>
   /** Wait for the decoder to exit; throws with stderr if it failed. */
   close(): Promise<void>
 }
@@ -166,6 +173,18 @@ export function openPipedFrameSource(ffmpeg: string, inputPath: string, frameSiz
       nextIndex++
       lastFrame.copy(out, 0, 0, frameSize)
       return true
+    },
+    async readFrameInto(wantIndex: number, out: Buffer): Promise<FrameReadStatus> {
+      if (hasLast && wantIndex <= lastIndex) return 'same'
+      while (nextIndex < wantIndex) {
+        if (!(await queue.skip(frameSize))) return 'eof'
+        nextIndex++
+      }
+      if (!(await queue.readInto(out, frameSize))) return 'eof'
+      hasLast = true
+      lastIndex = nextIndex
+      nextIndex++
+      return 'updated'
     },
     close(): Promise<void> {
       // The caller may stop before the decoder has written everything. A decoder

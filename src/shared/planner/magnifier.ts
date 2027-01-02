@@ -1,5 +1,5 @@
 import type { RecordedEvent, ScreenSize } from '../recording/types'
-import { smooth } from './smooth'
+import { smoothInPlace } from './smooth'
 import { glide, type ZoomSegment } from './zoomPlanner'
 
 /**
@@ -78,7 +78,7 @@ export function planGlasses(zooms: ZoomSegment[], events: RecordedEvent[], opts:
     }
     return {
       start: z.start, end, instant: opts.instant === true || z.instant === true, zoom: z.zoom,
-      xs: smooth(xs, FOLLOW_SMOOTH_SEC * HZ), ys: smooth(ys, FOLLOW_SMOOTH_SEC * HZ)
+      xs: smoothInPlace(xs, FOLLOW_SMOOTH_SEC * HZ), ys: smoothInPlace(ys, FOLLOW_SMOOTH_SEC * HZ)
     }
   })
 }

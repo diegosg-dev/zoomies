@@ -42,4 +42,12 @@ describe('ChunkQueue', () => {
     const q = new ChunkQueue(streamOf([]))
     expect((await q.readExactly(0))!.length).toBe(0)
   })
+
+  it('readInto writes directly into caller buffer across chunks', async () => {
+    const q = new ChunkQueue(streamOf([Buffer.from([10, 20]), Buffer.from([30, 40, 50])]))
+    const out = Buffer.alloc(4)
+    expect(await q.readInto(out, 4)).toBe(true)
+    expect([...out]).toEqual([10, 20, 30, 40])
+    expect(await q.readInto(out, 4)).toBe(false)
+  })
 })
