@@ -57,7 +57,7 @@ app.setAppUserModelId('app.zoomies.desktop')
 // unused browser subsystems, out-of-process audio service, and HTTP cache so Chromium stays light on low-RAM PCs.
 app.commandLine.appendSwitch(
   'disable-features',
-  'CalculateNativeWinOcclusion,SpareRendererForSitePerProcess,BackForwardCache,MediaRouter,OptimizationHints,Translate,AudioServiceOutOfProcess,GlobalMediaControls,AutofillServerCommunication'
+  'CalculateNativeWinOcclusion,SpareRendererForSitePerProcess,BackForwardCache,MediaRouter,OptimizationHints,Translate,AudioServiceOutOfProcess,GlobalMediaControls,AutofillServerCommunication,SkiaGraphite,Vulkan'
 )
 // Zoomies' windows load nothing from the internet, so networking needs no process of its own.
 app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2')

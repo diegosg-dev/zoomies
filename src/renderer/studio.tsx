@@ -36,8 +36,8 @@ function LivePicture({ id }: { id: string }) {
       const c = main.current!
       setSize((s) => (s.width === c.width && s.height === c.height ? s : { width: c.width, height: c.height }))
       // the glow is a blur; nobody sees whether it changes 60 times a second
-      if (shown++ % (single ? 1 : 12) === 0) glow.current!.getContext('2d')!.drawImage(c, 0, 0, glow.current!.width, glow.current!.height)
-    })
+      if (shown++ % (single ? 1 : 12) === 0) glow.current!.getContext('2d', { alpha: false, willReadFrequently: true })!.drawImage(c, 0, 0, glow.current!.width, glow.current!.height)
+    }, { lightweight: true })
     const watch = (): void =>
       api.pictures.watch(id, (p) => {
         if (stopped) return
