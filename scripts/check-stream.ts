@@ -243,7 +243,12 @@ const main = async (): Promise<void> => {
     const live = find('Zoomies Live')
     const owner = [0]
     GetWindowThreadProcessId(live, owner)
-    if (owner[0] !== app.pid) throw new Error('that is the window of another Zoomies')
+    const isOwn = (pid: number): boolean => {
+      if (pid === app.pid) return true
+      const ppid = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim()
+      return Number(ppid) === app.pid
+    }
+    if (!isOwn(owner[0]!)) throw new Error('that is the window of another Zoomies')
     const times: number[] = []
     const chunks: Buffer[] = []
     const shownFps = `document.querySelector('.streaming-now .hint .tabular')?.textContent`
