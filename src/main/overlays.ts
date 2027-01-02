@@ -331,32 +331,16 @@ export class Aim {
   private idle: NodeJS.Timeout | null = null
   private state: LiveState | null = null
   private sessionId = 0
-  private lastDomWheelAt = 0
   /** the mouse belongs to the window right now */
   active = false
 
-  constructor(private readonly load: Load, private readonly onAct: (a: AimAction) => void, private readonly camera: () => CameraState) {
+  constructor(private readonly load: Load, onAct: (a: AimAction) => void, private readonly camera: () => CameraState) {
     ipcMain.on('aim:act', (e, a: AimAction) => {
       if (!this.win || this.win.isDestroyed() || e.sender !== this.win.webContents || !this.active) return
-      if (a?.kind === 'wheel') {
-        this.lastDomWheelAt = Date.now()
-        onAct({ kind: 'wheel', steps: turns(a.steps), x: part(a.x), y: part(a.y) })
-      }
+      if (a?.kind === 'wheel') onAct({ kind: 'wheel', steps: turns(a.steps), x: part(a.x), y: part(a.y) })
       else if (a?.kind === 'click') onAct({ kind: 'click', x: part(a.x), y: part(a.y) })
       else if (a?.kind === 'area') onAct({ kind: 'area', zoom: heldZoom(a.zoom) })
     })
-  }
-
-  /** Fallback for Windows setups where WM_MOUSEWHEEL does not route to the inactive Aim overlay. */
-  wheelFallback(steps: number, x: number, y: number): void {
-    if (!this.active) return
-    const sid = this.sessionId
-    const sentAt = Date.now()
-    setTimeout(() => {
-      if (!this.active || sid !== this.sessionId) return
-      if (this.lastDomWheelAt >= sentAt - 30) return
-      this.onAct({ kind: 'wheel', steps: turns(steps), x: part(x), y: part(y) })
-    }, 35).unref()
   }
 
   private ensureWindow(bounds: Electron.Rectangle, sid: number): Promise<BrowserWindow | null> {

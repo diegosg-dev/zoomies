@@ -60,9 +60,7 @@ export async function watchInput(
   /** the pointer left the captured area */
   onLeave: (at: number) => void = () => undefined,
   /** the pointer was pressed at this place of the desktop; heard before the click itself */
-  onPress: (at: number, x: number, y: number) => void = () => undefined,
-  /** vertical wheel over Zoomies' own overlay (e.g. Aim when Windows routes WM_MOUSEWHEEL elsewhere) */
-  onIgnoredWheel?: (e: { x: number; y: number; dy: number }) => void
+  onPress: (at: number, x: number, y: number) => void = () => undefined
 ): Promise<() => void> {
   const { uIOhook } = await import('uiohook-napi')
   let lastMove = 0
@@ -110,12 +108,8 @@ export async function watchInput(
   }
   const onWheel = (e: { x: number; y: number; rotation: number; direction: number }): void => {
     const p = place(e)
-    if (!p) return
+    if (!p || ignore()) return
     const horizontal = e.direction === 4
-    if (ignore()) {
-      if (!horizontal && e.rotation !== 0) onIgnoredWheel?.({ x: p.x, y: p.y, dy: e.rotation })
-      return
-    }
     onEvent({ at: Date.now(), type: 'scroll', x: p.x, y: p.y, dx: horizontal ? e.rotation : 0, dy: horizontal ? 0 : e.rotation })
   }
   const onKey = (): void => {

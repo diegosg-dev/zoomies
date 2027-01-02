@@ -7,7 +7,7 @@
  * Then twice holds Ctrl+Alt there, to turn the wheel and to click.
  */
 import koffi from 'koffi'
-import { spawn, spawnSync } from 'node:child_process'
+import { execFile, spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -26,6 +26,7 @@ const GetCursorPos = u32.func('bool __stdcall GetCursorPos(_Out_ PT *p)')
 const SetCursorPos = u32.func('bool __stdcall SetCursorPos(int x, int y)')
 const WindowFromPoint = u32.func('intptr __stdcall WindowFromPoint(PT p)')
 const GetAncestor = u32.func('intptr __stdcall GetAncestor(intptr h, uint32 f)')
+const GetClassName = u32.func('int __stdcall GetClassNameW(intptr h, _Out_ uint16 *s, int n)')
 const GetAsyncKeyState = u32.func('int16 __stdcall GetAsyncKeyState(int k)')
 const keybdEvent = u32.func('void __stdcall keybd_event(uint8 vk, uint8 scan, uint32 f, uintptr e)')
 const mouseEvent = u32.func('void __stdcall mouse_event(uint32 f, uint32 x, uint32 y, uint32 d, uintptr e)')
@@ -91,6 +92,8 @@ const click = async (hwnd: bigint, x: number, y: number): Promise<number | null>
   return null
 }
 
+/** What became of the input while Ctrl+Alt was held; said when a check of it fails. */
+const aimed: string[] = []
 const holdKeys = (down: boolean): void => {
   const keys = [[0x11, 0x1d], [0xa4, 0x38]] as const
   for (const [vk, scan] of down ? keys : [...keys].reverse()) keybdEvent(vk, scan, down ? 0 : 2, 0)
@@ -123,8 +126,28 @@ const aimMadeUp = async (port: number, what: 'wheel' | 'click'): Promise<number 
   }
 }
 
+/** What is under the pointer: kind of window and the process it belongs to. */
+const describe = (at: { x: number; y: number }): string => {
+  const h = WindowFromPoint(at) as number | bigint
+  const name = new Uint16Array(128)
+  const pid = [0]
+  const n = GetClassName(h, name, name.length) as number
+  GetWindowThreadProcessId(h, pid)
+  return `${String.fromCharCode(...name.subarray(0, n))} of process ${pid[0]}`
+}
+
+/** Notes in the aiming window which input arrives there, and which zoom the app answers with. */
+const LISTEN = `(() => {
+  window.seen = []
+  if (window.listening) return
+  window.listening = true
+  for (const type of ['wheel', 'pointerdown', 'pointerup', 'pointercancel'])
+    addEventListener(type, (e) => seen.push(type + (type === 'wheel' ? ' ' + e.deltaY : ' ' + e.button)), { capture: true, passive: true })
+  aim.onState((s) => seen.push('app holds ' + (s.held ? s.held.zoom.toFixed(2) : 'nothing')))
+})()`
+
 /** Holds Ctrl+Alt over the test window and uses the mouse. Null when that was not possible; false when nothing came to take the mouse. */
-const aim = async (hwnd: bigint, act: () => Promise<void>): Promise<number | false | null> => {
+const aim = async (port: number, name: string, hwnd: bigint, act: () => Promise<void>): Promise<number | false | null> => {
   const at = { x: 480, y: 300 }
   ClientToScreen(hwnd, at)
   const under = (): bigint => {
@@ -154,10 +177,14 @@ const aim = async (hwnd: bigint, act: () => Promise<void>): Promise<number | fal
         await wait(25)
       }
       if (ours === 0n || under() !== ours) return false
+      const page = await connect(port, 'aim')
+      await page.run(LISTEN)
       await wait(100)
+      const on = describe(at)
       const t = clockNow()
       await act()
       await wait(150)
+      aimed.push(`${name}: on ${on}; arrived: ${String(await page.run(`seen.join(', ') || 'nothing'`))}`)
       return t
     } finally {
       holdKeys(false)
@@ -252,12 +279,13 @@ const main = async (): Promise<void> => {
     const live = find('Zoomies Live')
     const owner = [0]
     GetWindowThreadProcessId(live, owner)
-    const isOwn = (pid: number): boolean => {
+    // without blocking: the times of the flips are taken while this runs
+    const isOwn = async (pid: number): Promise<boolean> => {
       if (pid === app.pid) return true
-      const ppid = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim()
-      return Number(ppid) === app.pid
+      const ppid = await new Promise<string>((done) => execFile('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").ParentProcessId`], (_e, stdout) => done(String(stdout))))
+      return Number(ppid.trim()) === app.pid
     }
-    if (!isOwn(owner[0]!)) throw new Error('that is the window of another Zoomies')
+    if (!(await isOwn(owner[0]!))) throw new Error('that is the window of another Zoomies')
     const times: number[] = []
     const chunks: Buffer[] = []
     const shownFps = `document.querySelector('.streaming-now .hint .tabular')?.textContent`
@@ -281,14 +309,14 @@ const main = async (): Promise<void> => {
     const clicked = await click(hwnd, 720, 410)
     await wait(1200)
     const madeUp = clicked === null
-    const wheeled = madeUp ? await aimMadeUp(port, 'wheel') : await aim(hwnd, async () => {
+    const wheeled = madeUp ? await aimMadeUp(port, 'wheel') : await aim(port, 'wheel', hwnd, async () => {
       for (let i = 0; i < 2; i++) {
         mouseEvent(0x0800, 0, 0, 120, 0)
         await wait(120)
       }
     })
     if (wheeled) await wait(2500)
-    const clickedBack = madeUp ? await aimMadeUp(port, 'click') : await aim(hwnd, async () => {
+    const clickedBack = madeUp ? await aimMadeUp(port, 'click') : await aim(port, 'click', hwnd, async () => {
       mouseEvent(2, 0, 0, 0, 0)
       await wait(50)
       mouseEvent(4, 0, 0, 0, 0)
@@ -335,6 +363,12 @@ const main = async (): Promise<void> => {
       const square = (w * (40 / 960)) ** 2 * 0.83
       check(`${how} wheel zoom closer`, closer > first * 1.6, `${Math.sqrt(closer / first).toFixed(1)} times`)
       check(`${how} click show the whole picture again`, whole > square * 0.5 && whole < square * 1.3 && whole < closer / 1.6, `${Math.sqrt(closer / whole).toFixed(1)} times wider`)
+      if (!(closer > first * 1.6 && whole < closer / 1.6)) {
+        console.log(`     the app is process ${app.pid}`)
+        for (const line of aimed) console.log(`     ${line}`)
+        const sizes = Array.from({ length: 16 }, (_, k) => red(wheeled + k / 2))
+        console.log(`     red square every 0.5 s from the wheel on: ${sizes.join(' ')} (whole picture: ${square.toFixed(0)}); last picture ${(times.at(-1)! - wheeled).toFixed(1)} s after it`)
+      }
       if (!madeUp) check('the program below gets none of it', passed === 1, `${passed} click in all`)
       keep.push(['wheel', wheeled + 2.4], ['back', clickedBack + 2.5])
     }
