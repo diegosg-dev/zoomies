@@ -546,7 +546,9 @@ fn run_live_inner(
     let mut has_webcam_frame = false;
 
     let frame_period = Duration::from_secs_f64(1.0 / fps as f64);
-    let delay_sec = (cfg.delay_ms as f64) / 1000.0;
+    // Compensate ~45 ms of WGC capture + DXGI flip-model DWM presentation latency
+    // so glass-to-glass OBS delay lands right on 1.00 s.
+    let delay_sec = (cfg.delay_ms.saturating_sub(45) as f64) / 1000.0;
     let mut fps_ticks: u32 = 0;
     let mut fps_since = Instant::now();
     let mut end_error: Option<String> = None;

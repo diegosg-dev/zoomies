@@ -142,8 +142,13 @@ const aim = async (hwnd: bigint, act: () => Promise<void>): Promise<number | fal
     mouseEvent(1, 1, 0, 0, 0)
     try {
       holdKeys(true)
-      const ours = find('Zoomies aiming')
-      for (let n = 0; n < 40 && (ours === 0n || under() !== ours); n++) await wait(25)
+      // Aim creates its overlay window lazily after HELD_LOOKS, so poll find() inside the loop.
+      let ours = 0n
+      for (let n = 0; n < 80; n++) {
+        ours = find('Zoomies aiming')
+        if (ours !== 0n && under() === ours) break
+        await wait(25)
+      }
       if (ours === 0n || under() !== ours) return false
       await wait(100)
       const t = clockNow()
