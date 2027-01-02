@@ -204,9 +204,9 @@ impl Nv12TextureSlot {
                     ArraySize: 1,
                     Format: fmt,
                     SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                    Usage: D3D11_USAGE_DYNAMIC,
+                    Usage: D3D11_USAGE_DEFAULT,
                     BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-                    CPUAccessFlags: D3D11_CPU_ACCESS_WRITE.0 as u32,
+                    CPUAccessFlags: 0,
                     ..Default::default()
                 };
                 let mut tex = None;
@@ -284,33 +284,23 @@ impl Nv12TextureSlot {
             return Err("nv12 buffer too short".into());
         }
         unsafe {
-            // Upload Y plane
-            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-            ctx.Map(&self.y_tex, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))
-                .map_err(|e| format!("Map(y): {e}"))?;
-            let dst = std::slice::from_raw_parts_mut(mapped.pData as *mut u8, (mapped.RowPitch as usize) * h);
-            for row in 0..h {
-                let s = row * w;
-                let d = row * (mapped.RowPitch as usize);
-                dst[d..d + w].copy_from_slice(&nv12[s..s + w]);
-            }
-            ctx.Unmap(&self.y_tex, 0);
-
-            // Upload UV plane
-            let mut mapped_uv = D3D11_MAPPED_SUBRESOURCE::default();
-            ctx.Map(&self.uv_tex, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped_uv))
-                .map_err(|e| format!("Map(uv): {e}"))?;
-            let uv_h = h / 2;
-            let dst_uv = std::slice::from_raw_parts_mut(
-                mapped_uv.pData as *mut u8,
-                (mapped_uv.RowPitch as usize) * uv_h,
+            // Upload Y and UV planes with UpdateSubresource (no D3D11_USAGE_DYNAMIC driver rename pool)
+            ctx.UpdateSubresource(
+                &self.y_tex,
+                0,
+                None,
+                nv12.as_ptr() as *const _,
+                w as u32,
+                0,
             );
-            for row in 0..uv_h {
-                let s = y_len + row * w;
-                let d = row * (mapped_uv.RowPitch as usize);
-                dst_uv[d..d + w].copy_from_slice(&nv12[s..s + w]);
-            }
-            ctx.Unmap(&self.uv_tex, 0);
+            ctx.UpdateSubresource(
+                &self.uv_tex,
+                0,
+                None,
+                nv12[y_len..].as_ptr() as *const _,
+                w as u32,
+                0,
+            );
 
             // GPU YUV -> BGRA conversion
             let vp = D3D11_VIEWPORT {
@@ -451,7 +441,7 @@ fn run_live_inner(
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &winrt_dev,
             DirectXPixelFormat::B8G8R8A8UIntNormalized,
-            2,
+            1,
             size,
         )
         .map_err(|e| format!("CreateFreeThreaded(live): {e}"))?;
@@ -537,10 +527,11 @@ fn run_live_inner(
         .map(|dev| WebcamCapture::start(dev, clock_start, Arc::clone(out)));
     let mut webcam_slot: Option<Nv12TextureSlot> = None;
 
-    // 1-second delay ring (up to 64 unique frames = ~10-35 MB LZ4-compressed NV12)
+    // 1-second delay ring (up to 64 unique frames = ~6-20 MB LZ4-compressed NV12)
     let mut screen_ring: DelayRing<CompressedNv12> = DelayRing::new(64);
-    let mut cap_nv12 = vec![0u8; (cap_w as usize) * (cap_h as usize) * 3 / 2];
-    let mut scratch_screen_nv12 = Vec::new();
+    // Single NV12 work buffer reused for capture + decompress, plus one LZ4 scratch buffer
+    let mut nv12_work = vec![0u8; (cap_w as usize) * (cap_h as usize) * 3 / 2];
+    let mut lz4_scratch = Vec::new();
     let mut scratch_cam_nv12 = Vec::new();
     let mut last_cap_hash: Option<u64> = None;
     let mut uploaded_screen_seq: u64 = 0;
@@ -590,7 +581,7 @@ fn run_live_inner(
                     let _ = pool.Recreate(
                         &winrt_dev,
                         DirectXPixelFormat::B8G8R8A8UIntNormalized,
-                        2,
+                        1,
                         pool_size,
                     );
                 }
@@ -598,14 +589,24 @@ fn run_live_inner(
             if let Ok(surface) = frame.Surface() {
                 if let Ok(access) = surface.cast::<IDirect3DDxgiInterfaceAccess>() {
                     if let Ok(tex) = unsafe { access.GetInterface::<ID3D11Texture2D>() } {
-                        if downscaler.downscale_to_nv12(&tex, &mut cap_nv12).is_ok() {
-                            let h = fast_frame_hash(&cap_nv12);
+                        let expected_len = (cap_w as usize) * (cap_h as usize) * 3 / 2;
+                        if nv12_work.len() != expected_len {
+                            nv12_work.resize(expected_len, 0);
+                        }
+                        if downscaler.downscale_to_nv12(&tex, &mut nv12_work).is_ok() {
+                            let h = fast_frame_hash(&nv12_work);
                             if last_cap_hash != Some(h) {
                                 last_cap_hash = Some(h);
                                 let now_t = clock_start.elapsed().as_secs_f64();
                                 screen_ring.push(
                                     now_t,
-                                    CompressedNv12::compress(cap_w, cap_h, &cap_nv12, h),
+                                    CompressedNv12::compress_with_scratch(
+                                        cap_w,
+                                        cap_h,
+                                        &nv12_work,
+                                        h,
+                                        &mut lz4_scratch,
+                                    ),
                                 );
                             }
                         }
@@ -619,7 +620,7 @@ fn run_live_inner(
         // Upload delayed screen frame only when seq advances
         if let Some(entry) = screen_ring.at_or_earliest(target_t) {
             if entry.seq != uploaded_screen_seq {
-                if entry.value.decompress_into(&mut scratch_screen_nv12).is_ok() {
+                if entry.value.decompress_into(&mut nv12_work).is_ok() {
                     let need_mips = cfg.style.backdrop_mode == 3 || cap_w > out_w;
                     if screen_slot
                         .upload(
@@ -627,7 +628,7 @@ fn run_live_inner(
                             &vs,
                             &ps_nv12,
                             &sampler,
-                            &scratch_screen_nv12,
+                            &nv12_work,
                             need_mips,
                         )
                         .is_ok()

@@ -396,7 +396,7 @@ fn run_preview_inner(
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &winrt_dev,
             DirectXPixelFormat::B8G8R8A8UIntNormalized,
-            2,
+            1,
             size,
         )
         .map_err(|e| format!("CreateFreeThreaded: {e}"))?;
@@ -511,7 +511,7 @@ fn run_preview_inner(
                 let _ = pool.Recreate(
                     &winrt_dev,
                     DirectXPixelFormat::B8G8R8A8UIntNormalized,
-                    2,
+                    1,
                     pool_size,
                 );
             }

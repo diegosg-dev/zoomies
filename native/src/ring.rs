@@ -106,6 +106,28 @@ impl CompressedNv12 {
         }
     }
 
+    /// Compress into a caller-owned reusable scratch buffer to avoid allocating and
+    /// shrinking a 1.4–3.1 MB temporary Vec on every captured frame.
+    pub fn compress_with_scratch(
+        width: u32,
+        height: u32,
+        nv12: &[u8],
+        hash: u64,
+        scratch: &mut Vec<u8>,
+    ) -> Self {
+        let max_len = lz4_flex::block::get_maximum_output_size(nv12.len());
+        if scratch.len() < max_len {
+            scratch.resize(max_len, 0);
+        }
+        let n = lz4_flex::block::compress_into(nv12, scratch).unwrap_or(0);
+        Self {
+            width,
+            height,
+            hash,
+            lz4: scratch[..n].to_vec(),
+        }
+    }
+
     pub fn decompress_into(&self, out: &mut Vec<u8>) -> Result<(), String> {
         let expected = (self.width as usize) * (self.height as usize) * 3 / 2;
         out.resize(expected, 0);
