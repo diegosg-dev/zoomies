@@ -3,7 +3,7 @@ import './aim.css'
 import { signal } from '@preact/signals'
 import { render } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
-import { cameraOf, placeFrame, press, wheelSteps } from '../liveView/gestures'
+import { cameraOf, placeFrame, placeIn, press, wheelSteps } from '../liveView/gestures'
 import type { AimApi, LiveState } from '../shared/ipc'
 import type { CameraState } from '../shared/planner/zoomPlanner'
 import { LiveCamera, zoomOnArea, type HeldZoom } from '../shared/planner/liveCamera'
@@ -63,8 +63,9 @@ function Aim() {
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
-  const down = (e: PointerEvent): void => {
-    if (e.button !== 0) return
+  const pressing = useRef(false)
+  const begin = (e: PointerEvent): void => {
+    pressing.current = true
     press(e, {
       drag: (a, b) => (drawing.value = zoomOnArea(a, b)),
       dragged: (a, b) => {
@@ -74,8 +75,21 @@ function Aim() {
       click: (at) => aim.act({ kind: 'click', ...at })
     })
   }
+  const down = (e: PointerEvent): void => {
+    if (e.button === 0) begin(e)
+  }
+  // Windows can lose the press that comes first after this window was hidden and shown again,
+  // and only send what follows. The window never appears while a button is down, so that press was meant for it.
+  const move = (e: PointerEvent): void => {
+    if (on && !pressing.current && e.buttons & 1) begin(e)
+  }
+  const up = (e: PointerEvent): void => {
+    if (e.button !== 0) return
+    if (on && !pressing.current) aim.act({ kind: 'click', ...placeIn(e, e.currentTarget as HTMLElement) })
+    pressing.current = false
+  }
   return (
-    <div class="aim" ref={area} data-shown={on} data-drawing={drawing.value !== undefined} onPointerDown={down}>
+    <div class="aim" ref={area} data-shown={on} data-drawing={drawing.value !== undefined} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => (pressing.current = false)}>
       <div class="frame" ref={frame} />
       <div class="edge" />
       <div class="hint">

@@ -365,6 +365,14 @@ export class Aim {
     return promise
   }
 
+  private dropLater(sid: number): void {
+    if (this.idle) clearTimeout(this.idle)
+    this.idle = setTimeout(() => {
+      if (!this.active && sid === this.sessionId) this.dropWindow()
+    }, AIM_IDLE_MS)
+    this.idle.unref()
+  }
+
   private dropWindow(): void {
     if (this.idle) clearTimeout(this.idle)
     this.idle = null
@@ -394,6 +402,13 @@ export class Aim {
         released = 0
         void this.ensureWindow(at, sid).then((win) => {
           if (!win || !this.active || sid !== this.sessionId || win.isDestroyed()) return
+          // pressed while the window was still loading: that belongs to the program below, so try again after it
+          if (keys.mouseDown()) {
+            this.active = false
+            held = 0
+            this.dropLater(sid)
+            return
+          }
           win.setBounds(at)
           this.send('aim:shown', this.camera())
           win.showInactive()
@@ -408,11 +423,7 @@ export class Aim {
         held = 0
         this.send('aim:shown', null)
         if (this.win && !this.win.isDestroyed()) this.win.hide()
-        if (this.idle) clearTimeout(this.idle)
-        this.idle = setTimeout(() => {
-          if (!this.active && sid === this.sessionId) this.dropWindow()
-        }, AIM_IDLE_MS)
-        this.idle.unref()
+        this.dropLater(sid)
       }
     }, LOOK_EVERY_MS)
   }

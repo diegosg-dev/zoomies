@@ -167,6 +167,7 @@ const aim = async (port: number, name: string, hwnd: bigint, act: () => Promise<
     if (under() !== hwnd) return null
     SetCursorPos(at.x, at.y)
     mouseEvent(1, 1, 0, 0, 0)
+    let used = false
     try {
       holdKeys(true)
       // Aim creates its overlay window lazily after HELD_LOOKS, so poll find() inside the loop.
@@ -182,13 +183,15 @@ const aim = async (port: number, name: string, hwnd: bigint, act: () => Promise<
       await wait(100)
       const on = describe(at)
       const t = clockNow()
+      used = true
       await act()
       await wait(150)
       aimed.push(`${name}: on ${on}; arrived: ${String(await page.run(`seen.join(', ') || 'nothing'`))}`)
       return t
     } finally {
       holdKeys(false)
-      await wait(300)
+      // a zoom follows the pointer: it stays here until the zoom has been measured
+      await wait(used ? 2300 : 300)
       SetCursorPos(back.x, back.y)
     }
   }
@@ -315,7 +318,7 @@ const main = async (): Promise<void> => {
         await wait(120)
       }
     })
-    if (wheeled) await wait(2500)
+    if (wheeled) await wait(madeUp ? 2500 : 300)
     const clickedBack = madeUp ? await aimMadeUp(port, 'click') : await aim(port, 'click', hwnd, async () => {
       mouseEvent(2, 0, 0, 0, 0)
       await wait(50)
