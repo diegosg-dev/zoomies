@@ -47,6 +47,7 @@ import { mediaFolderUrl, mediaUrlFor, registerMediaScheme, serveMedia } from './
 import { Aim, Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
 import { RecordingController, type RecordingRequest } from './recording'
 import { SettingsStore } from './settings'
+import { disposeNativeHelper } from './nativeHelper'
 import { StreamWindow } from './stream/streamWindow'
 import { Updater, updateSourceOr } from './updater'
 
@@ -56,11 +57,13 @@ app.setAppUserModelId('app.zoomies.desktop')
 // unused browser subsystems, out-of-process audio service, and HTTP cache so Chromium stays light on low-RAM PCs.
 app.commandLine.appendSwitch(
   'disable-features',
-  'CalculateNativeWinOcclusion,SpareRendererForSitePerProcess,BackForwardCache,MediaRouter,OptimizationHints,Translate,AudioServiceOutOfProcess'
+  'CalculateNativeWinOcclusion,SpareRendererForSitePerProcess,BackForwardCache,MediaRouter,OptimizationHints,Translate,AudioServiceOutOfProcess,GlobalMediaControls,AutofillServerCommunication'
 )
 // Zoomies' windows load nothing from the internet, so networking needs no process of its own.
 app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2')
 app.commandLine.appendSwitch('disable-http-cache')
+app.commandLine.appendSwitch('disk-cache-size', '1')
+app.commandLine.appendSwitch('media-cache-size', '1')
 app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
 if (totalmem() <= 8.5 * 1024 ** 3) app.commandLine.appendSwitch('renderer-process-limit', '4')
@@ -923,4 +926,5 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll()
   for (const p of pictures.values()) p.stop()
   void stream.stop()
+  disposeNativeHelper()
 })

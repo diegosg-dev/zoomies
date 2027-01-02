@@ -13,6 +13,7 @@
     "test": "vitest run",
     "plan": "vite-node scripts/plan.ts",
     "ffmpeg:setup": "node scripts/ensure-ffmpeg.mjs",
+    "build:native": "node scripts/build-native.mjs",
     "dist:win": "node scripts/fetch-win-tools.mjs && electron-vite build && electron-builder --win --x64 && node scripts/write-update-manifest.mjs",
     "update": "node scripts/update.mjs",
     "icon": "node scripts/make-icon.mjs",
@@ -80,6 +81,14 @@
       {
         "from": ".tools/win/whisper",
         "to": "whisper",
+        "filter": [
+          "**/*",
+          "!.version"
+        ]
+      },
+      {
+        "from": ".tools/win/native",
+        "to": "native",
         "filter": [
           "**/*",
           "!.version"

@@ -4,6 +4,7 @@ import type { WebContents } from 'electron'
 import { livePictureArgs, type ScreenTarget } from '../../shared/capture/screenArgs'
 import type { LivePicture } from '../../shared/ipc'
 import { firstInLine } from '../effort'
+import { nativeHelper } from '../nativeHelper'
 
 const FIRST_PICTURE_MS = 3000
 const LOOK_EVERY_MS = 1000
@@ -35,6 +36,7 @@ interface Deps {
  */
 export class LivePictures {
   private proc: ChildProcess | null = null
+  private stopNative: (() => void) | null = null
   private timers: NodeJS.Timeout[] = []
   private stopped = false
   private waiting = 0
@@ -53,6 +55,9 @@ export class LivePictures {
   stop(): void {
     this.stopped = true
     this.timers.forEach(clearInterval)
+    this.timers = []
+    this.stopNative?.()
+    this.stopNative = null
     this.proc?.kill()
     this.proc = null
     this.deps.onStopped?.()
@@ -83,6 +88,79 @@ export class LivePictures {
     if (!how) return this.finish('unavailable')
     if (this.stopped) return
     const { width, height, args } = how
+    if (target.platform === 'win32') {
+      const helper = nativeHelper()
+      if (helper) {
+        try {
+          const maxFps = this.deps.preview ? previewLimits.maxFps : Math.min(60, target.fps)
+          const crop = target.within
+            ? {
+                x: (target.area.x - target.within.x) / target.within.w,
+                y: (target.area.y - target.within.y) / target.within.h,
+                w: target.area.w / target.within.w,
+                h: target.area.h / target.within.h
+              }
+            : undefined
+          let any = false
+          const stopNative = await helper.startPreview(
+            {
+              ...(target.hwnd ? { hwnd: target.hwnd } : {}),
+              ...(target.hmonitor ? { hmonitor: target.hmonitor } : {}),
+              width,
+              height,
+              maxFps,
+              cursor: true,
+              once: this.deps.once ?? false,
+              ...(crop ? { crop } : {})
+            },
+            (w, h, data) => {
+              if (this.stopped) return
+              any = true
+              if (this.waiting >= MOST_WAITING) return
+              this.waiting++
+              this.send({ width: w, height: h, data })
+              if (this.deps.once) this.stop()
+            },
+            (reason) => {
+              if (this.stopped) return
+              if (!any) {
+                // Native preview failed before producing any frame: seamlessly fall back to FFmpeg
+                this.timers.forEach(clearInterval)
+                this.timers = []
+                this.stopNative = null
+                this.runFfmpeg(target, width, height, args)
+                return
+              }
+              this.finish(reason === 'gone' ? 'gone' : 'unavailable')
+            }
+          )
+          if (this.stopped) {
+            stopNative()
+            return
+          }
+          this.stopNative = stopNative
+          this.timers = [
+            setTimeout(() => {
+              if (this.stopped || any) return
+              this.stopNative?.()
+              this.stopNative = null
+              this.timers.forEach(clearInterval)
+              this.timers = []
+              this.runFfmpeg(target, width, height, args)
+            }, FIRST_PICTURE_MS),
+            setInterval(() => !this.deps.visible(target) && this.finish('gone'), LOOK_EVERY_MS)
+          ]
+          return
+        } catch (e) {
+          console.warn('native preview unavailable, falling back to ffmpeg:', e)
+        }
+      }
+    }
+    this.runFfmpeg(target, width, height, args)
+  }
+
+  private runFfmpeg(target: ScreenTarget, width: number, height: number, args: string[]): void {
+    if (this.stopped) return
     const proc = (this.proc = spawn(this.deps.ffmpeg(), args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }))
     if (this.deps.first) firstInLine(proc.pid)
     const data = Buffer.allocUnsafeSlow((width * height * 3) / 2)

@@ -103,4 +103,5 @@ await once(join(out, 'koffi-win32-x64'), koffi.version, async (dir) => {
   const tar = gunzipSync(await download(koffi.resolved, algorithm, 'base64', expected))
   for (const f of tarEntries(tar)) put(join(dir, f.name.replace(/^package\//, '')), f.data)
 })
+mkdirSync(join(out, 'native'), { recursive: true })
 console.log(`Windows tools ready in ${out}`)

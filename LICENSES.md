@@ -17,6 +17,7 @@
 | @preact/signals 2.12.0 | MIT | https://github.com/preactjs/signals |
 | NSIS (the installer) | zlib/libpng | https://nsis.sourceforge.io/License |
 | Lucide (shapes of the icons) | ISC | https://github.com/lucide-icons/lucide |
+| zoomies-native helper crates (`windows`, `serde`, `serde_json`, `base64`, `lz4_flex`) | MIT / Apache-2.0 | https://github.com/microsoft/windows-rs, https://github.com/serde-rs/serde, https://github.com/PSeitz/lz4_flex |
 
 FFmpeg and whisper.cpp are separate programs that Zoomies starts; they are not
 linked into it. Whoever hands the app to others must also offer the source code

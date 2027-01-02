@@ -15,6 +15,7 @@ import { startInputRecording, type WindowFinder } from './inputRecorder'
 import type { WindowPlace } from '../../shared/recorder/windowLog'
 import { startScreenRecording, type ScreenRecording } from './screenRecorder'
 import { windowsApi } from './windowsApi'
+import { nativeHelper, type NativeThumbTarget } from '../nativeHelper'
 
 const CAPTURE_FPS = totalmem() <= 4.5 * 1024 ** 3 || cpus().length <= 2 ? 30 : 60
 const isWindows = process.platform === 'win32'
@@ -71,6 +72,55 @@ export function createCaptureBackend(deps: BackendDeps): CaptureBackend {
   return {
     async listSources(pictures = true) {
       if (!pictures && isWindows) return names()
+      if (pictures && isWindows) {
+        const helper = nativeHelper()
+        if (helper) {
+          try {
+            const displays = screen.getAllDisplays()
+            const winApi = await windowsApi()
+            const base: Array<{ source: CaptureSource; target: NativeThumbTarget }> = []
+            for (const d of displays) {
+              const src = displaySource(d, displays)
+              const r = src.rect!
+              base.push({
+                source: src,
+                target: {
+                  id: src.id,
+                  kind: 'monitor',
+                  hmonitor: winApi.monitorAt(r.x + Math.floor(r.w / 2), r.y + Math.floor(r.h / 2)),
+                  rect: r
+                }
+              })
+            }
+            for (const { hwnd, title } of winApi.windows()) {
+              const area = deps.isOwnWindow(title) ? null : winApi.windowArea(hwnd)
+              if (!area) continue
+              const id = `window:${hwnd}:0`
+              base.push({
+                source: { id, kind: 'window', name: title, rect: area },
+                target: { id, kind: 'window', hwnd, icon: true }
+              })
+            }
+            const thumbs = await helper.listThumbnails({
+              width: 320,
+              height: 200,
+              quality: 75,
+              items: base.map((b) => b.target)
+            })
+            const byId = new Map(thumbs.map((t) => [t.id, t]))
+            return base.map(({ source }) => {
+              const hit = byId.get(source.id)
+              return {
+                ...source,
+                ...(hit?.jpegBase64 ? { thumbnail: `data:image/jpeg;base64,${hit.jpegBase64}` } : {}),
+                ...(hit?.iconBase64 ? { icon: `data:image/png;base64,${hit.iconBase64}` } : {})
+              }
+            })
+          } catch (e) {
+            console.warn('native thumbnails unavailable, falling back to desktopCapturer:', e)
+          }
+        }
+      }
       const displays = screen.getAllDisplays()
       const [found, winApi] = await Promise.all([
         desktopCapturer.getSources({
@@ -115,6 +165,31 @@ export async function capturable(id: string, thumbnailSize = { width: 0, height:
 
 /** The picture of one source, for the start screen. Null when it is gone. */
 export async function sourcePicture(id: string): Promise<Buffer | null> {
+  if (isWindows) {
+    const helper = nativeHelper()
+    if (helper) {
+      try {
+        const winApi = await windowsApi()
+        let target: NativeThumbTarget | null = null
+        if (id.startsWith('screen:')) {
+          const d = screen.getAllDisplays().find((x) => `screen:${x.id}` === id)
+          if (d) {
+            const r = physicalArea(d)
+            target = { id, kind: 'monitor', hmonitor: winApi.monitorAt(r.x + Math.floor(r.w / 2), r.y + Math.floor(r.h / 2)), rect: r }
+          }
+        } else {
+          const hwnd = hwndOf(id)
+          if (hwnd && winApi.windowArea(hwnd)) target = { id, kind: 'window', hwnd }
+        }
+        if (target) {
+          const [hit] = await helper.listThumbnails({ width: 1280, height: 1280, quality: 82, items: [target] })
+          if (hit?.jpegBase64) return Buffer.from(hit.jpegBase64, 'base64')
+        }
+      } catch (e) {
+        console.warn('native sourcePicture fallback:', e)
+      }
+    }
+  }
   const one = await capturable(id, { width: 1280, height: 1280 })
   return one && !one.thumbnail.isEmpty() ? one.thumbnail.toJPEG(82) : null
 }

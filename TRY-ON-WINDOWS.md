@@ -9,6 +9,22 @@ Install it with `Zoomies-Setup-0.26.0.exe`, or unpack `Zoomies-0.26.0-win.zip` a
 start `Zoomies.exe`. Windows may warn about an unknown publisher, because the
 app is not signed: "More info", "Run anyway".
 
+## 000000. Speed, RAM, and native Windows helper (`speed-and-native`, 10 minutes)
+
+Build the native helper once on Windows before measuring:
+
+```powershell
+npm run build:native
+npm run check:speed
+npm run check:load
+npm run check:stream
+```
+
+1. **Phase 1 (thumbnails & start preview):** open the source picker and watch Task Manager.
+   *Expected:* no `video_capture` utility process, no start-screen `ffmpeg.exe`, source picker with pictures under 80 ms, start screen under ~350 MB RAM, and colors on the preview match the real screen.
+2. **Phase 2 (native `Zoomies Live` window):** press **Go live** (with and without webcam), aim with **Ctrl+Alt**, switch views with **Ctrl+Alt+Left / Right**, and capture `"Zoomies Live"` in OBS.
+   *Expected:* peak Live RAM under 450 MB, smooth 60 fps with 1 s delay, crisp zooms/motion blur/rounded corners/cursor/webcam, and clean fallback when started with `ZOOMIES_NATIVE_LIVE=0` or `ZOOMIES_NATIVE_HELPER=0`.
+
 ## 00000. Voiceover section and takes (new in 0.26.0, 5 minutes)
 
 1. Open **Voiceover** in the left menu and press **Record voice**. Pick your microphone, speak a few seconds, stop, listen to the review player and save.

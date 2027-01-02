@@ -8,11 +8,17 @@ import type { HeldZoom, LiveInput } from '../../shared/planner/liveCamera'
 import type { CameraState } from '../../shared/planner/zoomPlanner'
 import { ZoomSteering } from '../../shared/planner/steering'
 import { nextView } from '../../shared/edit/views'
-import type { SceneView, ScreenSize } from '../../shared/recording/types'
-import type { StreamInput } from '../../shared/stream/director'
+import { partFor } from '../../shared/planner/webcamBubble'
+import { defaultProjectFile, type Rect, type SceneView, type ScreenSize } from '../../shared/recording/types'
+import { contentRect } from '../../shared/render/scene'
+import { uiScaleFor } from '../../shared/render/scenePlan'
+import { defaultRenderStyle, styleFromProject } from '../../shared/render/style'
+import { STREAM_DELAY_SEC, StreamDirector, type StreamInput, type StreamPicture } from '../../shared/stream/director'
+import { LiveFace } from '../../shared/stream/face'
 import { displayOf, resolveTarget, windowFinder } from '../capture/backend'
 import { followWindows, watchInput, type InputArea } from '../capture/inputRecorder'
 import { windowsApi } from '../capture/windowsApi'
+import { buildNativeLiveStyle, nativeHelper, type NativeLiveHandle, type NativePoseClick, type NativePoseCursor, type NativePoseWebcam } from '../nativeHelper'
 import { clockNow, startScreenVideo, type ScreenVideo } from './streamVideo'
 
 /** OBS finds the window by this title, so it must never change. */
@@ -24,6 +30,8 @@ const MAX_WIDTH = LOW_SPEC_RAM_GB <= 8.5 || LOW_SPEC_CORES <= 4 ? 1920 : 2560
 const FPS = 60
 const READY_TIMEOUT_MS = 10000
 const CLOSE_TIMEOUT_MS = 150
+const PRESS_SEC = 0.22
+const POINTER_SHARE = 0.5
 
 interface Deps {
   load(win: BrowserWindow): Promise<void>
@@ -54,6 +62,7 @@ const even = (n: number): number => Math.max(2, 2 * Math.floor(n / 2))
  */
 export class StreamWindow {
   private win: BrowserWindow | null = null
+  private nativeLive: NativeLiveHandle | null = null
   private video: ScreenVideo | null = null
   private release: Array<() => void> = []
   private steering: ZoomSteering | null = null
@@ -136,6 +145,279 @@ export class StreamWindow {
   }
 
   private async open(source: CaptureSource, look: StreamLook): Promise<void> {
+    if (process.platform === 'win32' && process.env.ZOOMIES_NATIVE_LIVE !== '0' && nativeHelper()) {
+      try {
+        await this.openNative(source, look)
+        return
+      } catch (e) {
+        console.warn('native live window unavailable, falling back to Chromium stream window:', e)
+        for (const r of this.release) r()
+        this.release = []
+        this.steering = null
+        this.tellView = null
+        if (this.nativeLive) {
+          const h = this.nativeLive
+          this.nativeLive = null
+          await h.stop().catch(() => undefined)
+        }
+      }
+    }
+    await this.openChromium(source, look)
+  }
+
+  /** Phase 2: Native Win32/D3D11 OBS window driven by TypeScript StreamDirector + LiveFace (~350 MB less RAM). */
+  private async openNative(source: CaptureSource, look: StreamLook): Promise<void> {
+    const helper = nativeHelper()
+    if (!helper) throw new Error('native helper absent')
+    const { target } = await resolveTarget(source)
+    const api = await windowsApi()
+    const shown = source.kind === 'screen' ? displayOf(source).id : null
+    const display = screen.getAllDisplays().find((d) => d.id !== shown) ?? screen.getPrimaryDisplay()
+    const picture = pictureSize(display)
+    const at = screen.dipToScreenRect(null, display.bounds)
+
+    const { area } = target
+    const shrink = Math.min(1, MAX_WIDTH / area.w)
+    const size: ScreenSize = { width: even(area.w * shrink), height: even(area.h * shrink) }
+    const crop = target.within
+      ? {
+          x: (target.area.x - target.within.x) / target.within.w,
+          y: (target.area.y - target.within.y) / target.within.h,
+          w: target.area.w / target.within.w,
+          h: target.area.h / target.within.h
+        }
+      : undefined
+    const style = { ...defaultRenderStyle(), ...styleFromProject(defaultProjectFile()) }
+    const uiScale = uiScaleFor(picture, { width: picture.width, height: 1080 }, false)
+    const blur = look.motion.blur !== 0
+    const speed = look.motion.speed ?? 'normal'
+    const director = new StreamDirector(size, { auto: look.autoZoom, speed })
+    let face: LiveFace | null = null
+    let webcamSize: ScreenSize | null = null
+    let earlyView: { view: SceneView; t: number } | null = null
+    let before: StreamPicture | null = null
+
+    const handle = await helper.startLive(
+      {
+        title: STREAM_WINDOW,
+        x: Math.round(at.x),
+        y: Math.round(at.y),
+        width: picture.width,
+        height: picture.height,
+        captureWidth: size.width,
+        captureHeight: size.height,
+        fps: FPS,
+        delayMs: Math.round(STREAM_DELAY_SEC * 1000),
+        ...(target.hwnd ? { hwnd: target.hwnd } : {}),
+        ...(target.hmonitor ? { hmonitor: target.hmonitor } : {}),
+        ...(crop ? { crop } : {}),
+        webcam: look.webcam,
+        style: buildNativeLiveStyle(style, uiScale)
+      },
+      {
+        onFps: (fps) => {
+          if (this.nativeLive === handle && this.status.phase === 'on') this.set({ ...this.status, fps })
+        },
+        onWebcamSize: (w, h) => {
+          if (this.nativeLive !== handle) return
+          webcamSize = { width: w, height: h }
+          face = new LiveFace({
+            out: picture,
+            screen: size,
+            webcam: webcamSize,
+            paddingPx: style.paddingPx,
+            uiScale,
+            circle: style.webcamCircle,
+            speed
+          })
+          if (earlyView) face.show(earlyView.view, earlyView.t)
+        },
+        onNoCamera: () => {
+          if (this.nativeLive !== handle || !this.active) return
+          const { view: _, ...rest } = this.status
+          this.tellView = null
+          this.deps.onViewKey(null)
+          this.set({ ...rest, noCamera: true })
+        },
+        onFailed: (message) => {
+          if (this.nativeLive === handle) void this.stop(message)
+        }
+      }
+    )
+    this.nativeLive = handle
+
+    const tell = (e: StreamInput): void => director.push([e])
+    await this.bindControls(source, look, target, api, size, tell, (view) => {
+      const t = clockNow()
+      if (face) face.show(view, t)
+      else earlyView = { view, t }
+    })
+
+    const poseTimer = setInterval(() => {
+      if (this.nativeLive !== handle) return
+      const t = clockNow() - STREAM_DELAY_SEC
+      const now = director.step(t)
+      const last = before ?? now
+      before = now
+      const place = face?.step(t, now.view, size.width / now.view.w, now.cursor) ?? null
+      const layout = place?.layout ?? null
+      const covered = layout?.covered === true
+      const frame = layout?.frame ?? contentRect(picture, now.view.w / now.view.h, style.paddingPx * uiScale)
+      const c = !layout || covered ? frame : layout.screen
+      const radius = style.cornerRadiusPx * uiScale
+      const from = blur ? last.view : now.view
+      const to = now.view
+
+      let webcam: NativePoseWebcam | null = null
+      if (place && webcamSize && place.rect.w > 0 && place.rect.h > 0) {
+        const camRect = covered
+          ? frame
+          : (layout?.webcam ?? { x: c.x + place.rect.x * c.w, y: c.y + place.rect.y * c.h, w: place.rect.w * c.w, h: place.rect.h * c.h })
+        const small = layout?.small ?? 1
+        const own = style.webcamCircle ? Math.min(camRect.w, camRect.h) / 2 : style.webcamCornerRadiusPx * uiScale
+        const camRadius = covered ? radius : own * small + style.cornerRadiusPx * uiScale * (1 - small)
+        const seen = partFor(webcamSize, camRect.w, camRect.h)
+        webcam = {
+          rect: camRect,
+          uv: { x: seen.x / webcamSize.width, y: seen.y / webcamSize.height, w: seen.w / webcamSize.width, h: seen.h / webcamSize.height },
+          radius: camRadius,
+          borderPx: covered || small <= 0 ? 0 : style.webcamBorderPx * uiScale,
+          borderAlpha: style.webcamBorderAlpha * small,
+          shadowAlpha: covered ? 0 : small > 0 ? 0.64 * small : 1,
+          mirror: style.webcamMirror
+        }
+      }
+
+      const clicks: NativePoseClick[] = []
+      let cursor: NativePoseCursor | null = null
+      if (!covered) {
+        const toX = (x: number): number => c.x + ((x - now.view.x) / now.view.w) * c.w
+        const toY = (y: number): number => c.y + ((y - now.view.y) / now.view.h) * c.h
+        const grow = Math.sqrt(Math.max(1, size.height / now.view.h))
+        if (style.clickEffectSec > 0) {
+          for (const cl of now.cursor.clicks) {
+            const age = t - cl.t
+            if (age < 0 || age >= style.clickEffectSec) continue
+            const p = age / style.clickEffectSec
+            clicks.push({
+              x: toX(cl.x),
+              y: toY(cl.y),
+              radius: (12 + 34 * (1 - (1 - p) * (1 - p))) * uiScale * grow,
+              alpha: (1 - p) * (1 - p) * 0.55
+            })
+            if (clicks.length >= 4) break
+          }
+        }
+        if (now.cursor.visible) {
+          const seen = (v: Rect, p: { x: number; y: number }): [number, number] => [
+            c.x + ((p.x - v.x) / v.w) * c.w,
+            c.y + ((p.y - v.y) / v.h) * c.h
+          ]
+          const m = seen(now.view, now.cursor)
+          const short = (p: [number, number]): [number, number] => [
+            m[0] + (p[0] - m[0]) * POINTER_SHARE,
+            m[1] + (p[1] - m[1]) * POINTER_SHARE
+          ]
+          const trailOn = blur && last.cursor.visible
+          const a = trailOn ? short(seen(from, last.cursor)) : m
+          const b = trailOn ? short(seen(to, now.cursor)) : m
+          const latestClick = now.cursor.clicks[now.cursor.clicks.length - 1]
+          const age = latestClick ? t - latestClick.t : Infinity
+          const press = age >= 0 && age < PRESS_SEC ? Math.sin((age / PRESS_SEC) * Math.PI) * 0.16 : 0
+          cursor = {
+            visible: true,
+            a,
+            m,
+            b,
+            size: style.cursorScalePx * uiScale * grow * (1 - press)
+          }
+        }
+      }
+
+      handle.sendPose({
+        delaySec: STREAM_DELAY_SEC,
+        content: c,
+        radius,
+        covered,
+        view: now.view,
+        opens: from,
+        closes: to,
+        screenWidth: size.width,
+        screenHeight: size.height,
+        clicks,
+        cursor,
+        webcam
+      })
+    }, Math.max(8, Math.round(1000 / FPS)))
+    this.release.push(() => clearInterval(poseTimer))
+
+    this.set({ ...this.status, phase: 'on', sameScreen: source.kind === 'screen' && display.id === shown })
+  }
+
+  private async bindControls(
+    source: CaptureSource,
+    look: StreamLook,
+    target: Awaited<ReturnType<typeof resolveTarget>>['target'],
+    api: Awaited<ReturnType<typeof windowsApi>>,
+    size: ScreenSize,
+    tell: (e: StreamInput) => void,
+    onViewChosen: (view: SceneView) => void
+  ): Promise<void> {
+    let { area } = target
+    const steering = new ZoomSteering((zoom) => {
+      if (!zoom && !steering.camera.zoomed(clockNow())) return
+      steering.hold(zoom)
+      tell({ t: clockNow(), type: 'hold', zoom })
+      this.deps.onZoom(zoom)
+      this.deps.aim.update(liveState())
+    })
+    steering.camera.auto = look.autoZoom
+    this.steering = steering
+    const liveState = (): LiveState => ({ hud: null, autoZoom: look.autoZoom, held: steering.held, outs: steering.outs, speed: look.motion.speed ?? 'normal' })
+    const steer = (e: LiveInput): void => {
+      steering.input(e)
+      this.deps.aim.input(e)
+    }
+    const pressed = new Set<string>()
+    const where = (): InputArea => ({ area, video: size })
+    const windows = followWindows(await windowFinder(target.hwnd), where, (e) => {
+      if (e.type !== 'window') return
+      const areas = [e.bounds, ...(e.control ? [e.control] : [])]
+      steer({ type: 'window', areas: partsOf(areas, size) })
+      tell({ t: e.at / 1000, type: 'window', areas })
+    })
+    this.release.push(windows.stop)
+    const stopInput = await watchInput(where, api.pointerOnUs, (e) => {
+      const t = e.at / 1000
+      if (e.type === 'down') pressed.add(e.button)
+      else if (e.type === 'up') pressed.delete(e.button)
+      if (e.type === 'move' || e.type === 'down' || e.type === 'up') {
+        if (pressed.size > 0) steer({ type: 'active' })
+        steer({ type: e.type === 'down' ? 'click' : 'move', x: e.x / size.width, y: e.y / size.height })
+      } else if (e.type === 'typing') steer({ type: 'active' })
+      else if (e.type === 'scroll') steer({ type: 'scroll' })
+
+      if (e.type === 'move') tell({ t, type: 'move', x: e.x, y: e.y })
+      else if (e.type === 'down' || e.type === 'up') tell({ t, type: e.type, x: e.x, y: e.y, button: e.button })
+      else if (e.type === 'typing' || e.type === 'scroll') tell({ t, type: e.type })
+    }, (at) => tell({ t: at / 1000, type: 'leave' }), windows.press)
+    this.release.push(stopInput)
+    if (target.hwnd) {
+      const follow = setInterval(() => (area = api.windowArea(target.hwnd!) ?? area), 100)
+      this.release.push(() => clearInterval(follow))
+    }
+    this.deps.onZoomKey((key) => steering.key(key))
+    this.release.push(() => this.deps.onZoomKey(null))
+    if (this.status.view !== undefined) {
+      this.tellView = onViewChosen
+      this.deps.onViewKey((key) => this.setView(nextView(this.status.view ?? null, key)))
+      this.release.push(() => this.deps.onViewKey(null))
+    }
+    await this.deps.aim.open(source, liveState()).catch((e) => console.error('aiming:', e))
+    this.release.push(() => this.deps.aim.close())
+  }
+
+  private async openChromium(source: CaptureSource, look: StreamLook): Promise<void> {
     const { target } = await resolveTarget(source)
     const api = await windowsApi()
     // on a display that is not being shown, if there is one, so the picture cannot contain itself
@@ -191,7 +473,7 @@ export class StreamWindow {
     const at = screen.dipToScreenRect(null, display.bounds)
     api.placeAtBack(win.getNativeWindowHandle().readBigUInt64LE(), { x: at.x, y: at.y, w: picture.width, h: picture.height })
 
-    let { area } = target
+    const { area } = target
     const shrink = Math.min(1, MAX_WIDTH / area.w)
     const size: ScreenSize = { width: even(area.w * shrink), height: even(area.h * shrink) }
     const send = (m: StreamMessage): void => {
@@ -200,65 +482,7 @@ export class StreamWindow {
     send({ type: 'init', now: clockNow(), screen: size, picture, look })
 
     const tell = (e: StreamInput): void => send({ type: 'input', now: clockNow(), event: e })
-    // Works on the clock of the user: the picture follows a moment later. Unlike in a
-    // recording, automatic zooms go on after a zoom by hand; there is no editor to add them.
-    const steering = new ZoomSteering((zoom) => {
-      if (!zoom && !steering.camera.zoomed(clockNow())) return
-      steering.hold(zoom)
-      tell({ t: clockNow(), type: 'hold', zoom })
-      this.deps.onZoom(zoom)
-      this.deps.aim.update(liveState())
-    })
-    steering.camera.auto = look.autoZoom
-    this.steering = steering
-    const liveState = (): LiveState => ({ hud: null, autoZoom: look.autoZoom, held: steering.held, outs: steering.outs, speed: look.motion.speed ?? 'normal' })
-    const steer = (e: LiveInput): void => {
-      steering.input(e)
-      this.deps.aim.input(e)
-    }
-    const pressed = new Set<string>()
-    const where = (): InputArea => ({ area, video: size })
-    const windows = followWindows(await windowFinder(target.hwnd), where, (e) => {
-      if (e.type !== 'window') return
-      const areas = [e.bounds, ...(e.control ? [e.control] : [])]
-      steer({ type: 'window', areas: partsOf(areas, size) })
-      tell({ t: e.at / 1000, type: 'window', areas })
-    })
-    this.release.push(windows.stop)
-    const stopInput = await watchInput(where, api.pointerOnUs, (e) => {
-      const t = e.at / 1000
-      // which window has the keyboard does not matter: a click on another program is
-      // heard before that program comes to the front, and would be lost
-      if (e.type === 'down') pressed.add(e.button)
-      else if (e.type === 'up') pressed.delete(e.button)
-      if (e.type === 'move' || e.type === 'down' || e.type === 'up') {
-        // a drag keeps the zoom for as long as it lasts
-        if (pressed.size > 0) steer({ type: 'active' })
-        steer({ type: e.type === 'down' ? 'click' : 'move', x: e.x / size.width, y: e.y / size.height })
-      } else if (e.type === 'typing') steer({ type: 'active' })
-      else if (e.type === 'scroll') steer({ type: 'scroll' })
-
-      if (e.type === 'move') tell({ t, type: 'move', x: e.x, y: e.y })
-      else if (e.type === 'down' || e.type === 'up') tell({ t, type: e.type, x: e.x, y: e.y, button: e.button })
-      else if (e.type === 'typing' || e.type === 'scroll') tell({ t, type: e.type })
-    }, (at) => tell({ t: at / 1000, type: 'leave' }), windows.press)
-    this.release.push(stopInput)
-    here()
-    if (target.hwnd) {
-      // a window can be moved while it is shown
-      const follow = setInterval(() => (area = api.windowArea(target.hwnd!) ?? area), 100)
-      this.release.push(() => clearInterval(follow))
-    }
-    this.deps.onZoomKey((key) => steering.key(key))
-    this.release.push(() => this.deps.onZoomKey(null))
-    if (this.status.view !== undefined) {
-      this.tellView = (view) => send({ type: 'view', now: clockNow(), t: clockNow(), view })
-      this.deps.onViewKey((key) => this.setView(nextView(this.status.view ?? null, key)))
-      this.release.push(() => this.deps.onViewKey(null))
-    }
-    // only a help: the stream does not fail with it
-    await this.deps.aim.open(source, liveState()).catch((e) => console.error('aiming:', e))
-    this.release.push(() => this.deps.aim.close())
+    await this.bindControls(source, look, target, api, size, tell, (view) => send({ type: 'view', now: clockNow(), t: clockNow(), view }))
     here()
 
     const video = await startScreenVideo({
@@ -282,14 +506,16 @@ export class StreamWindow {
   }
 
   async stop(error?: string): Promise<void> {
-    const { win, video, release } = this
+    const { win, nativeLive, video, release } = this
     this.win = null
+    this.nativeLive = null
     this.video = null
     this.steering = null
     this.tellView = null
     this.source = null
     this.release = []
     for (const r of release) r()
+    if (nativeLive) await nativeLive.stop().catch(() => undefined)
     if (win && !win.isDestroyed()) {
       // Ask the stream renderer to close its VideoDecoder, VideoFrames and WebGL context
       // before destroying the window so GPU memory is released back to the OS immediately.
