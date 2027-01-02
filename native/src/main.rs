@@ -48,6 +48,7 @@ fn main() {
                         id: None,
                         reason: None,
                         fps: None,
+                        level: None,
                         width: None,
                         height: None,
                         message: Some(format!("invalid command: {e}")),
@@ -85,7 +86,9 @@ fn main() {
                     | Command::PreviewStart { req, .. }
                     | Command::PreviewStop { req, .. }
                     | Command::LiveStart { req, .. }
-                    | Command::LiveStop { req } => Some(req),
+                    | Command::LiveStop { req }
+                    | Command::MicMeterStart { req }
+                    | Command::MicMeterStop { req } => Some(req),
                     Command::LivePose { .. } | Command::Ping { .. } | Command::Shutdown => None,
                 };
                 if let Some(req) = req {

@@ -158,6 +158,7 @@ interface HelperResponse {
   id?: number
   reason?: string
   fps?: number
+  level?: number
   width?: number
   height?: number
   message?: string
@@ -227,6 +228,7 @@ export class NativeHelperClient {
   private pending = new Map<number, { ok: (r: HelperResponse) => void; fail: (e: Error) => void; timer: NodeJS.Timeout }>()
   private previews = new Map<number, { onFrame: (w: number, h: number, data: Buffer) => void; onEnded: (reason: string) => void }>()
   private liveHandlers: NativeLiveHandlers | null = null
+  private micListener: ((level: number) => void) | null = null
   private rxBuf: Buffer = Buffer.alloc(0)
   private failedAt = 0
   private disposed = false
@@ -265,6 +267,7 @@ export class NativeHelperClient {
       this.previews.clear()
       const lh = this.liveHandlers
       this.liveHandlers = null
+      this.micListener = null
       lh?.onFailed?.(err.message)
     }
     proc.once('error', (e) => onDown(`native helper error: ${e.message}`))
@@ -312,6 +315,8 @@ export class NativeHelperClient {
         stream?.onEnded(msg.reason ?? 'gone')
       } else if (msg.event === 'live-fps') {
         this.liveHandlers?.onFps?.(Number(msg.fps) || 0)
+      } else if (msg.event === 'mic-level') {
+        this.micListener?.(Number(msg.level) || 0)
       } else if (msg.event === 'live-webcam-size' && typeof msg.width === 'number' && typeof msg.height === 'number') {
         this.liveHandlers?.onWebcamSize?.(msg.width, msg.height)
       } else if (msg.event === 'live-no-camera') {
@@ -460,6 +465,25 @@ export class NativeHelperClient {
     }
   }
 
+  async startMicMeter(onLevel: (level: number) => void): Promise<() => void> {
+    this.micListener = onLevel
+    try {
+      await this.request('mic-meter-start', {}, 2500)
+    } catch (e) {
+      if (this.micListener === onLevel) this.micListener = null
+      throw e
+    }
+    let stopped = false
+    return () => {
+      if (stopped) return
+      stopped = true
+      if (this.micListener === onLevel) this.micListener = null
+      if (this.proc && !this.proc.killed && this.proc.exitCode === null) {
+        void this.request('mic-meter-stop', {}, 1500).catch(() => undefined)
+      }
+    }
+  }
+
   dispose(): void {
     this.disposed = true
     const proc = this.proc
@@ -471,6 +495,7 @@ export class NativeHelperClient {
     this.pending.clear()
     this.previews.clear()
     this.liveHandlers = null
+    this.micListener = null
     if (proc && !proc.killed && proc.exitCode === null) {
       try {
         proc.stdin?.write('{"op":"shutdown"}\n')

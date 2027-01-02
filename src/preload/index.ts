@@ -1,6 +1,10 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { ZoomiesApi } from '../shared/ipc'
 import { pictures } from './pictures'
+
+ipcRenderer.on('memory:trim', () => {
+  webFrame.clearCache()
+})
 
 declare const __APP_VERSION__: string
 
@@ -15,6 +19,15 @@ const api: ZoomiesApi = {
   listSources: call('sources:list'),
   pictures,
   sourcePicture: call('sources:picture'),
+  micMeter: {
+    start: () => ipcRenderer.invoke('mic:start') as Promise<boolean>,
+    stop: () => ipcRenderer.send('mic:stop'),
+    onLevel: (cb) => {
+      const listener = (_e: Electron.IpcRendererEvent, level: number): void => cb(level)
+      ipcRenderer.on('mic:level', listener)
+      return () => ipcRenderer.off('mic:level', listener)
+    }
+  },
   recordSoon: () => ipcRenderer.send('record:soon'),
   startRecording: call('record:start'),
   stopRecording: call('record:stop'),

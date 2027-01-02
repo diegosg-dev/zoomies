@@ -202,9 +202,14 @@ const dispatch = (action: UiAction): void => {
 }
 
 let devicesLoaded = false
-/** Ask Chromium for camera/mic device names only when needed (avoids spawning the 55 MB video_capture process at startup). */
+/** Ask Chromium for camera/mic device names only when needed (avoids spawning the 56 MB video_capture process at startup). */
 export async function refreshDevices(): Promise<void> {
-  devicesLoaded = true
+  if (!devicesLoaded) {
+    devicesLoaded = true
+    navigator.mediaDevices.addEventListener('devicechange', () => {
+      void refreshDevices()
+    })
+  }
   const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
   // "default" and "communications" are aliases of devices that are listed anyway
   const real = devices.filter((d) => d.deviceId && !['default', 'communications'].includes(d.deviceId))
@@ -300,6 +305,7 @@ export async function startStream(): Promise<void> {
 
 function onStream(s: StreamStatus): void {
   stream.value = s
+  if (s.phase === 'on') clearSourceThumbnails()
   if (s.error) toast('error', `The window for OBS was closed. ${s.error}`)
 }
 
@@ -423,9 +429,6 @@ export async function boot(): Promise<void> {
   api.onUpdateStatus(onUpdateStatus)
   void api.getUpdateStatus().then(onUpdateStatus)
   document.addEventListener('visibilitychange', () => (windowActive.value = document.visibilityState === 'visible'))
-  navigator.mediaDevices.addEventListener('devicechange', () => {
-    if (devicesLoaded) void refreshDevices()
-  })
   api.onPlans((list) => (plans.value = list))
   void api.plans().then((list) => (plans.value = list), failed('Could not read your planned videos.'))
   api.onTopics((t) => (topics.value = t))

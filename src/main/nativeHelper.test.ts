@@ -54,6 +54,11 @@ rl.on('line', (line) => {
     if (poses === 1) sendJson({ event: 'live-fps', fps: 59 });
   } else if (cmd.op === 'live-stop') {
     sendJson({ req: cmd.req, ok: true });
+  } else if (cmd.op === 'mic-meter-start') {
+    sendJson({ req: cmd.req, ok: true });
+    sendJson({ event: 'mic-level', level: 0.42 });
+  } else if (cmd.op === 'mic-meter-stop') {
+    sendJson({ req: cmd.req, ok: true });
   } else if (cmd.op === 'shutdown') {
     process.exit(0);
   }
@@ -148,6 +153,12 @@ describe('nativeHelper', () => {
       expect(fpsLog).toContain(60)
       expect(fpsLog).toContain(59)
       await live.stop()
+
+      const levels: number[] = []
+      const stopMic = await client.startMicMeter((v) => levels.push(v))
+      await new Promise((r) => setTimeout(r, 60))
+      stopMic()
+      expect(levels).toContain(0.42)
     } finally {
       client.dispose()
     }

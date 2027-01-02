@@ -47,7 +47,7 @@ import { mediaFolderUrl, mediaUrlFor, registerMediaScheme, serveMedia } from './
 import { Aim, Countdown, Hud, LiveView, OWN_WINDOWS } from './overlays'
 import { RecordingController, type RecordingRequest } from './recording'
 import { SettingsStore } from './settings'
-import { disposeNativeHelper } from './nativeHelper'
+import { disposeNativeHelper, nativeHelper } from './nativeHelper'
 import { StreamWindow } from './stream/streamWindow'
 import { Updater, updateSourceOr } from './updater'
 
@@ -64,6 +64,10 @@ app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2')
 app.commandLine.appendSwitch('disable-http-cache')
 app.commandLine.appendSwitch('disk-cache-size', '1')
 app.commandLine.appendSwitch('media-cache-size', '1')
+app.commandLine.appendSwitch('disable-gpu-shader-disk-cache')
+app.commandLine.appendSwitch('gpu-program-cache-size-kb', '1024')
+app.commandLine.appendSwitch('force-gpu-mem-available-mb', '96')
+app.commandLine.appendSwitch('disable-software-rasterizer')
 app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
 if (totalmem() <= 8.5 * 1024 ** 3) app.commandLine.appendSwitch('renderer-process-limit', '4')
@@ -264,6 +268,12 @@ const effort = new Effort({
 /** the editor is playing a recording */
 let playing = false
 const adjustEffort = (): void => effort.set(stream.status.phase === 'on' || recording.running || playing)
+/** running native WASAPI mic meter on Windows */
+let stopNativeMic: (() => void) | null = null
+const stopMicMeter = (): void => {
+  stopNativeMic?.()
+  stopNativeMic = null
+}
 const stream = new StreamWindow({
   load: (w) => page(w, 'stream'),
   ffmpeg: resolveFfmpegPath,
@@ -275,9 +285,16 @@ const stream = new StreamWindow({
   onStatus: (s) => {
     adjustEffort()
     shieldStream(s.phase !== 'off')
+    if (s.phase !== 'off') stopMicMeter()
     if (s.phase === 'off') recording.leaderGone()
     // no export is possible while live, and the hidden window for it takes memory; a recording opens it again
-    if (s.phase === 'on') engine.rest()
+    if (s.phase === 'on') {
+      engine.rest()
+      if (win && !win.isDestroyed()) {
+        void win.webContents.session.clearCache()
+        win.webContents.send('memory:trim')
+      }
+    }
     if (win && !win.isDestroyed()) win.webContents.send('stream:status', s)
   }
 })
@@ -465,6 +482,22 @@ app.whenReady().then(() => {
     stopPictures(e.sender)
   })
   ipcMain.handle('sources:picture', (_e, id: string) => (showsUs(id) ? shield.during(() => sourcePicture(id)) : sourcePicture(id)))
+  ipcMain.handle('mic:start', async (e) => {
+    stopMicMeter()
+    if (process.platform !== 'win32' || stream.active || recording.active) return false
+    const helper = nativeHelper()
+    if (!helper) return false
+    try {
+      const target = e.sender
+      stopNativeMic = await helper.startMicMeter((level) => {
+        if (!target.isDestroyed()) target.send('mic:level', level)
+      })
+      return true
+    } catch {
+      return false
+    }
+  })
+  ipcMain.on('mic:stop', () => stopMicMeter())
   /** an export would take the power the stream needs */
   const notWhileStreaming = (): void => {
     if (stream.active) throw new Error('Close the window for OBS first.')
@@ -924,6 +957,7 @@ app.on('before-quit', (e) => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
+  stopMicMeter()
   for (const p of pictures.values()) p.stop()
   void stream.stop()
   disposeNativeHelper()

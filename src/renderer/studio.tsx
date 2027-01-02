@@ -237,8 +237,45 @@ function CameraBubble() {
 const BARS = 14
 function MicMeter() {
   const id = micId.value
-  const { stream, blocked } = useStream(true, { audio: { ...exactly(id), echoCancellation: false, noiseSuppression: true, autoGainControl: true } }, id ?? '')
   const root = useRef<HTMLSpanElement>(null)
+  const wantNative = api.platform === 'win32' && id === null && !!api.micMeter
+  const [nativeState, setNativeState] = useState<'trying' | 'on' | 'off'>(wantNative ? 'trying' : 'off')
+  const active = windowActive.value
+
+  useEffect(() => {
+    if (!wantNative) {
+      setNativeState('off')
+      return
+    }
+    if (!active) return
+    let cancelled = false
+    setNativeState('trying')
+    const offLevel = api.micMeter!.onLevel((level) => {
+      root.current?.style.setProperty('--level', level.toFixed(3))
+    })
+    void api.micMeter!.start().then(
+      (ok) => {
+        if (cancelled) {
+          if (ok) api.micMeter!.stop()
+          return
+        }
+        setNativeState(ok ? 'on' : 'off')
+      },
+      () => !cancelled && setNativeState('off')
+    )
+    return () => {
+      cancelled = true
+      offLevel()
+      api.micMeter!.stop()
+    }
+  }, [wantNative, active])
+
+  // Fall back to Chromium getUserMedia only when native WASAPI meter is unavailable or a specific mic is chosen.
+  const { stream, blocked } = useStream(
+    nativeState === 'off',
+    { audio: { ...exactly(id), echoCancellation: false, noiseSuppression: true, autoGainControl: true } },
+    id ?? ''
+  )
   useEffect(() => {
     if (!stream) return
     const audio = new AudioContext()
@@ -265,7 +302,7 @@ function MicMeter() {
       void audio.close()
     }
   }, [stream])
-  if (blocked) return <span class="meter-problem">not available</span>
+  if (nativeState === 'off' && blocked) return <span class="meter-problem">not available</span>
   return (
     <span class="meter" ref={root} aria-hidden="true">
       {Array.from({ length: BARS }, (_, i) => <i key={i} style={{ '--at': i / BARS }} />)}

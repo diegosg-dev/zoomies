@@ -288,6 +288,8 @@ export interface ZoomiesApi {
   pictures: PicturesApi
   /** a single picture, where `pictures` are unavailable */
   sourcePicture(id: string): Promise<Uint8Array | null>
+  /** native WASAPI microphone peak meter on Windows (avoids spawning Chromium's 56 MB video_capture process) */
+  micMeter?: { start(): Promise<boolean>; stop(): void; onLevel(cb: (level: number) => void): () => void }
   /** a recording will probably begin in a moment */
   recordSoon(): void
   /** begins the countdown; everything after that is reported through onRecorder */

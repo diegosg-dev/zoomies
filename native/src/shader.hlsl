@@ -19,7 +19,7 @@ VSOut VSMain(uint id : SV_VertexID) {
     return o;
 }
 
-// ---------- Phase 1 / Capture Downscale ----------
+// ---------- Phase 1 / Capture GPU NV12 Downscale (BT.709 TV range) ----------
 
 cbuffer DownscaleParams : register(b0) {
     float4 u_crop; // xy = offset, zw = size in normalized 0..1 UVs
@@ -28,9 +28,19 @@ cbuffer DownscaleParams : register(b0) {
 Texture2D u_srcTex : register(t0);
 SamplerState u_linSamp : register(s0);
 
-float4 PSDownscaleBgra(VSOut i) : SV_Target {
+float PSDownscaleY(VSOut i) : SV_Target {
     float2 uv = u_crop.xy + i.uv * u_crop.zw;
-    return float4(u_srcTex.SampleLevel(u_linSamp, uv, 0.0).rgb, 1.0);
+    float3 rgb = u_srcTex.SampleLevel(u_linSamp, uv, 0.0).rgb;
+    float y = (16.0 / 255.0) + dot(rgb, float3(0.18258588, 0.61423059, 0.06200706));
+    return clamp(y, 16.0 / 255.0, 235.0 / 255.0);
+}
+
+float2 PSDownscaleUV(VSOut i) : SV_Target {
+    float2 uv = u_crop.xy + i.uv * u_crop.zw;
+    float3 rgb = u_srcTex.SampleLevel(u_linSamp, uv, 0.0).rgb;
+    float cb = (128.0 / 255.0) + dot(rgb, float3(-0.10064373, -0.33857195, 0.43921569));
+    float cr = (128.0 / 255.0) + dot(rgb, float3( 0.43921569, -0.39894216, -0.04027352));
+    return clamp(float2(cb, cr), 16.0 / 255.0, 240.0 / 255.0);
 }
 
 // ---------- NV12 (BT.709 TV range) -> BGRA ----------

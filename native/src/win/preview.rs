@@ -1,5 +1,5 @@
 use crate::protocol::{NormRect, OutMessage};
-use crate::ring::{bgra_to_nv12_bt709_tv, fast_frame_hash};
+use crate::ring::fast_frame_hash;
 use crate::win::{
     compile_ps, compile_vs, create_capture_item, create_d3d11_device, create_linear_sampler,
 };
@@ -17,12 +17,14 @@ use windows::Win32::Graphics::Direct3D::D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 use windows::Win32::Graphics::Direct3D11::{
     ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader, ID3D11RenderTargetView,
     ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
-    D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
+    D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET,
     D3D11_BUFFER_DESC, D3D11_CPU_ACCESS_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ,
     D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_IMMUTABLE,
     D3D11_USAGE_STAGING, D3D11_VIEWPORT,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R8_UNORM, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::System::WinRT::Direct3D11::IDirect3DDxgiInterfaceAccess;
 use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
 
@@ -142,6 +144,7 @@ fn run_preview_thread(
                     id: Some(id),
                     reason: Some(reason),
                     fps: None,
+                    level: None,
                     width: None,
                     height: None,
                     message: None,
@@ -154,16 +157,23 @@ fn run_preview_thread(
     }
 }
 
+/// Direct GPU BGRA -> NV12 (BT.709 TV range) downscaler:
+/// renders Y into R8_UNORM (w x h) and UV into R8G8_UNORM (w/2 x h/2) on GPU,
+/// shrinking staging readback from 8.3 MB -> 3.1 MB at 1080p and eliminating CPU YUV conversion.
 pub struct GpuDownscaler {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     vs: ID3D11VertexShader,
-    ps: ID3D11PixelShader,
+    ps_y: ID3D11PixelShader,
+    ps_uv: ID3D11PixelShader,
     sampler: ID3D11SamplerState,
     cb: ID3D11Buffer,
-    rt_tex: ID3D11Texture2D,
-    rtv: ID3D11RenderTargetView,
-    staging: ID3D11Texture2D,
+    y_rt: ID3D11Texture2D,
+    y_rtv: ID3D11RenderTargetView,
+    y_staging: ID3D11Texture2D,
+    uv_rt: ID3D11Texture2D,
+    uv_rtv: ID3D11RenderTargetView,
+    uv_staging: ID3D11Texture2D,
     pub width: u32,
     pub height: u32,
 }
@@ -176,8 +186,11 @@ impl GpuDownscaler {
         height: u32,
         crop: Option<NormRect>,
     ) -> Result<Self, String> {
+        let width = (width & !1).max(2);
+        let height = (height & !1).max(2);
         let vs = compile_vs(&device, "VSMain")?;
-        let ps = compile_ps(&device, "PSDownscaleBgra")?;
+        let ps_y = compile_ps(&device, "PSDownscaleY")?;
+        let ps_uv = compile_ps(&device, "PSDownscaleUV")?;
         let sampler = create_linear_sampler(&device)?;
         let crop_arr = match crop {
             Some(c) => [c.x, c.y, c.w, c.h],
@@ -200,51 +213,59 @@ impl GpuDownscaler {
                 .map_err(|e| format!("CreateBuffer(downscale): {e}"))?;
             let cb = cb.ok_or("downscale cb null")?;
 
-            let rt_desc = D3D11_TEXTURE2D_DESC {
-                Width: width,
-                Height: height,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                Usage: D3D11_USAGE_DEFAULT,
-                BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
-                ..Default::default()
-            };
-            let mut rt_tex = None;
-            device
-                .CreateTexture2D(&rt_desc, None, Some(&mut rt_tex))
-                .map_err(|e| format!("CreateTexture2D(rt): {e}"))?;
-            let rt_tex = rt_tex.ok_or("rt_tex null")?;
+            let mk_pair = |w: u32, h: u32, fmt| -> Result<(ID3D11Texture2D, ID3D11RenderTargetView, ID3D11Texture2D), String> {
+                let rt_desc = D3D11_TEXTURE2D_DESC {
+                    Width: w,
+                    Height: h,
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Format: fmt,
+                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    Usage: D3D11_USAGE_DEFAULT,
+                    BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+                    ..Default::default()
+                };
+                let mut rt = None;
+                device
+                    .CreateTexture2D(&rt_desc, None, Some(&mut rt))
+                    .map_err(|e| format!("CreateTexture2D(nv12 rt): {e}"))?;
+                let rt = rt.ok_or("nv12 rt null")?;
+                let mut rtv = None;
+                device
+                    .CreateRenderTargetView(&rt, None, Some(&mut rtv))
+                    .map_err(|e| format!("CreateRenderTargetView(nv12): {e}"))?;
+                let rtv = rtv.ok_or("nv12 rtv null")?;
 
-            let mut rtv = None;
-            device
-                .CreateRenderTargetView(&rt_tex, None, Some(&mut rtv))
-                .map_err(|e| format!("CreateRenderTargetView: {e}"))?;
-            let rtv = rtv.ok_or("rtv null")?;
-
-            let st_desc = D3D11_TEXTURE2D_DESC {
-                Usage: D3D11_USAGE_STAGING,
-                BindFlags: 0,
-                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                ..rt_desc
+                let st_desc = D3D11_TEXTURE2D_DESC {
+                    Usage: D3D11_USAGE_STAGING,
+                    BindFlags: 0,
+                    CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                    ..rt_desc
+                };
+                let mut staging = None;
+                device
+                    .CreateTexture2D(&st_desc, None, Some(&mut staging))
+                    .map_err(|e| format!("CreateTexture2D(nv12 staging): {e}"))?;
+                Ok((rt, rtv, staging.ok_or("nv12 staging null")?))
             };
-            let mut staging = None;
-            device
-                .CreateTexture2D(&st_desc, None, Some(&mut staging))
-                .map_err(|e| format!("CreateTexture2D(staging): {e}"))?;
-            let staging = staging.ok_or("staging null")?;
+
+            let (y_rt, y_rtv, y_staging) = mk_pair(width, height, DXGI_FORMAT_R8_UNORM)?;
+            let (uv_rt, uv_rtv, uv_staging) = mk_pair(width / 2, height / 2, DXGI_FORMAT_R8G8_UNORM)?;
 
             Ok(Self {
                 device,
                 context,
                 vs,
-                ps,
+                ps_y,
+                ps_uv,
                 sampler,
                 cb,
-                rt_tex,
-                rtv,
-                staging,
+                y_rt,
+                y_rtv,
+                y_staging,
+                uv_rt,
+                uv_rtv,
+                uv_staging,
                 width,
                 height,
             })
@@ -256,6 +277,12 @@ impl GpuDownscaler {
         src: &ID3D11Texture2D,
         nv12_out: &mut [u8],
     ) -> Result<(), String> {
+        let w = self.width as usize;
+        let h = self.height as usize;
+        let y_len = w * h;
+        if nv12_out.len() < y_len + y_len / 2 {
+            return Err("nv12_out too small".into());
+        }
         unsafe {
             let mut srv: Option<ID3D11ShaderResourceView> = None;
             self.device
@@ -263,7 +290,14 @@ impl GpuDownscaler {
                 .map_err(|e| format!("CreateShaderResourceView(wgc): {e}"))?;
             let srv = srv.ok_or("wgc srv null")?;
 
-            let vp = D3D11_VIEWPORT {
+            self.context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            self.context.VSSetShader(&self.vs, None);
+            self.context.PSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
+            self.context.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
+            self.context.PSSetShaderResources(0, Some(&[Some(srv)]));
+
+            // Pass 1: Y plane (w x h)
+            let vp_y = D3D11_VIEWPORT {
                 TopLeftX: 0.0,
                 TopLeftY: 0.0,
                 Width: self.width as f32,
@@ -271,32 +305,66 @@ impl GpuDownscaler {
                 MinDepth: 0.0,
                 MaxDepth: 1.0,
             };
-            self.context.RSSetViewports(Some(&[vp]));
-            self.context.OMSetRenderTargets(Some(&[Some(self.rtv.clone())]), None);
-            self.context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            self.context.VSSetShader(&self.vs, None);
-            self.context.PSSetShader(&self.ps, None);
-            self.context.PSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
-            self.context.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
-            self.context.PSSetShaderResources(0, Some(&[Some(srv)]));
+            self.context.RSSetViewports(Some(&[vp_y]));
+            self.context.OMSetRenderTargets(Some(&[Some(self.y_rtv.clone())]), None);
+            self.context.PSSetShader(&self.ps_y, None);
             self.context.Draw(3, 0);
 
-            // Unbind SRV/RTV cleanly before copy
+            // Pass 2: UV plane (w/2 x h/2)
+            let vp_uv = D3D11_VIEWPORT {
+                TopLeftX: 0.0,
+                TopLeftY: 0.0,
+                Width: (self.width / 2) as f32,
+                Height: (self.height / 2) as f32,
+                MinDepth: 0.0,
+                MaxDepth: 1.0,
+            };
+            self.context.RSSetViewports(Some(&[vp_uv]));
+            self.context.OMSetRenderTargets(Some(&[Some(self.uv_rtv.clone())]), None);
+            self.context.PSSetShader(&self.ps_uv, None);
+            self.context.Draw(3, 0);
+
             self.context.PSSetShaderResources(0, Some(&[None]));
             self.context.OMSetRenderTargets(None, None);
-            self.context.CopyResource(&self.staging, &self.rt_tex);
 
-            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            self.context.CopyResource(&self.y_staging, &self.y_rt);
+            self.context.CopyResource(&self.uv_staging, &self.uv_rt);
+
+            // Readback Y
+            let mut map_y = D3D11_MAPPED_SUBRESOURCE::default();
             self.context
-                .Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-                .map_err(|e| format!("Map(staging): {e}"))?;
-            let pitch = mapped.RowPitch as usize;
-            let bytes = std::slice::from_raw_parts(
-                mapped.pData as *const u8,
-                pitch * self.height as usize,
-            );
-            bgra_to_nv12_bt709_tv(bytes, pitch, self.width as usize, self.height as usize, nv12_out);
-            self.context.Unmap(&self.staging, 0);
+                .Map(&self.y_staging, 0, D3D11_MAP_READ, 0, Some(&mut map_y))
+                .map_err(|e| format!("Map(y_staging): {e}"))?;
+            let y_pitch = map_y.RowPitch as usize;
+            let y_src = std::slice::from_raw_parts(map_y.pData as *const u8, y_pitch * h);
+            if y_pitch == w {
+                nv12_out[..y_len].copy_from_slice(&y_src[..y_len]);
+            } else {
+                for row in 0..h {
+                    nv12_out[row * w..(row + 1) * w]
+                        .copy_from_slice(&y_src[row * y_pitch..row * y_pitch + w]);
+                }
+            }
+            self.context.Unmap(&self.y_staging, 0);
+
+            // Readback UV
+            let uv_h = h / 2;
+            let mut map_uv = D3D11_MAPPED_SUBRESOURCE::default();
+            self.context
+                .Map(&self.uv_staging, 0, D3D11_MAP_READ, 0, Some(&mut map_uv))
+                .map_err(|e| format!("Map(uv_staging): {e}"))?;
+            let uv_pitch = map_uv.RowPitch as usize;
+            let uv_src = std::slice::from_raw_parts(map_uv.pData as *const u8, uv_pitch * uv_h);
+            let uv_dst = &mut nv12_out[y_len..y_len + y_len / 2];
+            if uv_pitch == w {
+                uv_dst.copy_from_slice(&uv_src[..uv_dst.len()]);
+            } else {
+                for row in 0..uv_h {
+                    uv_dst[row * w..(row + 1) * w]
+                        .copy_from_slice(&uv_src[row * uv_pitch..row * uv_pitch + w]);
+                }
+            }
+            self.context.Unmap(&self.uv_staging, 0);
             Ok(())
         }
     }

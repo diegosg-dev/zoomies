@@ -216,6 +216,12 @@ pub enum Command {
     LiveStop {
         req: u64,
     },
+    MicMeterStart {
+        req: u64,
+    },
+    MicMeterStop {
+        req: u64,
+    },
     Shutdown,
 }
 
@@ -256,6 +262,8 @@ pub enum OutMessage {
         reason: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         fps: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        level: Option<f32>,
         #[serde(skip_serializing_if = "Option::is_none")]
         width: Option<u32>,
         #[serde(skip_serializing_if = "Option::is_none")]
